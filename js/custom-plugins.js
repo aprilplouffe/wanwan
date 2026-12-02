@@ -959,21 +959,23 @@
         '</div>' +
         '<div class="cp-cards">' +
           plugins.map(function(p) {
+            var isZip = p.isZipPlugin;
             return '<div class="cp-card" data-plugin-id="' + escapeHtml(p.id) + '">' +
               '<div class="cp-card-icon"><i class="' + escapeHtml(p.icon || 'fa-solid fa-puzzle-piece') + '"></i></div>' +
               '<div class="cp-card-body">' +
                 '<div class="cp-card-title">' +
                   '<span>' + escapeHtml(p.name) + '</span>' +
-                  '<span class="cp-card-tag">' + escapeHtml(p.toolName) + '</span>' +
+                  '<span class="cp-card-tag">' + escapeHtml(isZip ? ('ZIP v' + (p.version || '1.0')) : p.toolName) + '</span>' +
                 '</div>' +
                 '<div class="cp-card-desc">' + escapeHtml(p.description || '暂无描述') + '</div>' +
-                '<div class="cp-card-meta">能力: <code>' + escapeHtml(p.toolCapability) + '</code></div>' +
+                '<div class="cp-card-meta">' + (isZip ? ('入口: <code>' + escapeHtml(p.entryPath || 'index.html') + '</code>') : ('能力: <code>' + escapeHtml(p.toolCapability) + '</code>')) + '</div>' +
               '</div>' +
               '<div class="cp-card-actions">' +
                 '<button type="button" class="cp-switch-btn ' + (p.enabled ? 'is-on' : '') + '" data-action="toggle" data-id="' + escapeHtml(p.id) + '">' + (p.enabled ? '已启用' : '已关闭') + '</button>' +
-                '<button type="button" class="btn-icon cp-btn-test" data-id="' + escapeHtml(p.id) + '" title="测试运行"><i class="fa-solid fa-play"></i></button>' +
-                '<button type="button" class="btn-icon cp-btn-edit" data-id="' + escapeHtml(p.id) + '" title="编辑"><i class="fa-solid fa-pen"></i></button>' +
-                '<button type="button" class="btn-icon cp-btn-export" data-id="' + escapeHtml(p.id) + '" title="导出 JSON 文件"><i class="fa-solid fa-download"></i></button>' +
+                (isZip ? '<button type="button" class="btn-icon cp-btn-run" data-id="' + escapeHtml(p.id) + '" title="运行 ZIP 插件界面" style="background:var(--aiw-pink-deep,#ec4899);color:#fff;"><i class="fa-solid fa-play"></i></button>' : '<button type="button" class="btn-icon cp-btn-test" data-id="' + escapeHtml(p.id) + '" title="测试运行"><i class="fa-solid fa-play"></i></button>') +
+                (isZip && p.tools && p.tools.length ? '<button type="button" class="btn-icon cp-btn-tool-test" data-id="' + escapeHtml(p.id) + '" title="测试 ZIP 工具" style="background:#8b5cf6;color:#fff;"><i class="fa-solid fa-terminal"></i></button>' : '') +
+                (!isZip ? '<button type="button" class="btn-icon cp-btn-edit" data-id="' + escapeHtml(p.id) + '" title="编辑"><i class="fa-solid fa-pen"></i></button>' : '') +
+                (!isZip ? '<button type="button" class="btn-icon cp-btn-export" data-id="' + escapeHtml(p.id) + '" title="导出 JSON 文件"><i class="fa-solid fa-download"></i></button>' : '') +
                 '<button type="button" class="btn-icon cp-btn-share" data-id="' + escapeHtml(p.id) + '" title="复制分享配置"><i class="fa-solid fa-copy"></i></button>' +
                 '<button type="button" class="btn-icon cp-btn-delete" data-id="' + escapeHtml(p.id) + '" title="删除"><i class="fa-solid fa-trash"></i></button>' +
               '</div>' +
@@ -986,6 +988,32 @@
     if (gotoTplBtn) {
       gotoTplBtn.addEventListener('click', function() { openPluginTemplatesPage(page); });
     }
+
+    container.querySelectorAll('.cp-btn-run').forEach(function(btn) {
+      btn.addEventListener('click', async function() {
+        var id = btn.getAttribute('data-id');
+        var plugins = await getCustomPlugins();
+        var p = plugins.find(function(x) { return x.id === id; });
+        if (p && global.CustomPluginRunner && typeof global.CustomPluginRunner.openZipPluginRunner === 'function') {
+          global.CustomPluginRunner.openZipPluginRunner(p);
+        } else {
+          if (typeof window.toast === 'function') window.toast('插件沙箱运行器未加载');
+        }
+      });
+    });
+
+    container.querySelectorAll('.cp-btn-tool-test').forEach(function(btn) {
+      btn.addEventListener('click', async function() {
+        var id = btn.getAttribute('data-id');
+        var plugins = await getCustomPlugins();
+        var p = plugins.find(function(x) { return x.id === id; });
+        if (p && global.CustomPluginRunner && typeof global.CustomPluginRunner.openZipPluginToolTester === 'function') {
+          global.CustomPluginRunner.openZipPluginToolTester(p);
+        } else {
+          if (typeof window.toast === 'function') window.toast('工具测试器未加载');
+        }
+      });
+    });
 
     container.querySelectorAll('[data-action="toggle"]').forEach(function(btn) {
       btn.addEventListener('click', async function() {
