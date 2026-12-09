@@ -5478,20 +5478,22 @@
         createdAt: Number(m.createdAt) || now
       });
     }
+    var presetSnapshot = (src.presetSnapshot && typeof src.presetSnapshot === 'object')
+      ? deepClone(src.presetSnapshot)
+      : ((src.preset && typeof src.preset === 'object') ? deepClone(src.preset) : null);
+    var sourcePresetId = String(src.sourcePresetId || src.presetId || (presetSnapshot && presetSnapshot.id) || '').trim();
     var sourceChatId = String(src.sourceChatId || src.chatId || '').trim();
-    var chatTitle = String(src.chatTitle || '新对话').trim() || '新对话';
-    var roleName = String(src.roleName || chatTitle).trim() || chatTitle;
+    var presetRoleName = (presetSnapshot && presetSnapshot.name) ? String(presetSnapshot.name).trim() : '';
+    var roleName = String(src.roleName || presetRoleName || src.chatTitle || '未命名角色').trim() || '未命名角色';
+    var chatTitle = String(src.chatTitle || roleName).trim() || roleName;
     var ifStorySetting = String(src.ifStorySetting || '').trim();
     var storyTitle = String(src.storyTitle || '').trim();
     if (!storyTitle) {
       var firstLine = ifStorySetting.split(/\r?\n/)[0].trim();
       storyTitle = firstLine
         ? (firstLine.length > 18 ? firstLine.slice(0, 18) + '…' : firstLine)
-        : ('平行世界 · ' + chatTitle);
+        : ('平行世界 · ' + roleName);
     }
-    var presetSnapshot = (src.presetSnapshot && typeof src.presetSnapshot === 'object')
-      ? deepClone(src.presetSnapshot)
-      : ((src.preset && typeof src.preset === 'object') ? deepClone(src.preset) : null);
     var shortTermMemories = normalizeDreamShortTermMemories(src.shortTermMemories);
     var permanentMemories = normalizeDreamPermanentMemories(src.permanentMemories);
     var longTermMemories = normalizeDreamLongTermMemories(src.longTermMemories);
@@ -5524,6 +5526,8 @@
 
     return {
       id: id,
+      sourcePresetId: sourcePresetId,
+      presetId: sourcePresetId,
       sourceChatId: sourceChatId,
       chatId: sourceChatId,
       chatTitle: chatTitle,

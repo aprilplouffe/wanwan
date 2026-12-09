@@ -809,7 +809,7 @@
   }
 
   var _dreamDraft = {
-    selectedChatId: '',
+    selectedPresetId: '',
     ifStorySetting: ''
   };
 
@@ -841,38 +841,47 @@
     }, 260);
   }
 
-  function resolveDreamChatRoleInfo(chat) {
-    var presets = Array.isArray(_state.presets) ? _state.presets : [];
-    var preset = null;
-    if (chat && chat.presetId) {
-      preset = presets.find(function(p) { return p && p.id === chat.presetId; }) || null;
+  function resolveDreamPresetRoleInfo(preset) {
+    var p = preset && typeof preset === 'object' ? preset : {};
+    var presetId = String(p.id || '').trim();
+    var roleName = String(p.name || '未命名角色').trim() || '未命名角色';
+    var avatarHtml = '<i class="fa-regular fa-face-smile"></i>';
+    if (p.avatarType === 'image' && p.avatarValue) {
+      avatarHtml = '<img class="aiw-picker-avatar-img" src="' + escapeHtml(p.avatarValue) + '" alt="' + escapeHtml(roleName) + '">';
+    } else if (p.avatarValue) {
+      avatarHtml = '<i class="' + escapeHtml(p.avatarValue) + '"></i>';
     }
-    if (!preset && chat && chat.presetSnapshot) {
-      preset = chat.presetSnapshot;
+    var rawDesc = String(p.description || '').trim();
+    var rawPrompt = String(p.systemPrompt || '').trim();
+    var replyStyle = String(p.replyStyle || '').trim();
+    var detailLevel = String(p.detailLevel || '').trim();
+    var desc = rawDesc;
+    if (!desc && rawPrompt) {
+      var promptFirstLine = rawPrompt.replace(/\s+/g, ' ').trim();
+      desc = promptFirstLine.length > 64 ? (promptFirstLine.slice(0, 64) + '…') : promptFirstLine;
     }
-    if (!preset && (!chat || !chat.explicitNoPreset) && _state.defaultPreset && (!_state.general || _state.general.autoUseDefaultPreset !== false)) {
-      preset = _state.defaultPreset;
+    if (!desc) {
+      var styleMeta = [replyStyle, detailLevel ? ('详略：' + detailLevel) : ''].filter(Boolean).join(' · ');
+      desc = styleMeta || '知屿角色预设';
     }
-    var title = (chat && chat.title) ? String(chat.title) : '新对话';
-    var roleName = (preset && preset.name) ? String(preset.name) : '';
-    var avatarHtml = '<i class="fa-regular fa-comments"></i>';
-    if (preset) {
-      if (preset.avatarType === 'image' && preset.avatarValue) {
-        avatarHtml = '<img class="aiw-picker-avatar-img" src="' + escapeHtml(preset.avatarValue) + '" alt="角色头像">';
-      } else if (preset.avatarValue) {
-        avatarHtml = '<i class="' + escapeHtml(preset.avatarValue) + '"></i>';
-      }
+    var snapshot = null;
+    if (preset && typeof preset === 'object') {
+      snapshot = JSON.parse(JSON.stringify(preset));
+      snapshot.name = roleName;
     }
-    var preview = (chat && chat.preview) ? String(chat.preview) : '';
-    var desc = preview || (roleName ? ('关联角色预设：' + roleName) : '知屿对话记录');
     return {
-      title: title,
+      presetId: presetId,
+      title: roleName,
       roleName: roleName,
       avatarHtml: avatarHtml,
       desc: desc,
-      preset: preset ? JSON.parse(JSON.stringify(preset)) : null,
-      projectId: (chat && chat.projectId) ? String(chat.projectId) : '',
-      modelOverride: (chat && chat.modelOverride) ? String(chat.modelOverride) : ''
+      description: rawDesc,
+      systemPrompt: rawPrompt,
+      replyStyle: replyStyle,
+      detailLevel: detailLevel,
+      isDefault: !!p.isDefault,
+      preset: snapshot,
+      presetSnapshot: snapshot
     };
   }
 
@@ -1640,7 +1649,7 @@
   }
 
   function buildDreamStoryPromptMessages(storySession, historyBeforeTurn, userText, matchedWorldBookEntries, personalization, projectInstructions) {
-    var preset = storySession.preset || null;
+    var preset = storySession.presetSnapshot || storySession.preset || null;
     var baseSystemPrompt = '';
     if (AI() && typeof AI().composeSystemPrompt === 'function') {
       baseSystemPrompt = AI().composeSystemPrompt({
@@ -1657,10 +1666,10 @@
     }
 
     var roleLines = [];
-    var roleDisplay = storySession.roleName || storySession.chatTitle || (preset && preset.name) || '当前角色';
+    var roleDisplay = (preset && preset.name) || storySession.roleName || storySession.chatTitle || '当前角色';
     roleLines.push('- 你的角色名称/身份：' + roleDisplay);
     if (preset && preset.description) {
-      roleLines.push('- 角色简介与性格特征：' + String(preset.description).trim());
+      roleLines.push('- 角色简介、性格与人物背景：' + String(preset.description).trim());
     }
     if (preset && preset.replyStyle) {
       roleLines.push('- 角色说话风格：' + String(preset.replyStyle).trim());
@@ -1669,7 +1678,7 @@
       roleLines.push('- 表达详略偏好：' + String(preset.detailLevel).trim());
     }
     if (preset && preset.systemPrompt) {
-      roleLines.push('- 角色核心设定与提示词：\n' + String(preset.systemPrompt).trim());
+      roleLines.push('- 角色核心设定与相关提示词：\n' + String(preset.systemPrompt).trim());
     }
 
     var ifSettingText = String(storySession.ifStorySetting || '').trim();
@@ -1679,7 +1688,7 @@
       roleLines.join('\n') + '\n' +
       '- 平行世界 IF 故事设定：\n' +
       (ifSettingText || '（未额外指定特殊背景，请保持角色原有性格与身份在平行世界中自然展开剧情互动）') + '\n' +
-      '- 请始终保持所选角色的性格、身份、语气与视角，结合上述 IF 故事设定与当前织梦剧情记录自然回应用户。';
+      '- 请完整继承上述角色预设中的角色名称、性格、身份、人物背景与提示词，将其与平行世界 IF 故事设定结合作为剧情基础，自然推进织梦剧情互动。';
 
     var pmList = normalizeLocalDreamPermanentMemories(storySession.permanentMemories).slice().sort(function(a, b) {
       return (Number(a.groupIndex) || 0) - (Number(b.groupIndex) || 0);
@@ -1767,45 +1776,52 @@
     }
     layer.hidden = false;
 
-    var chats = [];
+    var presets = [];
     try {
-      if (S() && typeof S().listChats === 'function') {
-        chats = await S().listChats();
-      } else if (Array.isArray(_state.chats)) {
-        chats = _state.chats.slice();
-      }
-      if (S() && typeof S().listPresets === 'function' && (!Array.isArray(_state.presets) || _state.presets.length === 0)) {
-        _state.presets = await S().listPresets();
+      if (S() && typeof S().listPresets === 'function') {
+        presets = await S().listPresets();
+        if (Array.isArray(presets)) {
+          _state.presets = presets.slice();
+        }
+      } else if (Array.isArray(_state.presets)) {
+        presets = _state.presets.slice();
       }
     } catch (_) {
-      chats = Array.isArray(_state.chats) ? _state.chats.slice() : [];
+      presets = Array.isArray(_state.presets) ? _state.presets.slice() : [];
     }
 
-    if (_dreamDraft.selectedChatId && !chats.some(function(c) { return c && c.id === _dreamDraft.selectedChatId; })) {
-      _dreamDraft.selectedChatId = '';
+    if (_dreamDraft.selectedPresetId && !presets.some(function(p) { return p && p.id === _dreamDraft.selectedPresetId; })) {
+      _dreamDraft.selectedPresetId = '';
     }
-    if (!_dreamDraft.selectedChatId && chats.length > 0) {
-      var activeMatch = _state.activeChatId && chats.find(function(c) { return c && c.id === _state.activeChatId; });
-      _dreamDraft.selectedChatId = activeMatch ? activeMatch.id : chats[0].id;
+    if (!_dreamDraft.selectedPresetId && presets.length > 0) {
+      var defaultMatch = presets.find(function(p) { return p && p.isDefault; })
+        || (_state.activePreset && presets.find(function(p) { return p && p.id === _state.activePreset.id; }))
+        || presets[0];
+      _dreamDraft.selectedPresetId = defaultMatch ? defaultMatch.id : presets[0].id;
     }
 
-    var chatListHtml = '';
-    if (chats.length === 0) {
-      chatListHtml = '<div class="aiw-picker-empty">暂无现有聊天记录，请先在知屿创建对话</div>';
+    var presetListHtml = '';
+    if (presets.length === 0) {
+      presetListHtml = '<div class="aiw-picker-empty">暂无角色预设，请先在知屿「设置 → 预设与提示词」中创建角色预设</div>';
     } else {
-      chatListHtml =
-        '<div class="aiw-picker-list" id="aiw-dream-role-list" role="listbox" aria-label="选择聊天角色">' +
-          chats.map(function(chat) {
-            var isSelected = chat.id === _dreamDraft.selectedChatId;
-            var info = resolveDreamChatRoleInfo(chat);
-            var roleBadgeHtml = info.roleName
-              ? (' <span class="aiw-mini-badge">' + escapeHtml(info.roleName) + '</span>')
-              : '';
+      presetListHtml =
+        '<div class="aiw-picker-list" id="aiw-dream-role-list" role="listbox" aria-label="选择角色预设">' +
+          presets.map(function(preset) {
+            var isSelected = preset.id === _dreamDraft.selectedPresetId;
+            var info = resolveDreamPresetRoleInfo(preset);
+            var badges = [];
+            if (info.isDefault) {
+              badges.push('<span class="aiw-mini-badge">默认</span>');
+            }
+            if (info.replyStyle) {
+              badges.push('<span class="aiw-mini-badge">' + escapeHtml(info.replyStyle) + '</span>');
+            }
+            var badgesHtml = badges.length > 0 ? (' ' + badges.join(' ')) : '';
             return (
-              '<button type="button" class="aiw-picker-item' + (isSelected ? ' is-selected' : '') + '" data-dream-chat-id="' + escapeHtml(chat.id) + '" role="option" aria-selected="' + (isSelected ? 'true' : 'false') + '">' +
+              '<button type="button" class="aiw-picker-item' + (isSelected ? ' is-selected' : '') + '" data-dream-preset-id="' + escapeHtml(preset.id) + '" role="option" aria-selected="' + (isSelected ? 'true' : 'false') + '">' +
                 '<span class="aiw-picker-icon">' + info.avatarHtml + '</span>' +
                 '<div class="aiw-picker-text">' +
-                  '<div class="aiw-picker-title">' + escapeHtml(info.title) + roleBadgeHtml + '</div>' +
+                  '<div class="aiw-picker-title">' + escapeHtml(info.roleName) + badgesHtml + '</div>' +
                   '<div class="aiw-picker-desc">' + escapeHtml(info.desc) + '</div>' +
                 '</div>' +
                 '<span class="aiw-picker-check">' + (isSelected ? '<i class="fa-solid fa-check"></i>' : '') + '</span>' +
@@ -1824,13 +1840,13 @@
         '<div class="aiw-st-topbar-spacer"></div>' +
       '</div>' +
       '<div class="aiw-st-scroll">' +
-        '<div class="aiw-st-group-title">1. 选择角色</div>' +
+        '<div class="aiw-st-group-title">1. 选择角色预设</div>' +
         '<div class="aiw-st-card aiw-st-pad">' +
           '<div class="aiw-field-head" style="margin-bottom:10px;">' +
-            '<span class="aiw-field-label" style="margin-bottom:0;">从知屿现有聊天中选择角色</span>' +
-            '<span class="aiw-char-meta">' + (chats.length ? ('共 ' + chats.length + ' 个聊天') : '暂无聊天') + '</span>' +
+            '<span class="aiw-field-label" style="margin-bottom:0;">从「预设与提示词」中选择角色预设</span>' +
+            '<span class="aiw-char-meta">' + (presets.length ? ('共 ' + presets.length + ' 个角色预设') : '暂无预设') + '</span>' +
           '</div>' +
-          chatListHtml +
+          presetListHtml +
         '</div>' +
 
         '<div class="aiw-st-group-title">2. IF 故事设定</div>' +
@@ -1860,13 +1876,13 @@
       });
     }
 
-    var roleButtons = layer.querySelectorAll('[data-dream-chat-id]');
+    var roleButtons = layer.querySelectorAll('[data-dream-preset-id]');
     roleButtons.forEach(function(btn) {
       btn.addEventListener('click', function() {
-        var cid = btn.getAttribute('data-dream-chat-id') || '';
-        _dreamDraft.selectedChatId = cid;
+        var pid = btn.getAttribute('data-dream-preset-id') || '';
+        _dreamDraft.selectedPresetId = pid;
         roleButtons.forEach(function(itemBtn) {
-          var matched = itemBtn.getAttribute('data-dream-chat-id') === cid;
+          var matched = itemBtn.getAttribute('data-dream-preset-id') === pid;
           itemBtn.classList.toggle('is-selected', matched);
           itemBtn.setAttribute('aria-selected', matched ? 'true' : 'false');
           var checkEl = itemBtn.querySelector('.aiw-picker-check');
@@ -1881,35 +1897,34 @@
     if (enterBtn) {
       enterBtn.addEventListener('click', async function() {
         if (ifInput) _dreamDraft.ifStorySetting = ifInput.value || '';
-        if (!_dreamDraft.selectedChatId) {
-          notifyToast('请先选择一个聊天角色');
+        if (!_dreamDraft.selectedPresetId) {
+          notifyToast('请先选择一个角色预设');
           return;
         }
-        var chosenChat = chats.find(function(c) { return c && c.id === _dreamDraft.selectedChatId; });
-        if (!chosenChat) {
-          notifyToast('请先选择一个有效的聊天角色');
+        var chosenPreset = presets.find(function(p) { return p && p.id === _dreamDraft.selectedPresetId; });
+        if (!chosenPreset) {
+          notifyToast('请先选择一个有效的角色预设');
           return;
         }
-        var info = resolveDreamChatRoleInfo(chosenChat);
+        var info = resolveDreamPresetRoleInfo(chosenPreset);
         var rawIfText = String(_dreamDraft.ifStorySetting || '').trim();
         var firstLine = rawIfText.split(/\r?\n/)[0].trim();
         var storyTitle = firstLine
           ? (firstLine.length > 18 ? firstLine.slice(0, 18) + '…' : firstLine)
-          : ('平行世界 · ' + info.title);
-        var roleDisplayName = info.roleName
-          ? (info.title + '（' + info.roleName + '）')
-          : info.title;
+          : ('平行世界 · ' + info.roleName);
         var newSession = {
           id: '',
-          sourceChatId: chosenChat.id,
-          chatId: chosenChat.id,
-          chatTitle: info.title,
-          roleName: roleDisplayName,
+          sourcePresetId: info.presetId,
+          presetId: info.presetId,
+          sourceChatId: '',
+          chatId: '',
+          chatTitle: info.roleName,
+          roleName: info.roleName,
           avatarHtml: info.avatarHtml,
-          presetSnapshot: info.preset,
-          preset: info.preset,
-          projectId: info.projectId,
-          modelOverride: info.modelOverride,
+          presetSnapshot: info.presetSnapshot,
+          preset: info.presetSnapshot,
+          projectId: '',
+          modelOverride: '',
           storyTitle: storyTitle,
           ifStorySetting: rawIfText,
           messages: [],
@@ -1955,12 +1970,17 @@
       storySession.shortTermMemories = cleanShortTermMemories;
       storySession.longTermMemories = cleanLongTermMemories;
       storySession.permanentMemories = cleanPermanentMemories;
+      var activePresetSnapshot = storySession.presetSnapshot || storySession.preset || null;
+      var sourcePresetId = storySession.sourcePresetId || storySession.presetId || (activePresetSnapshot && activePresetSnapshot.id) || '';
+      var roleName = storySession.roleName || (activePresetSnapshot && activePresetSnapshot.name) || storySession.chatTitle || '未命名角色';
       var saved = await S().saveDreamStory({
         id: storySession.id || '',
+        sourcePresetId: sourcePresetId,
+        presetId: sourcePresetId,
         sourceChatId: storySession.sourceChatId || storySession.chatId || '',
-        chatTitle: storySession.chatTitle || '',
-        roleName: storySession.roleName || '',
-        presetSnapshot: storySession.presetSnapshot || storySession.preset || null,
+        chatTitle: storySession.chatTitle || roleName,
+        roleName: roleName,
+        presetSnapshot: activePresetSnapshot,
         projectId: storySession.projectId || '',
         modelOverride: storySession.modelOverride || '',
         storyTitle: storySession.storyTitle || '',
@@ -1993,24 +2013,25 @@
     if (!storySession.preset && storySession.presetSnapshot) {
       storySession.preset = storySession.presetSnapshot;
     }
-    var sourceCid = storySession.sourceChatId || storySession.chatId || '';
-    if (sourceCid && S() && typeof S().getChat === 'function') {
+    if (!storySession.presetSnapshot && storySession.preset) {
+      storySession.presetSnapshot = storySession.preset;
+    }
+    var pid = storySession.sourcePresetId || storySession.presetId || '';
+    if (!storySession.presetSnapshot && pid && S() && typeof S().getPreset === 'function') {
       try {
-        var sourceChat = await S().getChat(sourceCid);
-        if (sourceChat) {
-          var info = resolveDreamChatRoleInfo(sourceChat);
-          if (!storySession.preset && info.preset) {
-            storySession.preset = info.preset;
-            storySession.presetSnapshot = info.preset;
-          }
-          if (!storySession.projectId && info.projectId) {
-            storySession.projectId = info.projectId;
-          }
-          if (!storySession.modelOverride && info.modelOverride) {
-            storySession.modelOverride = info.modelOverride;
+        var foundPreset = await S().getPreset(pid);
+        if (foundPreset) {
+          var info = resolveDreamPresetRoleInfo(foundPreset);
+          storySession.presetSnapshot = info.presetSnapshot;
+          storySession.preset = info.presetSnapshot;
+          if (!storySession.roleName) {
+            storySession.roleName = info.roleName;
           }
         }
       } catch (_) {}
+    }
+    if (storySession.presetSnapshot && !storySession.roleName && storySession.presetSnapshot.name) {
+      storySession.roleName = String(storySession.presetSnapshot.name).trim();
     }
     return storySession;
   }

@@ -968,6 +968,7 @@
     }
 
     var hasTools = Array.isArray(opts.tools) && opts.tools.length > 0;
+    var hasMaxTokens = Number.isFinite(Number(opts.maxTokens)) && Number(opts.maxTokens) > 0;
     var endpoint = buildChatCompletionsUrl(url);
     var body = {
       model: model,
@@ -975,6 +976,9 @@
       temperature: temperature,
       stream: true
     };
+    if (hasMaxTokens) {
+      body.max_tokens = Math.round(Number(opts.maxTokens));
+    }
     if (hasTools) {
       body.tools = opts.tools;
       body.tool_choice = opts.toolChoice || 'auto';
@@ -1011,6 +1015,13 @@
           allowToolFallback: false
         });
         return streamChatCompletion(fallbackOpts);
+      }
+      if (hasMaxTokens && opts.allowMaxTokensFallback !== false && [400, 422].indexOf(res.status) !== -1) {
+        var noMaxTokensOpts = Object.assign({}, opts, {
+          maxTokens: undefined,
+          allowMaxTokensFallback: false
+        });
+        return streamChatCompletion(noMaxTokensOpts);
       }
       var errText = '';
       var errJson = null;
