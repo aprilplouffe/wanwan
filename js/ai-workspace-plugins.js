@@ -130,6 +130,9 @@
       version: String(def.version || '1.0.0').trim(),
       author: String(def.author || '知屿').trim(),
       defaultEnabled: def.defaultEnabled !== false,
+      isZipPlugin: !!def.isZipPlugin,
+      entryPath: String(def.entryPath || '').trim(),
+      zipPermissions: Array.isArray(def.zipPermissions) ? clone(def.zipPermissions) : [],
       permissions: permissions,
       configSchema: Array.isArray(def.configSchema) ? clone(def.configSchema) : [],
       defaultConfig: def.defaultConfig && typeof def.defaultConfig === 'object' ? clone(def.defaultConfig) : {},
@@ -171,6 +174,9 @@
       version: plugin.version,
       author: plugin.author,
       defaultEnabled: plugin.defaultEnabled,
+      isZipPlugin: !!plugin.isZipPlugin,
+      entryPath: plugin.entryPath || '',
+      zipPermissions: Array.isArray(plugin.zipPermissions) ? clone(plugin.zipPermissions) : [],
       permissions: clone(plugin.permissions),
       configSchema: clone(plugin.configSchema),
       defaultConfig: clone(plugin.defaultConfig),
@@ -277,6 +283,7 @@
     }
     syncMcpServersToRegistry(norm);
     syncCustomPluginsToRegistry(norm);
+    await syncZipPluginsToRegistry();
     return norm;
   }
 
@@ -290,6 +297,7 @@
     }
     syncMcpServersToRegistry(saved);
     syncCustomPluginsToRegistry(saved);
+    await syncZipPluginsToRegistry();
     return saved;
   }
 
@@ -385,6 +393,16 @@
         cur.plugins[pid] = { enabled: !!enabled, config: clone(_plugins[pid].defaultConfig || {}) };
       } else {
         cur.plugins[pid].enabled = !!enabled;
+      }
+      if (_plugins[pid] && _plugins[pid].isZipPlugin && global.db && global.db.customPlugins) {
+        try {
+          var zipRec = await global.db.customPlugins.get(pid);
+          if (zipRec && zipRec.isZipPlugin) {
+            zipRec.enabled = !!enabled;
+            zipRec.updatedAt = Date.now();
+            await global.db.customPlugins.put(zipRec);
+          }
+        } catch (_) {}
       }
     }
     return await savePluginSettings(cur);
@@ -1978,6 +1996,25 @@
     var settings = await loadPluginSettings();
     var list = Array.isArray(settings.customPlugins) ? settings.customPlugins : [];
     settings.customPlugins = list.filter(function(item) { return item && item.id !== pid; });
+    if (settings.plugins && Object.prototype.hasOwnProperty.call(settings.plugins, pid)) {
+      delete settings.plugins[pid];
+    }
+    if (settings.chatOverrides) {
+      Object.keys(settings.chatOverrides).forEach(function(cid) {
+        if (settings.chatOverrides[cid] && settings.chatOverrides[cid].plugins) {
+          delete settings.chatOverrides[cid].plugins[pid];
+        }
+      });
+    }
+
+    if (global.db && global.db.customPlugins) {
+      try {
+        var zipRec = await global.db.customPlugins.get(pid);
+        if (zipRec && zipRec.isZipPlugin) {
+          await global.db.customPlugins.delete(pid);
+        }
+      } catch (_) {}
+    }
 
     var oldPlg = _plugins[pid];
     if (oldPlg && Array.isArray(oldPlg.tools)) {
@@ -1993,7 +2030,7 @@
   function syncCustomPluginsToRegistry(settings) {
     Object.keys(_plugins).forEach(function(pid) {
       var plg = _plugins[pid];
-      if (plg && plg.category === CATEGORY_CUSTOM) {
+      if (plg && plg.category === CATEGORY_CUSTOM && !plg.isZipPlugin) {
         if (Array.isArray(plg.tools)) {
           plg.tools.forEach(function(t) { delete _tools[t.fullName]; });
         }
@@ -2028,6 +2065,88 @@
             }
           }
         ]
+      });
+    });
+  }
+
+  async function syncZipPluginsToRegistry() {
+    var zipList = [];
+    if (global.CustomPluginZipParser && typeof global.CustomPluginZipParser.getInstalledZipPlugins === 'function') {
+      try {
+        zipList = await global.CustomPluginZipParser.getInstalledZipPlugins();
+      } catch (_) {
+        zipList = [];
+      }
+    } else if (global.db && global.db.customPlugins) {
+      try {
+        var allRows = await global.db.customPlugins.toArray();
+        zipList = (allRows || []).filter(function(p) { return p && p.isZipPlugin; });
+      } catch (_) {
+        zipList = [];
+      }
+    }
+
+    Object.keys(_plugins).forEach(function(pid) {
+      var plg = _plugins[pid];
+      if (plg && plg.isZipPlugin) {
+        if (Array.isArray(plg.tools)) {
+          plg.tools.forEach(function(t) { delete _tools[t.fullName]; });
+        }
+        delete _plugins[pid];
+        var oIdx = _pluginOrder.indexOf(pid);
+        if (oIdx >= 0) _pluginOrder.splice(oIdx, 1);
+      }
+    });
+
+    (Array.isArray(zipList) ? zipList : []).forEach(function(rec) {
+      if (!rec || !rec.id || !rec.isZipPlugin) return;
+      if (_plugins[rec.id] && !_plugins[rec.id].isZipPlugin) return;
+      var manifest = rec.manifest && typeof rec.manifest === 'object' ? rec.manifest : {};
+      var declaredPerms = Array.isArray(manifest.permissions) ? manifest.permissions : [];
+      var rawTools = Array.isArray(rec.tools) ? rec.tools : (Array.isArray(manifest.tools) ? manifest.tools : []);
+      var mappedTools = rawTools.map(function(t) {
+        var tName = String((t && t.name) || '').trim();
+        if (!tName) return null;
+        return {
+          name: tName,
+          title: String((t && t.title) || tName).trim(),
+          description: String((t && t.description) || '').trim(),
+          parameters: normalizeParameters(t && t.parameters),
+          permissions: {
+            readOnly: false,
+            scopes: [PERMISSION_SCOPES.EXTERNAL_ACTION],
+            requiresConfirmation: true
+          },
+          execute: async function(params) {
+            if (!global.CustomPluginRunner || typeof global.CustomPluginRunner.invokeZipPluginTool !== 'function') {
+              throw new Error('ZIP 插件工具执行桥梁未加载');
+            }
+            var res = await global.CustomPluginRunner.invokeZipPluginTool(rec.id, tName, params);
+            if (!res || !res.ok) {
+              throw new Error((res && res.error) || 'ZIP 插件工具执行失败');
+            }
+            return res.data;
+          }
+        };
+      }).filter(Boolean);
+
+      registerPlugin({
+        id: rec.id,
+        name: rec.name || manifest.name || rec.id,
+        category: CATEGORY_CUSTOM,
+        isZipPlugin: true,
+        entryPath: rec.entryPath || manifest.main || 'index.html',
+        zipPermissions: declaredPerms,
+        description: rec.description || manifest.description || '',
+        version: rec.version || manifest.version || '1.0.0',
+        author: rec.author || manifest.author || 'ZIP 应用插件',
+        defaultEnabled: rec.enabled === true,
+        permissions: {
+          readOnly: false,
+          scopes: [PERMISSION_SCOPES.EXTERNAL_ACTION],
+          requiresConfirmation: true
+        },
+        tools: mappedTools
       });
     });
   }
@@ -2229,6 +2348,7 @@
     listCustomPlugins: listCustomPlugins,
     saveCustomPlugin: saveCustomPlugin,
     deleteCustomPlugin: deleteCustomPlugin,
+    syncZipPluginsToRegistry: syncZipPluginsToRegistry,
     listPluginTemplates: listPluginTemplates
   };
 

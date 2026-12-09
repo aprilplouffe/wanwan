@@ -704,6 +704,9 @@
         }
         var res = await global.CustomPluginZipParser.installPluginZip(zipFile);
         if (res && res.ok) {
+          if (global.AiWorkspacePlugins && typeof global.AiWorkspacePlugins.loadPluginSettings === 'function') {
+            try { await global.AiWorkspacePlugins.loadPluginSettings(); } catch (_) {}
+          }
           if (typeof window.toast === 'function') window.toast('成功安装 ZIP 插件: ' + res.name);
           if (listPage) {
             await renderCustomPluginsList(listPage);
