@@ -925,6 +925,9 @@
         id: (item && item.id) ? String(item.id) : ('dream_ltm_' + now + '_' + i),
         content: text,
         sourceCount: (item && Number(item.sourceCount)) || 10,
+        archived: Boolean(item && item.archived),
+        archivedGroupIndex: (item && Number(item.archivedGroupIndex)) || 0,
+        archivedAt: (item && Number(item.archivedAt)) || 0,
         createdAt: (item && Number(item.createdAt)) || now
       });
     }
@@ -936,9 +939,281 @@
         id: entry.id,
         content: entry.content,
         sourceCount: entry.sourceCount,
+        archived: Boolean(entry.archived),
+        archivedGroupIndex: Number(entry.archivedGroupIndex) || 0,
+        archivedAt: Number(entry.archivedAt) || 0,
         createdAt: entry.createdAt
       };
     });
+  }
+
+  function normalizeLocalDreamPermanentMemories(rawList) {
+    if (S() && typeof S().normalizeDreamPermanentMemories === 'function') {
+      return S().normalizeDreamPermanentMemories(rawList);
+    }
+    if (!Array.isArray(rawList)) return [];
+    var now = Date.now();
+    var valid = [];
+    var seenKeys = {};
+    for (var i = 0; i < rawList.length; i++) {
+      var item = rawList[i];
+      var text = typeof item === 'string'
+        ? item.trim()
+        : (item && typeof item === 'object' ? String(item.content || item.text || item.summary || '').trim() : '');
+      if (!text) continue;
+      var sourceVolumeIds = (item && Array.isArray(item.sourceVolumeIds))
+        ? item.sourceVolumeIds.map(function(v) { return String(v || '').trim(); }).filter(Boolean)
+        : [];
+      var sourceVolumeIndices = (item && Array.isArray(item.sourceVolumeIndices))
+        ? item.sourceVolumeIndices.map(function(n) { return Number(n) || 0; }).filter(function(n) { return n > 0; })
+        : [];
+      var dedupeKey = sourceVolumeIndices.length > 0
+        ? ('idx:' + sourceVolumeIndices.join(','))
+        : (sourceVolumeIds.length > 0 ? ('id:' + sourceVolumeIds.join(',')) : '');
+      if (dedupeKey && seenKeys[dedupeKey]) continue;
+      if (dedupeKey) seenKeys[dedupeKey] = true;
+      valid.push({
+        id: (item && item.id) ? String(item.id) : ('dream_pm_' + now + '_' + i),
+        content: text,
+        sourceCount: (item && Number(item.sourceCount)) || 10,
+        sourceVolumeIds: sourceVolumeIds,
+        sourceVolumeIndices: sourceVolumeIndices,
+        createdAt: (item && Number(item.createdAt)) || now
+      });
+    }
+    return valid.map(function(entry, idx) {
+      var groupNum = idx + 1;
+      return {
+        groupIndex: groupNum,
+        groupLabel: '第' + groupNum + '组',
+        id: entry.id,
+        content: entry.content,
+        sourceCount: entry.sourceCount,
+        sourceVolumeIds: entry.sourceVolumeIds,
+        sourceVolumeIndices: entry.sourceVolumeIndices,
+        createdAt: entry.createdAt
+      };
+    });
+  }
+
+  function enforceDreamPermanentMemoryCharRange(rawText, batchVolumes) {
+    var cleaned = String(rawText || '')
+      .replace(/^[\[【(（]?第\s*\d+\s*组(?:永久记忆)?[\]】)）]?[:：\-—\s]*/, '')
+      .replace(/^[\[【(（]?永久记忆[\]】)）]?[:：\-—\s]*/, '')
+      .trim();
+    if (!cleaned) return '';
+
+    if (cleaned.length > 500) {
+      var slice500 = cleaned.slice(0, 500);
+      var lastPunct = Math.max(
+        slice500.lastIndexOf('。'),
+        slice500.lastIndexOf('！'),
+        slice500.lastIndexOf('？'),
+        slice500.lastIndexOf('；')
+      );
+      if (lastPunct >= 200) {
+        cleaned = slice500.slice(0, lastPunct + 1);
+      } else {
+        cleaned = cleaned.slice(0, 499) + '…';
+      }
+    }
+
+    if (cleaned.length < 200 && Array.isArray(batchVolumes) && batchVolumes.length > 0) {
+      var supplementParts = [];
+      for (var i = 0; i < batchVolumes.length; i++) {
+        var v = batchVolumes[i];
+        var vLabel = (v && v.volumeLabel) || ('第' + (i + 1) + '卷');
+        var vBody = String((v && v.content) || '').replace(/\s+/g, ' ').trim();
+        if (!vBody) continue;
+        var snippet = vBody.length > 42 ? (vBody.slice(0, 42) + '…') : vBody;
+        supplementParts.push(vLabel + '记录了' + snippet);
+      }
+      if (supplementParts.length > 0) {
+        var extraText = '此外，本阶段历卷脉络中，' + supplementParts.join('；') + '。上述重要剧情经历、人物关系演进与未解伏笔共同构成了当前平行世界阶段的核心记忆。';
+        var combined = (cleaned.replace(/[。！？；]?$/, '。') + extraText).trim();
+        if (combined.length > 500) {
+          var sub500 = combined.slice(0, 500);
+          var punctIdx = Math.max(sub500.lastIndexOf('。'), sub500.lastIndexOf('；'));
+          cleaned = punctIdx >= 200 ? sub500.slice(0, punctIdx + 1) : (combined.slice(0, 499) + '…');
+        } else {
+          cleaned = combined;
+        }
+      }
+    }
+
+    if (cleaned.length < 200 || cleaned.length > 500) {
+      return '';
+    }
+    return cleaned;
+  }
+
+  async function archiveDreamLongTermToPermanentMemory(storySession, effectiveApi) {
+    if (!storySession) return false;
+    if (storySession._isArchivingPermanentMemory) return false;
+
+    var allVolumes = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
+    var existingGroups = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
+
+    var archivedVolIds = {};
+    var archivedVolIndices = {};
+    for (var p = 0; p < existingGroups.length; p++) {
+      var grp = existingGroups[p];
+      var gIds = Array.isArray(grp.sourceVolumeIds) ? grp.sourceVolumeIds : [];
+      var gIndices = Array.isArray(grp.sourceVolumeIndices) ? grp.sourceVolumeIndices : [];
+      for (var gi = 0; gi < gIds.length; gi++) archivedVolIds[gIds[gi]] = true;
+      for (var gn = 0; gn < gIndices.length; gn++) archivedVolIndices[gIndices[gn]] = true;
+    }
+
+    var unarchivedVolumes = allVolumes.filter(function(vol) {
+      if (!vol || vol.archived) return false;
+      if (vol.id && archivedVolIds[vol.id]) return false;
+      if (vol.volumeIndex && archivedVolIndices[vol.volumeIndex]) return false;
+      return true;
+    });
+
+    if (unarchivedVolumes.length < 10) {
+      return false;
+    }
+
+    if (!AI() || typeof AI().requestChatCompletion !== 'function' || !effectiveApi || !effectiveApi.configured) {
+      return false;
+    }
+
+    storySession._isArchivingPermanentMemory = true;
+    try {
+      var batchVolumes = unarchivedVolumes.slice(0, 10);
+      var batchVolumeIds = batchVolumes.map(function(v) { return String(v.id || ''); }).filter(Boolean);
+      var batchVolumeIndices = batchVolumes.map(function(v) { return Number(v.volumeIndex) || 0; }).filter(function(n) { return n > 0; });
+
+      var nextGroupNum = existingGroups.length + 1;
+      var nextGroupLabel = '第' + nextGroupNum + '组';
+      var roleDisplay = storySession.roleName || storySession.chatTitle || (storySession.preset && storySession.preset.name) || '角色';
+
+      var formattedVolumesText = batchVolumes.map(function(vol, idx) {
+        var label = vol.volumeLabel || ('第' + (vol.volumeIndex || (idx + 1)) + '卷');
+        return '【' + label + '】\n' + String(vol.content || '').trim();
+      }).join('\n\n');
+
+      var pmPromptMessages = [
+        {
+          role: 'system',
+          content:
+            '你是「织梦」平行世界故事的独立永久记忆归档整理器。\n' +
+            '请将当前故事累计满 10 卷的长期记忆整合成 1 组永久记忆（' + nextGroupLabel + '）。\n' +
+            '严格要求：\n' +
+            '1. 永久记忆正文字数必须严格控制在 200～500 字之间（不少于 200 字，不超过 500 字）。\n' +
+            '2. 重点保留重要剧情经历、人物关系变化、重大事件、关键转折以及长期未解决的剧情伏笔。\n' +
+            '3. 按照实际发生顺序凝练整合，严禁编造未发生的情节或设定。\n' +
+            '4. 直接输出整理后的永久记忆正文，不要添加标题前缀或额外解释。'
+        },
+        {
+          role: 'user',
+          content:
+            '【故事标题】' + String(storySession.storyTitle || '织梦故事') + '\n' +
+            '【当前角色】' + String(roleDisplay) + '\n' +
+            '【永久记忆编号】' + nextGroupLabel + '\n' +
+            '【待整合的 10 卷长期记忆】\n' +
+            formattedVolumesText + '\n\n' +
+            '请将以上 10 卷长期记忆整合成「' + nextGroupLabel + '」永久记忆正文（严格控制在 200～500 字）：'
+        }
+      ];
+
+      var res = await AI().requestChatCompletion({
+        apiConfig: effectiveApi,
+        model: effectiveApi.model,
+        temperature: 0.2,
+        messages: pmPromptMessages
+      });
+
+      var rawOut = (res && res.content) ? String(res.content).trim() : '';
+      var finalPmContent = enforceDreamPermanentMemoryCharRange(rawOut, batchVolumes);
+      if (!finalPmContent) {
+        console.warn('[AiWorkspace] archiveDreamLongTermToPermanentMemory produced empty or out-of-range content; keeping original longTermMemories unarchived.');
+        return false;
+      }
+
+      if (!S() || typeof S().saveDreamStory !== 'function') {
+        return false;
+      }
+
+      var now = Date.now();
+      var nextPermanentList = existingGroups.slice();
+      nextPermanentList.push({
+        groupIndex: nextGroupNum,
+        groupLabel: nextGroupLabel,
+        id: 'dream_pm_' + now + '_' + Math.random().toString(36).slice(2, 6),
+        content: finalPmContent,
+        sourceCount: batchVolumes.length,
+        sourceVolumeIds: batchVolumeIds,
+        sourceVolumeIndices: batchVolumeIndices,
+        createdAt: now
+      });
+
+      var updatedLongTermList = allVolumes.map(function(vol) {
+        var isTarget = (vol.id && batchVolumeIds.indexOf(vol.id) !== -1) ||
+          (vol.volumeIndex && batchVolumeIndices.indexOf(vol.volumeIndex) !== -1);
+        if (isTarget) {
+          return Object.assign({}, vol, {
+            archived: true,
+            archivedGroupIndex: nextGroupNum,
+            archivedAt: now
+          });
+        }
+        return vol;
+      });
+
+      var rawMsgs = Array.isArray(storySession.messages) ? storySession.messages : [];
+      var cleanMsgs = [];
+      for (var i = 0; i < rawMsgs.length; i++) {
+        var m = rawMsgs[i];
+        if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
+        if (m.streaming && !String(m.content || '').trim() && !m.error) continue;
+        cleanMsgs.push({
+          id: m.id || ('dream_msg_' + now + '_' + i),
+          role: m.role,
+          content: String(m.content || ''),
+          error: m.error ? String(m.error) : '',
+          createdAt: Number(m.createdAt) || now
+        });
+      }
+
+      var normalizedNextPm = normalizeLocalDreamPermanentMemories(nextPermanentList);
+      var normalizedNextLtm = normalizeLocalDreamLongTermMemories(updatedLongTermList);
+      var cleanStm = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
+
+      var saved = await S().saveDreamStory({
+        id: storySession.id || '',
+        sourceChatId: storySession.sourceChatId || storySession.chatId || '',
+        chatTitle: storySession.chatTitle || '',
+        roleName: storySession.roleName || '',
+        presetSnapshot: storySession.presetSnapshot || storySession.preset || null,
+        projectId: storySession.projectId || '',
+        modelOverride: storySession.modelOverride || '',
+        storyTitle: storySession.storyTitle || '',
+        ifStorySetting: storySession.ifStorySetting || '',
+        messages: cleanMsgs,
+        shortTermMemories: cleanStm,
+        longTermMemories: normalizedNextLtm,
+        permanentMemories: normalizedNextPm,
+        createdAt: storySession.createdAt || now
+      });
+
+      if (!saved || !Array.isArray(saved.permanentMemories) || saved.permanentMemories.length < normalizedNextPm.length) {
+        return false;
+      }
+
+      storySession.id = saved.id || storySession.id;
+      storySession.createdAt = saved.createdAt || storySession.createdAt;
+      storySession.updatedAt = saved.updatedAt || now;
+      storySession.permanentMemories = normalizeLocalDreamPermanentMemories(saved.permanentMemories);
+      storySession.longTermMemories = normalizeLocalDreamLongTermMemories(saved.longTermMemories);
+      return true;
+    } catch (pmErr) {
+      console.warn('[AiWorkspace] archiveDreamLongTermToPermanentMemory failed; keeping original longTermMemories unarchived:', pmErr);
+      return false;
+    } finally {
+      storySession._isArchivingPermanentMemory = false;
+    }
   }
 
   function buildFallbackDreamTurnShortTermMemory(roleDisplay, userText, assistantText) {
@@ -1017,6 +1292,9 @@
         id: 'dream_ltm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         content: rawVolumeContent,
         sourceCount: batchToArchive.length,
+        archived: false,
+        archivedGroupIndex: 0,
+        archivedAt: 0,
         createdAt: Date.now()
       });
 
@@ -1040,6 +1318,7 @@
       }
 
       var normalizedNextLtm = normalizeLocalDreamLongTermMemories(nextLongTermList);
+      var cleanPm = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
       var saved = await S().saveDreamStory({
         id: storySession.id || '',
         sourceChatId: storySession.sourceChatId || storySession.chatId || '',
@@ -1053,6 +1332,7 @@
         messages: cleanMsgs,
         shortTermMemories: [],
         longTermMemories: normalizedNextLtm,
+        permanentMemories: cleanPm,
         createdAt: storySession.createdAt || Date.now()
       });
 
@@ -1064,6 +1344,7 @@
       storySession.createdAt = saved.createdAt || storySession.createdAt;
       storySession.updatedAt = saved.updatedAt || Date.now();
       storySession.longTermMemories = normalizeLocalDreamLongTermMemories(saved.longTermMemories);
+      storySession.permanentMemories = normalizeLocalDreamPermanentMemories(saved.permanentMemories);
       storySession.shortTermMemories = [];
       return true;
     } catch (archiveErr) {
@@ -1149,6 +1430,215 @@
     return storySession.shortTermMemories;
   }
 
+  var DREAM_LTM_CONTEXT_MAX_CHARS = 6000;
+  var DREAM_LTM_RECENT_FULL_VOLUMES = 4;
+  var DREAM_TOTAL_CONTEXT_BUDGET_CHARS = 18000;
+  var DREAM_HISTORY_MAX_MESSAGES = 24;
+  var DREAM_HISTORY_MIN_RECENT_MESSAGES = 6;
+
+  async function syncDreamStoryMemoriesFromStorage(storySession) {
+    if (!storySession) return { shortTermMemories: [], longTermMemories: [], permanentMemories: [] };
+    var sid = String(storySession.id || '').trim();
+    if (sid && S() && typeof S().getDreamStory === 'function') {
+      try {
+        var persistedStory = await S().getDreamStory(sid);
+        if (persistedStory && persistedStory.id === sid) {
+          storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(persistedStory.shortTermMemories);
+          storySession.longTermMemories = normalizeLocalDreamLongTermMemories(persistedStory.longTermMemories);
+          storySession.permanentMemories = normalizeLocalDreamPermanentMemories(persistedStory.permanentMemories);
+        }
+      } catch (readErr) {
+        console.warn('[AiWorkspace] syncDreamStoryMemoriesFromStorage fallback to session state:', readErr);
+      }
+    }
+    storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
+    storySession.longTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
+    storySession.permanentMemories = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
+    return {
+      shortTermMemories: storySession.shortTermMemories,
+      longTermMemories: storySession.longTermMemories,
+      permanentMemories: storySession.permanentMemories
+    };
+  }
+
+  function filterUnarchivedDreamLongTermMemories(ltmList, pmList) {
+    var volumes = normalizeLocalDreamLongTermMemories(ltmList);
+    var groups = normalizeLocalDreamPermanentMemories(pmList);
+    if (volumes.length === 0) return [];
+
+    var consolidatedIds = {};
+    var consolidatedIndices = {};
+    for (var i = 0; i < groups.length; i++) {
+      var grp = groups[i];
+      var gIds = Array.isArray(grp.sourceVolumeIds) ? grp.sourceVolumeIds : [];
+      var gIndices = Array.isArray(grp.sourceVolumeIndices) ? grp.sourceVolumeIndices : [];
+      for (var j = 0; j < gIds.length; j++) {
+        if (gIds[j]) consolidatedIds[gIds[j]] = true;
+      }
+      for (var k = 0; k < gIndices.length; k++) {
+        if (gIndices[k] > 0) consolidatedIndices[gIndices[k]] = true;
+      }
+    }
+
+    // 兼容历史数据：若永久记忆组未显式记录 sourceVolumeIndices，则前 (groups.length * 10) 卷视为已整合
+    var fallbackArchivedCount = groups.length * 10;
+    var hasExplicitMapping = Object.keys(consolidatedIds).length > 0 || Object.keys(consolidatedIndices).length > 0;
+
+    return volumes.filter(function(vol, idx) {
+      if (!vol) return false;
+      if (vol.archived) return false;
+      if (vol.id && consolidatedIds[vol.id]) return false;
+      if (vol.volumeIndex && consolidatedIndices[vol.volumeIndex]) return false;
+      if (!hasExplicitMapping && fallbackArchivedCount > 0 && (vol.volumeIndex || (idx + 1)) <= fallbackArchivedCount) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  function selectBoundedDreamHistoryMessages(historyBeforeTurn, systemPromptLength, userTextLength) {
+    var list = Array.isArray(historyBeforeTurn) ? historyBeforeTurn : [];
+    var validMsgs = [];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
+      if (m.error && !String(m.content || '').trim()) continue;
+      var text = String(m.content || '').trim();
+      if (!text) continue;
+      validMsgs.push({ role: m.role, content: text });
+    }
+    if (validMsgs.length === 0) return [];
+
+    // 优先保证包含永久记忆的系统上下文不被挤压，剩余容量分配给普通历史对话消息
+    var reservedChars = (Number(systemPromptLength) || 0) + (Number(userTextLength) || 0);
+    var historyCharBudget = Math.max(2400, DREAM_TOTAL_CONTEXT_BUDGET_CHARS - reservedChars);
+
+    var selectedReversed = [];
+    var usedChars = 0;
+    var maxCount = Math.min(DREAM_HISTORY_MAX_MESSAGES, validMsgs.length);
+
+    for (var idx = validMsgs.length - 1; idx >= 0 && selectedReversed.length < maxCount; idx--) {
+      var msg = validMsgs[idx];
+      var msgLen = msg.content.length;
+      if (selectedReversed.length >= DREAM_HISTORY_MIN_RECENT_MESSAGES && (usedChars + msgLen > historyCharBudget)) {
+        break;
+      }
+      selectedReversed.push(msg);
+      usedChars += msgLen;
+    }
+
+    return selectedReversed.reverse();
+  }
+
+  function condenseHistoricalDreamVolumeContent(rawContent, maxChars) {
+    var text = String(rawContent || '').trim();
+    var limit = Math.max(120, Number(maxChars) || 360);
+    if (text.length <= limit) return text;
+
+    var sentences = text
+      .split(/(?<=[。！？；!?;…\n])/)
+      .map(function(s) { return s.trim(); })
+      .filter(Boolean);
+
+    if (sentences.length <= 2) {
+      return text.slice(0, limit - 1) + '…';
+    }
+
+    var keyPattern = /伏笔|未解|悬念|秘密|线索|约定|承诺|誓言|转折|冲突|危机|决定|真相|关系|态度|信任|误会|发现|暴露|受伤|离开|重逢|关键/;
+    var pickedIndices = {};
+    pickedIndices[0] = true;
+    pickedIndices[sentences.length - 1] = true;
+
+    for (var i = 1; i < sentences.length - 1; i++) {
+      if (keyPattern.test(sentences[i])) {
+        pickedIndices[i] = true;
+      }
+    }
+
+    var ordered = [];
+    var currentLen = 0;
+    for (var j = 0; j < sentences.length; j++) {
+      if (!pickedIndices[j]) continue;
+      var piece = sentences[j];
+      if (currentLen + piece.length > limit && ordered.length > 0) {
+        break;
+      }
+      ordered.push(piece);
+      currentLen += piece.length;
+    }
+
+    if (ordered.length < sentences.length) {
+      for (var k = 1; k < sentences.length - 1 && currentLen < limit * 0.85; k++) {
+        if (pickedIndices[k]) continue;
+        var extra = sentences[k];
+        if (currentLen + extra.length <= limit) {
+          pickedIndices[k] = true;
+          currentLen += extra.length;
+        }
+      }
+      ordered = [];
+      for (var m = 0; m < sentences.length; m++) {
+        if (pickedIndices[m]) ordered.push(sentences[m]);
+      }
+    }
+
+    var joined = ordered.join('');
+    if (joined.length > limit) {
+      joined = joined.slice(0, limit - 1) + '…';
+    }
+    return joined;
+  }
+
+  function buildBoundedDreamLongTermMemoryLines(ltmList) {
+    var volumes = normalizeLocalDreamLongTermMemories(ltmList).slice().sort(function(a, b) {
+      return (Number(a.volumeIndex) || 0) - (Number(b.volumeIndex) || 0);
+    });
+    if (volumes.length === 0) return [];
+
+    var fullEntries = volumes.map(function(vol, idx) {
+      var label = vol.volumeLabel || ('第' + (vol.volumeIndex || (idx + 1)) + '卷');
+      var body = String(vol.content || '').trim();
+      return {
+        label: label,
+        body: body,
+        formatted: '【' + label + '】\n' + body
+      };
+    });
+
+    var totalChars = fullEntries.reduce(function(sum, item) {
+      return sum + item.formatted.length;
+    }, 0);
+
+    if (totalChars <= DREAM_LTM_CONTEXT_MAX_CHARS) {
+      return fullEntries.map(function(item) { return item.formatted; });
+    }
+
+    var recentCount = Math.min(DREAM_LTM_RECENT_FULL_VOLUMES, fullEntries.length);
+    var splitIndex = fullEntries.length - recentCount;
+    var recentEntries = fullEntries.slice(splitIndex);
+    var earlierEntries = fullEntries.slice(0, splitIndex);
+
+    var recentBudget = Math.floor(DREAM_LTM_CONTEXT_MAX_CHARS * 0.68);
+    var perRecentCap = Math.max(450, Math.floor(recentBudget / Math.max(1, recentEntries.length)));
+    var preparedRecent = recentEntries.map(function(item) {
+      var body = item.body.length > perRecentCap
+        ? condenseHistoricalDreamVolumeContent(item.body, perRecentCap)
+        : item.body;
+      return '【' + item.label + '（近期剧情卷宗）】\n' + body;
+    });
+
+    var usedRecentChars = preparedRecent.reduce(function(sum, s) { return sum + s.length; }, 0);
+    var remainingHistoricalBudget = Math.max(800, DREAM_LTM_CONTEXT_MAX_CHARS - usedRecentChars);
+    var perHistoricalCap = Math.max(140, Math.floor(remainingHistoricalBudget / Math.max(1, earlierEntries.length)));
+
+    var preparedEarlier = earlierEntries.map(function(item) {
+      var condensed = condenseHistoricalDreamVolumeContent(item.body, perHistoricalCap);
+      return '【' + item.label + '（重要历史事件与伏笔摘要）】\n' + condensed;
+    });
+
+    return preparedEarlier.concat(preparedRecent);
+  }
+
   function buildDreamStoryPromptMessages(storySession, historyBeforeTurn, userText, matchedWorldBookEntries, personalization, projectInstructions) {
     var preset = storySession.preset || null;
     var baseSystemPrompt = '';
@@ -1191,53 +1681,78 @@
       (ifSettingText || '（未额外指定特殊背景，请保持角色原有性格与身份在平行世界中自然展开剧情互动）') + '\n' +
       '- 请始终保持所选角色的性格、身份、语气与视角，结合上述 IF 故事设定与当前织梦剧情记录自然回应用户。';
 
-    var ltmList = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
-    var ltmSection = '';
-    if (ltmList.length > 0) {
-      var ltmLines = ltmList.map(function(vol, idx) {
-        var label = vol.volumeLabel || ('第' + (vol.volumeIndex || (idx + 1)) + '卷');
-        return '【' + label + '】\n' + String(vol.content || '').trim();
-      });
-      ltmSection =
-        '【当前织梦故事长期记忆（共 ' + ltmList.length + ' 卷）】\n' +
-        '以下为当前平行世界故事按发生顺序归档的历卷长期记忆，包含重要事件、人物行为、关键对话、关系变化与未解伏笔：\n' +
-        ltmLines.join('\n\n');
+    var pmList = normalizeLocalDreamPermanentMemories(storySession.permanentMemories).slice().sort(function(a, b) {
+      return (Number(a.groupIndex) || 0) - (Number(b.groupIndex) || 0);
+    });
+    var allLtmList = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
+    // 已整合进永久记忆的长期记忆卷宗不再重复全文注入，仅注入尚未整合进永久记忆的长期记忆卷宗
+    var activeLtmList = filterUnarchivedDreamLongTermMemories(allLtmList, pmList).sort(function(a, b) {
+      return (Number(a.volumeIndex) || 0) - (Number(b.volumeIndex) || 0);
+    });
+    var stmList = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories).slice().sort(function(a, b) {
+      return (Number(a.index) || 0) - (Number(b.index) || 0);
+    });
+
+    var memorySections = [];
+    if (pmList.length > 0 || activeLtmList.length > 0 || stmList.length > 0) {
+      var memoryDirective =
+        '【当前 IF 世界专属剧情记忆（按时间先后顺序排列）】\n' +
+        '重要指令：以下永久记忆、长期记忆卷宗与短期记忆均仅属于当前 IF 平行世界故事。你必须结合永久记忆、长期记忆和短期记忆，参考其中已发生的重要经历、人物关系变化、关键对话与未解决的剧情伏笔，严格保持人物关系、重要经历与剧情发展的连续性，不得遗忘或违背已发生的事实，也不要将记忆条目直接复述为系统提示。';
+      memorySections.push(memoryDirective);
     }
 
-    var stmList = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
-    var stmSection = '';
+    if (pmList.length > 0) {
+      var pmLines = pmList.map(function(grp, idx) {
+        var gLabel = grp.groupLabel || ('第' + (grp.groupIndex || (idx + 1)) + '组');
+        return '【' + gLabel + '】\n' + String(grp.content || '').trim();
+      });
+      memorySections.push(
+        '【一、永久记忆（按时间顺序：第1组 → 第' + pmList.length + '组，核心剧情脉络最高优先级）】\n' +
+        pmLines.join('\n\n')
+      );
+    }
+
+    if (activeLtmList.length > 0) {
+      var boundedLtmLines = buildBoundedDreamLongTermMemoryLines(activeLtmList);
+      var firstVolLabel = activeLtmList[0].volumeLabel || ('第' + activeLtmList[0].volumeIndex + '卷');
+      var lastVolLabel = activeLtmList[activeLtmList.length - 1].volumeLabel || ('第' + activeLtmList[activeLtmList.length - 1].volumeIndex + '卷');
+      var volRangeText = activeLtmList.length === 1 ? firstVolLabel : (firstVolLabel + ' → ' + lastVolLabel);
+      memorySections.push(
+        '【二、未归档入永久记忆的长期记忆卷宗（按时间顺序：' + volRangeText + '）】\n' +
+        boundedLtmLines.join('\n\n')
+      );
+    }
+
     if (stmList.length > 0) {
       var stmLines = stmList.map(function(item, idx) {
         var num = item.index || (idx + 1);
         return num + '. ' + String(item.content || '').trim();
       });
-      stmSection =
-        '【当前织梦故事短期记忆（最近剧情记录 1～' + stmList.length + '）】\n' +
-        '以下为当前平行世界故事近期实际发生的人物行为、对话、事件与关系变化，请在推进剧情时保持前后连贯：\n' +
-        stmLines.join('\n');
+      memorySections.push(
+        '【三、近期短期记忆（按时间顺序：1～' + stmList.length + '）】\n' +
+        stmLines.join('\n')
+      );
     }
 
     var fullSystemPrompt = baseSystemPrompt
       ? (baseSystemPrompt + '\n\n' + dreamSection)
       : dreamSection;
-    if (ltmSection) {
-      fullSystemPrompt += '\n\n' + ltmSection;
-    }
-    if (stmSection) {
-      fullSystemPrompt += '\n\n' + stmSection;
+    if (memorySections.length > 0) {
+      fullSystemPrompt += '\n\n' + memorySections.join('\n\n');
     }
 
+    var currentUserText = String(userText || '');
+    var boundedHistory = selectBoundedDreamHistoryMessages(
+      historyBeforeTurn,
+      fullSystemPrompt.length,
+      currentUserText.length
+    );
+
     var out = [{ role: 'system', content: fullSystemPrompt }];
-    var list = Array.isArray(historyBeforeTurn) ? historyBeforeTurn : [];
-    for (var i = 0; i < list.length; i++) {
-      var m = list[i];
-      if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
-      if (m.error && !String(m.content || '').trim()) continue;
-      var text = String(m.content || '').trim();
-      if (!text) continue;
-      out.push({ role: m.role, content: text });
+    for (var i = 0; i < boundedHistory.length; i++) {
+      out.push(boundedHistory[i]);
     }
-    out.push({ role: 'user', content: String(userText || '') });
+    out.push({ role: 'user', content: currentUserText });
     return out;
   }
 
@@ -1400,6 +1915,7 @@
           messages: [],
           shortTermMemories: [],
           longTermMemories: [],
+          permanentMemories: [],
           createdAt: Date.now(),
           updatedAt: Date.now(),
           isStreaming: false,
@@ -1435,8 +1951,10 @@
       }
       var cleanShortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
       var cleanLongTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
+      var cleanPermanentMemories = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
       storySession.shortTermMemories = cleanShortTermMemories;
       storySession.longTermMemories = cleanLongTermMemories;
+      storySession.permanentMemories = cleanPermanentMemories;
       var saved = await S().saveDreamStory({
         id: storySession.id || '',
         sourceChatId: storySession.sourceChatId || storySession.chatId || '',
@@ -1450,6 +1968,7 @@
         messages: cleanMsgs,
         shortTermMemories: cleanShortTermMemories,
         longTermMemories: cleanLongTermMemories,
+        permanentMemories: cleanPermanentMemories,
         createdAt: storySession.createdAt || Date.now()
       });
       if (saved && saved.id) {
@@ -1458,6 +1977,7 @@
         storySession.updatedAt = saved.updatedAt;
         storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(saved.shortTermMemories);
         storySession.longTermMemories = normalizeLocalDreamLongTermMemories(saved.longTermMemories);
+        storySession.permanentMemories = normalizeLocalDreamPermanentMemories(saved.permanentMemories);
       }
     } catch (saveErr) {
       console.warn('[AiWorkspace] persistDreamStorySession failed:', saveErr);
@@ -1469,6 +1989,7 @@
     if (!storySession) return storySession;
     storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
     storySession.longTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
+    storySession.permanentMemories = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
     if (!storySession.preset && storySession.presetSnapshot) {
       storySession.preset = storySession.presetSnapshot;
     }
@@ -1517,6 +2038,7 @@
     }
     storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
     storySession.longTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
+    storySession.permanentMemories = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
 
     function renderSingleDreamMessageInnerHtml(m) {
       if (m.role === 'user') {
@@ -1538,6 +2060,37 @@
       return html;
     }
 
+    function renderPermanentMemoryCardHtml() {
+      var pmList = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
+      var listInnerHtml = '';
+      if (pmList.length === 0) {
+        listInnerHtml =
+          '<div style="font-size:12.5px;color:var(--aiw-hint);">暂无永久记忆，当长期记忆累计达到 10 卷时将自动整合并按第 1 组、第 2 组…保存（200～500 字）。</div>';
+      } else {
+        listInnerHtml =
+          '<div style="display:flex;flex-direction:column;gap:8px;">' +
+            pmList.map(function(entry, idx) {
+              var grpLabel = entry.groupLabel || ('第' + (entry.groupIndex || (idx + 1)) + '组');
+              return (
+                '<div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.62);border:1px solid var(--aiw-border);font-size:12.5px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
+                  '<div style="font-weight:600;color:var(--aiw-pink-deep);margin-bottom:3px;">' + escapeHtml(grpLabel) + '</div>' +
+                  '<div>' + escapeHtml(entry.content || '') + '</div>' +
+                '</div>'
+              );
+            }).join('') +
+          '</div>';
+      }
+      return (
+        '<div class="aiw-st-card aiw-st-pad" id="aiw-dream-pm-card" style="margin-bottom:12px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
+            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-gem"></i> 故事永久记忆</span>' +
+            '<span class="aiw-char-meta">已生成 ' + pmList.length + ' 组</span>' +
+          '</div>' +
+          listInnerHtml +
+        '</div>'
+      );
+    }
+
     function renderLongTermMemoryCardHtml() {
       var ltmList = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
       var listInnerHtml = '';
@@ -1549,9 +2102,12 @@
           '<div style="display:flex;flex-direction:column;gap:8px;">' +
             ltmList.map(function(entry, idx) {
               var volLabel = entry.volumeLabel || ('第' + (entry.volumeIndex || (idx + 1)) + '卷');
+              var archivedBadgeHtml = entry.archived
+                ? ('<span style="font-size:11px;font-weight:500;color:var(--aiw-hint);margin-left:6px;">（已归档' + (entry.archivedGroupIndex ? ('至第' + entry.archivedGroupIndex + '组') : '') + '）</span>')
+                : '';
               return (
                 '<div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.55);border:1px solid var(--aiw-border);font-size:12.5px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
-                  '<div style="font-weight:600;color:var(--aiw-pink-deep);margin-bottom:3px;">' + escapeHtml(volLabel) + '</div>' +
+                  '<div style="font-weight:600;color:var(--aiw-pink-deep);margin-bottom:3px;">' + escapeHtml(volLabel) + archivedBadgeHtml + '</div>' +
                   '<div>' + escapeHtml(entry.content || '') + '</div>' +
                 '</div>'
               );
@@ -1611,6 +2167,7 @@
             escapeHtml(ifSettingText || '（未填写额外背景设定，按默认平行世界展开）') +
           '</div>' +
         '</div>' +
+        renderPermanentMemoryCardHtml() +
         renderLongTermMemoryCardHtml() +
         renderShortTermMemoryCardHtml();
 
@@ -1696,6 +2253,15 @@
 
     function refreshDreamMemoryCardsDom() {
       if (!mainEl) return;
+      var existingPmCard = mainEl.querySelector('#aiw-dream-pm-card');
+      if (existingPmCard) {
+        var tempPmWrap = document.createElement('div');
+        tempPmWrap.innerHTML = renderPermanentMemoryCardHtml();
+        var nextPmCard = tempPmWrap.firstElementChild;
+        if (nextPmCard) {
+          existingPmCard.replaceWith(nextPmCard);
+        }
+      }
       var existingLtmCard = mainEl.querySelector('#aiw-dream-ltm-card');
       if (existingLtmCard) {
         var tempLtmWrap = document.createElement('div');
@@ -1780,6 +2346,7 @@
       }
 
       await hydrateDreamStorySessionRole(storySession);
+      await syncDreamStoryMemoriesFromStorage(storySession);
 
       var personalization = _state.personalization || null;
       if (!personalization && S() && typeof S().getPersonalization === 'function') {
@@ -1876,6 +2443,15 @@
         if (Array.isArray(storySession.shortTermMemories) && storySession.shortTermMemories.length >= 10) {
           var archivedOk = await archiveDreamShortTermToLongTermMemory(storySession, effectiveApi);
           if (archivedOk && _activeDreamSession === storySession) {
+            refreshDreamMemoryCardsDom();
+          }
+        }
+        var currentUnarchivedLtmCount = normalizeLocalDreamLongTermMemories(storySession.longTermMemories).filter(function(v) {
+          return v && !v.archived;
+        }).length;
+        if (currentUnarchivedLtmCount >= 10) {
+          var pmArchivedOk = await archiveDreamLongTermToPermanentMemory(storySession, effectiveApi);
+          if (pmArchivedOk && _activeDreamSession === storySession) {
             refreshDreamMemoryCardsDom();
           }
         }

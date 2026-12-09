@@ -5301,7 +5301,9 @@
     appendDreamStoryShortTermMemory: appendDreamStoryShortTermMemory,
     normalizeDreamShortTermMemories: normalizeDreamShortTermMemories,
     normalizeDreamLongTermMemories: normalizeDreamLongTermMemories,
-    archiveDreamStoryLongTermMemory: archiveDreamStoryLongTermMemory
+    normalizeDreamPermanentMemories: normalizeDreamPermanentMemories,
+    archiveDreamStoryLongTermMemory: archiveDreamStoryLongTermMemory,
+    archiveDreamStoryPermanentMemory: archiveDreamStoryPermanentMemory
   };
 
   // ===== 织梦（Dream Weave）独立故事存档存储实现（与原聊天及记忆完全隔离） =====
@@ -5357,6 +5359,9 @@
       var id = '';
       var createdAt = now;
       var sourceCount = 10;
+      var archived = false;
+      var archivedGroupIndex = 0;
+      var archivedAt = 0;
       if (typeof item === 'string') {
         text = item.trim();
       } else if (item && typeof item === 'object') {
@@ -5364,12 +5369,18 @@
         id = String(item.id || '').trim();
         createdAt = Number(item.createdAt) || now;
         sourceCount = Number(item.sourceCount) || 10;
+        archived = Boolean(item.archived);
+        archivedGroupIndex = Number(item.archivedGroupIndex) || 0;
+        archivedAt = Number(item.archivedAt) || 0;
       }
       if (!text) continue;
       valid.push({
         id: id || ('dream_ltm_' + now + '_' + i),
         content: text,
         sourceCount: sourceCount,
+        archived: archived,
+        archivedGroupIndex: archivedGroupIndex,
+        archivedAt: archivedAt,
         createdAt: createdAt
       });
     }
@@ -5381,6 +5392,70 @@
         id: entry.id,
         content: entry.content,
         sourceCount: entry.sourceCount,
+        archived: Boolean(entry.archived),
+        archivedGroupIndex: Number(entry.archivedGroupIndex) || 0,
+        archivedAt: Number(entry.archivedAt) || 0,
+        createdAt: entry.createdAt
+      };
+    });
+  }
+
+  function normalizeDreamPermanentMemories(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    var now = Date.now();
+    var valid = [];
+    var seenVolumeKeys = {};
+    for (var i = 0; i < rawList.length; i++) {
+      var item = rawList[i];
+      var text = '';
+      var id = '';
+      var createdAt = now;
+      var sourceCount = 10;
+      var sourceVolumeIds = [];
+      var sourceVolumeIndices = [];
+      if (typeof item === 'string') {
+        text = item.trim();
+      } else if (item && typeof item === 'object') {
+        text = String(item.content || item.text || item.summary || '').trim();
+        id = String(item.id || '').trim();
+        createdAt = Number(item.createdAt) || now;
+        sourceCount = Number(item.sourceCount) || 10;
+        if (Array.isArray(item.sourceVolumeIds)) {
+          sourceVolumeIds = item.sourceVolumeIds.map(function(v) { return String(v || '').trim(); }).filter(Boolean);
+        }
+        if (Array.isArray(item.sourceVolumeIndices)) {
+          sourceVolumeIndices = item.sourceVolumeIndices.map(function(n) { return Number(n) || 0; }).filter(function(n) { return n > 0; });
+        }
+      }
+      if (!text) continue;
+      var dedupeKey = sourceVolumeIndices.length > 0
+        ? ('idx:' + sourceVolumeIndices.join(','))
+        : (sourceVolumeIds.length > 0 ? ('id:' + sourceVolumeIds.join(',')) : '');
+      if (dedupeKey && seenVolumeKeys[dedupeKey]) {
+        continue;
+      }
+      if (dedupeKey) {
+        seenVolumeKeys[dedupeKey] = true;
+      }
+      valid.push({
+        id: id || ('dream_pm_' + now + '_' + i),
+        content: text,
+        sourceCount: sourceCount,
+        sourceVolumeIds: sourceVolumeIds,
+        sourceVolumeIndices: sourceVolumeIndices,
+        createdAt: createdAt
+      });
+    }
+    return valid.map(function(entry, idx) {
+      var groupNum = idx + 1;
+      return {
+        groupIndex: groupNum,
+        groupLabel: '第' + groupNum + '组',
+        id: entry.id,
+        content: entry.content,
+        sourceCount: entry.sourceCount,
+        sourceVolumeIds: entry.sourceVolumeIds,
+        sourceVolumeIndices: entry.sourceVolumeIndices,
         createdAt: entry.createdAt
       };
     });
@@ -5418,7 +5493,34 @@
       ? deepClone(src.presetSnapshot)
       : ((src.preset && typeof src.preset === 'object') ? deepClone(src.preset) : null);
     var shortTermMemories = normalizeDreamShortTermMemories(src.shortTermMemories);
+    var permanentMemories = normalizeDreamPermanentMemories(src.permanentMemories);
     var longTermMemories = normalizeDreamLongTermMemories(src.longTermMemories);
+
+    if (permanentMemories.length > 0 && longTermMemories.length > 0) {
+      var archivedByVolId = {};
+      var archivedByVolIdx = {};
+      for (var p = 0; p < permanentMemories.length; p++) {
+        var pm = permanentMemories[p];
+        var gIdx = pm.groupIndex || (p + 1);
+        for (var vi = 0; vi < pm.sourceVolumeIds.length; vi++) {
+          archivedByVolId[pm.sourceVolumeIds[vi]] = gIdx;
+        }
+        for (var vn = 0; vn < pm.sourceVolumeIndices.length; vn++) {
+          archivedByVolIdx[pm.sourceVolumeIndices[vn]] = gIdx;
+        }
+      }
+      longTermMemories = longTermMemories.map(function(vol) {
+        var matchedGroup = archivedByVolId[vol.id] || archivedByVolIdx[vol.volumeIndex] || vol.archivedGroupIndex || 0;
+        if (matchedGroup > 0 || vol.archived) {
+          return Object.assign({}, vol, {
+            archived: true,
+            archivedGroupIndex: matchedGroup || vol.archivedGroupIndex || 1,
+            archivedAt: vol.archivedAt || now
+          });
+        }
+        return vol;
+      });
+    }
 
     return {
       id: id,
@@ -5435,6 +5537,7 @@
       messages: messages,
       shortTermMemories: shortTermMemories,
       longTermMemories: longTermMemories,
+      permanentMemories: permanentMemories,
       createdAt: Number(src.createdAt) || now,
       updatedAt: Number(src.updatedAt) || now
     };
@@ -5526,11 +5629,54 @@
       id: 'dream_ltm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       content: content,
       sourceCount: Number(sourceCount) || 10,
+      archived: false,
+      archivedGroupIndex: 0,
+      archivedAt: 0,
       createdAt: Date.now()
     });
     return await saveDreamStory(Object.assign({}, existing, {
       longTermMemories: normalizeDreamLongTermMemories(ltmList),
       shortTermMemories: []
+    }));
+  }
+
+  async function archiveDreamStoryPermanentMemory(storyId, groupContent, sourceVolumeIds, sourceVolumeIndices) {
+    var sid = String(storyId || '').trim();
+    var content = String(groupContent || '').trim();
+    if (!sid || !content) return null;
+    var existing = await getDreamStory(sid);
+    if (!existing) return null;
+    var pmList = Array.isArray(existing.permanentMemories) ? existing.permanentMemories.slice() : [];
+    var ltmList = Array.isArray(existing.longTermMemories) ? existing.longTermMemories.slice() : [];
+    var volIds = Array.isArray(sourceVolumeIds) ? sourceVolumeIds : [];
+    var volIndices = Array.isArray(sourceVolumeIndices) ? sourceVolumeIndices : [];
+    var nextGroupNum = pmList.length + 1;
+    var now = Date.now();
+    pmList.push({
+      groupIndex: nextGroupNum,
+      groupLabel: '第' + nextGroupNum + '组',
+      id: 'dream_pm_' + now + '_' + Math.random().toString(36).slice(2, 6),
+      content: content,
+      sourceCount: volIds.length || volIndices.length || 10,
+      sourceVolumeIds: volIds,
+      sourceVolumeIndices: volIndices,
+      createdAt: now
+    });
+    var updatedLtm = ltmList.map(function(vol) {
+      var matched = (vol.id && volIds.indexOf(vol.id) !== -1) ||
+        (vol.volumeIndex && volIndices.indexOf(vol.volumeIndex) !== -1);
+      if (matched) {
+        return Object.assign({}, vol, {
+          archived: true,
+          archivedGroupIndex: nextGroupNum,
+          archivedAt: now
+        });
+      }
+      return vol;
+    });
+    return await saveDreamStory(Object.assign({}, existing, {
+      permanentMemories: normalizeDreamPermanentMemories(pmList),
+      longTermMemories: normalizeDreamLongTermMemories(updatedLtm)
     }));
   }
 
