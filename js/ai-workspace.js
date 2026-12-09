@@ -2015,6 +2015,358 @@
     return storySession;
   }
 
+  function renderDreamPermanentMemoryCardHtml(storySession) {
+    var pmList = normalizeLocalDreamPermanentMemories(storySession && storySession.permanentMemories);
+    var listInnerHtml = '';
+    if (pmList.length === 0) {
+      listInnerHtml =
+        '<div style="font-size:12.5px;color:var(--aiw-hint);">暂无永久记忆，当长期记忆累计达到 10 卷时将自动整合并按第 1 组、第 2 组…保存（200～500 字）。</div>';
+    } else {
+      listInnerHtml =
+        '<div style="display:flex;flex-direction:column;gap:8px;">' +
+          pmList.map(function(entry, idx) {
+            var grpLabel = entry.groupLabel || ('第' + (entry.groupIndex || (idx + 1)) + '组');
+            return (
+              '<div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.62);border:1px solid var(--aiw-border);font-size:12.5px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
+                '<div style="font-weight:600;color:var(--aiw-pink-deep);margin-bottom:3px;">' + escapeHtml(grpLabel) + '</div>' +
+                '<div>' + escapeHtml(entry.content || '') + '</div>' +
+              '</div>'
+            );
+          }).join('') +
+        '</div>';
+    }
+    return (
+      '<div class="aiw-st-card aiw-st-pad" id="aiw-dream-pm-card" style="margin-bottom:12px;">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
+          '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-gem"></i> 故事永久记忆</span>' +
+          '<span class="aiw-char-meta">已生成 ' + pmList.length + ' 组</span>' +
+        '</div>' +
+        listInnerHtml +
+      '</div>'
+    );
+  }
+
+  function renderDreamLongTermMemoryCardHtml(storySession) {
+    var ltmList = normalizeLocalDreamLongTermMemories(storySession && storySession.longTermMemories);
+    var listInnerHtml = '';
+    if (ltmList.length === 0) {
+      listInnerHtml =
+        '<div style="font-size:12.5px;color:var(--aiw-hint);">暂无长期记忆，当短期记忆累计达到 10 条时将自动整合并按第 1 卷、第 2 卷…归档保存。</div>';
+    } else {
+      listInnerHtml =
+        '<div style="display:flex;flex-direction:column;gap:8px;">' +
+          ltmList.map(function(entry, idx) {
+            var volLabel = entry.volumeLabel || ('第' + (entry.volumeIndex || (idx + 1)) + '卷');
+            var archivedBadgeHtml = entry.archived
+              ? ('<span style="font-size:11px;font-weight:500;color:var(--aiw-hint);margin-left:6px;">（已归档' + (entry.archivedGroupIndex ? ('至第' + entry.archivedGroupIndex + '组') : '') + '）</span>')
+              : '';
+            return (
+              '<div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.55);border:1px solid var(--aiw-border);font-size:12.5px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
+                '<div style="font-weight:600;color:var(--aiw-pink-deep);margin-bottom:3px;">' + escapeHtml(volLabel) + archivedBadgeHtml + '</div>' +
+                '<div>' + escapeHtml(entry.content || '') + '</div>' +
+              '</div>'
+            );
+          }).join('') +
+        '</div>';
+    }
+    return (
+      '<div class="aiw-st-card aiw-st-pad" id="aiw-dream-ltm-card" style="margin-bottom:12px;">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
+          '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-book-bookmark"></i> 故事长期记忆</span>' +
+          '<span class="aiw-char-meta">已归档 ' + ltmList.length + ' 卷</span>' +
+        '</div>' +
+        listInnerHtml +
+      '</div>'
+    );
+  }
+
+  function renderDreamShortTermMemoryCardHtml(storySession) {
+    var stmList = normalizeLocalDreamShortTermMemories(storySession && storySession.shortTermMemories);
+    var listInnerHtml = '';
+    if (stmList.length === 0) {
+      listInnerHtml =
+        '<div style="font-size:12.5px;color:var(--aiw-hint);">暂无短期记忆，每轮剧情对话结束后将自动生成并按 1～10 编号保留最近 10 条。</div>';
+    } else {
+      listInnerHtml =
+        '<div style="display:flex;flex-direction:column;gap:6px;">' +
+          stmList.map(function(entry, idx) {
+            var num = entry.index || (idx + 1);
+            return (
+              '<div style="font-size:12.5px;line-height:1.55;color:var(--aiw-text);word-break:break-word;">' +
+                '<strong style="color:var(--aiw-pink-deep);margin-right:4px;">' + num + '.</strong>' +
+                escapeHtml(entry.content || '') +
+              '</div>'
+            );
+          }).join('') +
+        '</div>';
+    }
+    return (
+      '<div class="aiw-st-card aiw-st-pad" id="aiw-dream-stm-card" style="margin-bottom:12px;">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
+          '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-regular fa-bookmark"></i> 故事短期记忆</span>' +
+          '<span class="aiw-char-meta">' + stmList.length + ' / 10</span>' +
+        '</div>' +
+        listInnerHtml +
+      '</div>'
+    );
+  }
+
+  function refreshActiveDreamMemoryLayerCards(page, storySession) {
+    if (!page || !storySession) return;
+    var layer = page.querySelector('#aiw-dream-layer');
+    if (!layer) return;
+    var existingPmCard = layer.querySelector('#aiw-dream-pm-card');
+    if (existingPmCard) {
+      var tempPmWrap = document.createElement('div');
+      tempPmWrap.innerHTML = renderDreamPermanentMemoryCardHtml(storySession);
+      var nextPmCard = tempPmWrap.firstElementChild;
+      if (nextPmCard) existingPmCard.replaceWith(nextPmCard);
+    }
+    var existingLtmCard = layer.querySelector('#aiw-dream-ltm-card');
+    if (existingLtmCard) {
+      var tempLtmWrap = document.createElement('div');
+      tempLtmWrap.innerHTML = renderDreamLongTermMemoryCardHtml(storySession);
+      var nextLtmCard = tempLtmWrap.firstElementChild;
+      if (nextLtmCard) existingLtmCard.replaceWith(nextLtmCard);
+    }
+    var existingStmCard = layer.querySelector('#aiw-dream-stm-card');
+    if (existingStmCard) {
+      var tempStmWrap = document.createElement('div');
+      tempStmWrap.innerHTML = renderDreamShortTermMemoryCardHtml(storySession);
+      var nextStmCard = tempStmWrap.firstElementChild;
+      if (nextStmCard) existingStmCard.replaceWith(nextStmCard);
+    }
+  }
+
+  function openDreamStorySettingsPage(page, storySession) {
+    if (!page || !storySession) return;
+    _activeDreamSession = storySession;
+    hydrateDreamStorySessionRole(storySession);
+
+    var layer = page.querySelector('#aiw-dream-layer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'aiw-dream-layer';
+      layer.className = 'aiw-settings-layer aiw-dream-layer';
+      page.appendChild(layer);
+    }
+    layer.hidden = false;
+
+    var storyTitle = storySession.storyTitle || '织梦故事';
+    var roleName = storySession.roleName || storySession.chatTitle || '未命名角色';
+    var stmCount = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories).length;
+    var ltmCount = normalizeLocalDreamLongTermMemories(storySession.longTermMemories).length;
+    var pmCount = normalizeLocalDreamPermanentMemories(storySession.permanentMemories).length;
+    var memorySummaryText = '短期 ' + stmCount + ' · 长期 ' + ltmCount + '卷 · 永久 ' + pmCount + '组';
+
+    var entryCards = [
+      {
+        key: 'memory-bank',
+        icon: 'fa-solid fa-book-bookmark',
+        title: '记忆库',
+        desc: '管理当前故事的短期记忆、长期记忆、永久记忆，以及后续剧情约定与未完成暗线',
+        badge: memorySummaryText
+      },
+      {
+        key: 'appearance',
+        icon: 'fa-solid fa-palette',
+        title: '界面美化',
+        desc: '设置当前织梦故事专属主题、背景、字体和聊天气泡样式',
+        badge: '故事专属'
+      },
+      {
+        key: 'prompts',
+        icon: 'fa-solid fa-wand-magic-sparkles',
+        title: '提示词',
+        desc: '管理当前故事的织梦专属提示词、IF 世界背景与剧情推进规则',
+        badge: '故事专属'
+      },
+      {
+        key: 'writing-style',
+        icon: 'fa-solid fa-feather-pointed',
+        title: '文风设置',
+        desc: '设置当前故事的叙事风格、描写细腻程度和角色回复方式',
+        badge: '故事专属'
+      }
+    ];
+
+    var cardsHtml = entryCards.map(function(item) {
+      return (
+        '<div class="aiw-st-card" style="margin-bottom:12px;">' +
+          '<button type="button" class="aiw-st-row" data-dream-st-nav="' + escapeHtml(item.key) + '" style="padding:14px 16px;align-items:center;">' +
+            '<span class="aiw-st-row-icon" style="width:38px;height:38px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;background:var(--aiw-pink-soft);color:var(--aiw-pink-deep);font-size:16px;flex-shrink:0;">' +
+              '<i class="' + escapeHtml(item.icon) + '"></i>' +
+            '</span>' +
+            '<div style="flex:1;min-width:0;text-align:left;margin:0 10px;">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+                '<span class="aiw-st-row-label" style="font-size:15px;font-weight:600;color:var(--aiw-text);">' + escapeHtml(item.title) + '</span>' +
+                '<span class="aiw-st-row-val" style="font-size:12px;color:var(--aiw-hint);white-space:nowrap;">' + escapeHtml(item.badge) + '</span>' +
+              '</div>' +
+              '<div class="aiw-st-row-desc" style="margin-top:4px;font-size:12.5px;line-height:1.45;color:var(--aiw-hint);">' + escapeHtml(item.desc) + '</div>' +
+            '</div>' +
+            '<span class="aiw-st-row-arrow"><i class="fa-solid fa-angle-right"></i></span>' +
+          '</button>' +
+        '</div>'
+      );
+    }).join('');
+
+    layer.innerHTML =
+      '<div class="aiw-st-topbar" style="border-bottom:1px solid var(--aiw-border);">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-dream-settings-back-btn" title="返回剧情界面" aria-label="返回剧情界面">' +
+          '<i class="fa-solid fa-angle-left"></i>' +
+        '</button>' +
+        '<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">' +
+          '<div class="aiw-st-topbar-title" style="flex:unset;width:100%;font-size:15.5px;">织梦设置</div>' +
+          '<div style="font-size:11.5px;color:var(--aiw-hint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:2px;">当前故事：' + escapeHtml(storyTitle) + ' · ' + escapeHtml(roleName) + '</div>' +
+        '</div>' +
+        '<div class="aiw-st-topbar-spacer"></div>' +
+      '</div>' +
+      '<div class="aiw-st-scroll">' +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:14px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+            '<div style="min-width:0;">' +
+              '<div style="font-size:14px;font-weight:600;color:var(--aiw-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(storyTitle) + '</div>' +
+              '<div style="font-size:12px;color:var(--aiw-hint);margin-top:2px;">关联角色：' + escapeHtml(roleName) + '（独立存档配置）</div>' +
+            '</div>' +
+            '<span class="aiw-mini-badge">当前存档</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="aiw-st-group-title">故事配置与管理</div>' +
+        cardsHtml +
+      '</div>';
+
+    var backBtn = layer.querySelector('#aiw-dream-settings-back-btn');
+    if (backBtn) {
+      backBtn.addEventListener('click', function() {
+        openDreamStoryChatPage(page, storySession);
+      });
+    }
+
+    var navBtns = layer.querySelectorAll('[data-dream-st-nav]');
+    navBtns.forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        var targetKey = btn.getAttribute('data-dream-st-nav') || '';
+        if (targetKey) {
+          openDreamSettingsSubPage(page, storySession, targetKey);
+        }
+      });
+    });
+
+    requestAnimationFrame(function() {
+      layer.classList.add('open');
+    });
+  }
+
+  function openDreamSettingsSubPage(page, storySession, subPageKey) {
+    if (!page || !storySession) return;
+    _activeDreamSession = storySession;
+    hydrateDreamStorySessionRole(storySession);
+
+    var layer = page.querySelector('#aiw-dream-layer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'aiw-dream-layer';
+      layer.className = 'aiw-settings-layer aiw-dream-layer';
+      page.appendChild(layer);
+    }
+    layer.hidden = false;
+
+    var storyTitle = storySession.storyTitle || '织梦故事';
+    var roleName = storySession.roleName || storySession.chatTitle || '未命名角色';
+    var ifSettingText = String(storySession.ifStorySetting || '').trim();
+
+    var subTitle = '织梦设置';
+    var bodyContentHtml = '';
+
+    if (subPageKey === 'memory-bank') {
+      subTitle = '记忆库';
+      bodyContentHtml =
+        '<div class="aiw-st-group-title">当前故事独立记忆库</div>' +
+        renderDreamPermanentMemoryCardHtml(storySession) +
+        renderDreamLongTermMemoryCardHtml(storySession) +
+        renderDreamShortTermMemoryCardHtml(storySession) +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
+            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-compass-drafting"></i> 剧情约定与未完成暗线</span>' +
+            '<span class="aiw-char-meta">待开放</span>' +
+          '</div>' +
+          '<div style="font-size:12.5px;line-height:1.55;color:var(--aiw-hint);">后续将在此处集中管理当前故事中的角色约定、长期目标与未回收暗线。</div>' +
+        '</div>';
+    } else if (subPageKey === 'appearance') {
+      subTitle = '界面美化';
+      bodyContentHtml =
+        '<div class="aiw-st-group-title">织梦专属界面美化</div>' +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">' +
+            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-palette"></i> 专属主题与视觉外观</span>' +
+          '</div>' +
+          '<div style="font-size:13px;line-height:1.6;color:var(--aiw-text);">当前关联存档：<strong>' + escapeHtml(storyTitle) + '</strong></div>' +
+          '<div style="font-size:12.5px;line-height:1.6;color:var(--aiw-hint);margin-top:6px;">此模块用于配置当前故事独立的主题配色、背景画布、正文字体与剧情气泡样式。后续设置项将自动保存在当前故事存档中，与其他故事互不干扰。</div>' +
+        '</div>';
+    } else if (subPageKey === 'prompts') {
+      subTitle = '提示词';
+      bodyContentHtml =
+        '<div class="aiw-st-group-title">当前故事背景与提示词</div>' +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
+            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-wand-magic-sparkles"></i> IF 故事设定</span>' +
+            '<span class="aiw-char-meta">角色：' + escapeHtml(roleName) + '</span>' +
+          '</div>' +
+          '<div style="font-size:13px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
+            escapeHtml(ifSettingText || '（未填写额外背景设定，按默认平行世界展开）') +
+          '</div>' +
+        '</div>' +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">' +
+            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-scroll"></i> 织梦专属剧情规则</span>' +
+          '</div>' +
+          '<div style="font-size:12.5px;line-height:1.6;color:var(--aiw-hint);">后续可在此为当前故事配置专属剧情推进规则与世界观附加提示词。</div>' +
+        '</div>';
+    } else if (subPageKey === 'writing-style') {
+      subTitle = '文风设置';
+      bodyContentHtml =
+        '<div class="aiw-st-group-title">叙事与回复风格</div>' +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">' +
+            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-feather-pointed"></i> 叙事风格与描写偏好</span>' +
+          '</div>' +
+          '<div style="font-size:13px;line-height:1.6;color:var(--aiw-text);">当前关联存档：<strong>' + escapeHtml(storyTitle) + '</strong></div>' +
+          '<div style="font-size:12.5px;line-height:1.6;color:var(--aiw-hint);margin-top:6px;">此模块用于定制当前故事的叙事视角、环境与心理描写细腻程度以及角色回复节奏。所有配置均与当前故事存档绑定。</div>' +
+        '</div>';
+    }
+
+    layer.innerHTML =
+      '<div class="aiw-st-topbar" style="border-bottom:1px solid var(--aiw-border);">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-dream-sub-back-btn" title="返回织梦设置" aria-label="返回织梦设置">' +
+          '<i class="fa-solid fa-angle-left"></i>' +
+        '</button>' +
+        '<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">' +
+          '<div class="aiw-st-topbar-title" style="flex:unset;width:100%;font-size:15.5px;">' + escapeHtml(subTitle) + '</div>' +
+          '<div style="font-size:11.5px;color:var(--aiw-hint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:2px;">' + escapeHtml(storyTitle) + ' · ' + escapeHtml(roleName) + '</div>' +
+        '</div>' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-dream-sub-return-chat-btn" title="返回剧情界面" aria-label="返回剧情界面">' +
+          '<i class="fa-regular fa-comment-dots"></i>' +
+        '</button>' +
+      '</div>' +
+      '<div class="aiw-st-scroll">' +
+        bodyContentHtml +
+      '</div>';
+
+    var subBackBtn = layer.querySelector('#aiw-dream-sub-back-btn');
+    if (subBackBtn) {
+      subBackBtn.addEventListener('click', function() {
+        openDreamStorySettingsPage(page, storySession);
+      });
+    }
+
+    var returnChatBtn = layer.querySelector('#aiw-dream-sub-return-chat-btn');
+    if (returnChatBtn) {
+      returnChatBtn.addEventListener('click', function() {
+        openDreamStoryChatPage(page, storySession);
+      });
+    }
+  }
+
   function openDreamStoryChatPage(page, storySession) {
     if (!page || !storySession) return;
     abortDreamStreamIfRunning();
@@ -2032,7 +2384,6 @@
 
     var storyTitle = storySession.storyTitle || '织梦故事';
     var roleName = storySession.roleName || storySession.chatTitle || '未命名角色';
-    var ifSettingText = String(storySession.ifStorySetting || '').trim();
     if (!Array.isArray(storySession.messages)) {
       storySession.messages = [];
     }
@@ -2060,120 +2411,9 @@
       return html;
     }
 
-    function renderPermanentMemoryCardHtml() {
-      var pmList = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
-      var listInnerHtml = '';
-      if (pmList.length === 0) {
-        listInnerHtml =
-          '<div style="font-size:12.5px;color:var(--aiw-hint);">暂无永久记忆，当长期记忆累计达到 10 卷时将自动整合并按第 1 组、第 2 组…保存（200～500 字）。</div>';
-      } else {
-        listInnerHtml =
-          '<div style="display:flex;flex-direction:column;gap:8px;">' +
-            pmList.map(function(entry, idx) {
-              var grpLabel = entry.groupLabel || ('第' + (entry.groupIndex || (idx + 1)) + '组');
-              return (
-                '<div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.62);border:1px solid var(--aiw-border);font-size:12.5px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
-                  '<div style="font-weight:600;color:var(--aiw-pink-deep);margin-bottom:3px;">' + escapeHtml(grpLabel) + '</div>' +
-                  '<div>' + escapeHtml(entry.content || '') + '</div>' +
-                '</div>'
-              );
-            }).join('') +
-          '</div>';
-      }
-      return (
-        '<div class="aiw-st-card aiw-st-pad" id="aiw-dream-pm-card" style="margin-bottom:12px;">' +
-          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
-            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-gem"></i> 故事永久记忆</span>' +
-            '<span class="aiw-char-meta">已生成 ' + pmList.length + ' 组</span>' +
-          '</div>' +
-          listInnerHtml +
-        '</div>'
-      );
-    }
-
-    function renderLongTermMemoryCardHtml() {
-      var ltmList = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
-      var listInnerHtml = '';
-      if (ltmList.length === 0) {
-        listInnerHtml =
-          '<div style="font-size:12.5px;color:var(--aiw-hint);">暂无长期记忆，当短期记忆累计达到 10 条时将自动整合并按第 1 卷、第 2 卷…归档保存。</div>';
-      } else {
-        listInnerHtml =
-          '<div style="display:flex;flex-direction:column;gap:8px;">' +
-            ltmList.map(function(entry, idx) {
-              var volLabel = entry.volumeLabel || ('第' + (entry.volumeIndex || (idx + 1)) + '卷');
-              var archivedBadgeHtml = entry.archived
-                ? ('<span style="font-size:11px;font-weight:500;color:var(--aiw-hint);margin-left:6px;">（已归档' + (entry.archivedGroupIndex ? ('至第' + entry.archivedGroupIndex + '组') : '') + '）</span>')
-                : '';
-              return (
-                '<div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.55);border:1px solid var(--aiw-border);font-size:12.5px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
-                  '<div style="font-weight:600;color:var(--aiw-pink-deep);margin-bottom:3px;">' + escapeHtml(volLabel) + archivedBadgeHtml + '</div>' +
-                  '<div>' + escapeHtml(entry.content || '') + '</div>' +
-                '</div>'
-              );
-            }).join('') +
-          '</div>';
-      }
-      return (
-        '<div class="aiw-st-card aiw-st-pad" id="aiw-dream-ltm-card" style="margin-bottom:12px;">' +
-          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
-            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-book-bookmark"></i> 故事长期记忆</span>' +
-            '<span class="aiw-char-meta">已归档 ' + ltmList.length + ' 卷</span>' +
-          '</div>' +
-          listInnerHtml +
-        '</div>'
-      );
-    }
-
-    function renderShortTermMemoryCardHtml() {
-      var stmList = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
-      var listInnerHtml = '';
-      if (stmList.length === 0) {
-        listInnerHtml =
-          '<div style="font-size:12.5px;color:var(--aiw-hint);">暂无短期记忆，每轮剧情对话结束后将自动生成并按 1～10 编号保留最近 10 条。</div>';
-      } else {
-        listInnerHtml =
-          '<div style="display:flex;flex-direction:column;gap:6px;">' +
-            stmList.map(function(entry, idx) {
-              var num = entry.index || (idx + 1);
-              return (
-                '<div style="font-size:12.5px;line-height:1.55;color:var(--aiw-text);word-break:break-word;">' +
-                  '<strong style="color:var(--aiw-pink-deep);margin-right:4px;">' + num + '.</strong>' +
-                  escapeHtml(entry.content || '') +
-                '</div>'
-              );
-            }).join('') +
-          '</div>';
-      }
-      return (
-        '<div class="aiw-st-card aiw-st-pad" id="aiw-dream-stm-card" style="margin-bottom:12px;">' +
-          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
-            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-regular fa-bookmark"></i> 故事短期记忆</span>' +
-            '<span class="aiw-char-meta">' + stmList.length + ' / 10</span>' +
-          '</div>' +
-          listInnerHtml +
-        '</div>'
-      );
-    }
-
     function renderStoryMessagesHtml() {
-      var settingCardHtml =
-        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
-          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">' +
-            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-wand-magic-sparkles"></i> IF 故事设定</span>' +
-            '<span class="aiw-char-meta">角色：' + escapeHtml(roleName) + '</span>' +
-          '</div>' +
-          '<div style="font-size:13.5px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
-            escapeHtml(ifSettingText || '（未填写额外背景设定，按默认平行世界展开）') +
-          '</div>' +
-        '</div>' +
-        renderPermanentMemoryCardHtml() +
-        renderLongTermMemoryCardHtml() +
-        renderShortTermMemoryCardHtml();
-
       if (storySession.messages.length === 0) {
         return (
-          settingCardHtml +
           '<div class="aiw-picker-empty" id="aiw-dream-story-empty" style="margin-top:8px;">' +
             '独立剧情空间已就绪，在下方输入消息即可开始故事互动' +
           '</div>'
@@ -2189,7 +2429,7 @@
         );
       }).join('');
 
-      return settingCardHtml + '<div class="aiw-message-list">' + rowsHtml + '</div>';
+      return '<div class="aiw-message-list">' + rowsHtml + '</div>';
     }
 
     layer.innerHTML =
@@ -2201,7 +2441,9 @@
           '<div class="aiw-st-topbar-title" style="flex:unset;width:100%;font-size:15.5px;">' + escapeHtml(storyTitle) + '</div>' +
           '<div style="font-size:11.5px;color:var(--aiw-hint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:2px;">角色：' + escapeHtml(roleName) + '</div>' +
         '</div>' +
-        '<div class="aiw-st-topbar-spacer"></div>' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-dream-story-settings-btn" title="织梦设置" aria-label="织梦设置">' +
+          '<i class="fa-solid fa-gear"></i>' +
+        '</button>' +
       '</div>' +
       '<div class="aiw-main" id="aiw-dream-story-main">' +
         renderStoryMessagesHtml() +
@@ -2226,6 +2468,16 @@
       });
     }
 
+    var settingsBtn = layer.querySelector('#aiw-dream-story-settings-btn');
+    if (settingsBtn) {
+      settingsBtn.addEventListener('click', async function() {
+        if (!storySession.isStreaming) {
+          await persistDreamStorySession(storySession);
+        }
+        openDreamStorySettingsPage(page, storySession);
+      });
+    }
+
     var mainEl = layer.querySelector('#aiw-dream-story-main');
     var inputEl = layer.querySelector('#aiw-dream-story-input');
     var sendBtn = layer.querySelector('#aiw-dream-story-send-btn');
@@ -2237,7 +2489,7 @@
     }
 
     function updateStreamingDreamBubble(msgObj) {
-      if (!mainEl || !msgObj) return;
+      if (!mainEl || !msgObj || !mainEl.isConnected) return;
       var rowEl = mainEl.querySelector('[data-dream-msg-id="' + msgObj.id + '"]');
       if (!rowEl) {
         mainEl.innerHTML = renderStoryMessagesHtml();
@@ -2252,34 +2504,7 @@
     }
 
     function refreshDreamMemoryCardsDom() {
-      if (!mainEl) return;
-      var existingPmCard = mainEl.querySelector('#aiw-dream-pm-card');
-      if (existingPmCard) {
-        var tempPmWrap = document.createElement('div');
-        tempPmWrap.innerHTML = renderPermanentMemoryCardHtml();
-        var nextPmCard = tempPmWrap.firstElementChild;
-        if (nextPmCard) {
-          existingPmCard.replaceWith(nextPmCard);
-        }
-      }
-      var existingLtmCard = mainEl.querySelector('#aiw-dream-ltm-card');
-      if (existingLtmCard) {
-        var tempLtmWrap = document.createElement('div');
-        tempLtmWrap.innerHTML = renderLongTermMemoryCardHtml();
-        var nextLtmCard = tempLtmWrap.firstElementChild;
-        if (nextLtmCard) {
-          existingLtmCard.replaceWith(nextLtmCard);
-        }
-      }
-      var existingStmCard = mainEl.querySelector('#aiw-dream-stm-card');
-      if (existingStmCard) {
-        var tempStmWrap = document.createElement('div');
-        tempStmWrap.innerHTML = renderShortTermMemoryCardHtml();
-        var nextStmCard = tempStmWrap.firstElementChild;
-        if (nextStmCard) {
-          existingStmCard.replaceWith(nextStmCard);
-        }
-      }
+      refreshActiveDreamMemoryLayerCards(page, storySession);
     }
 
     async function handleSendStoryMessage() {
