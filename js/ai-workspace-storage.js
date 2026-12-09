@@ -5298,10 +5298,13 @@
     listDreamStories: listDreamStories,
     getDreamStory: getDreamStory,
     saveDreamStory: saveDreamStory,
+    deleteDreamStory: deleteDreamStory,
+    exportDreamStoryData: exportDreamStoryData,
     appendDreamStoryShortTermMemory: appendDreamStoryShortTermMemory,
     normalizeDreamShortTermMemories: normalizeDreamShortTermMemories,
     normalizeDreamLongTermMemories: normalizeDreamLongTermMemories,
     normalizeDreamPermanentMemories: normalizeDreamPermanentMemories,
+    normalizeDreamReplyLengthConfig: normalizeDreamReplyLengthConfig,
     archiveDreamStoryLongTermMemory: archiveDreamStoryLongTermMemory,
     archiveDreamStoryPermanentMemory: archiveDreamStoryPermanentMemory
   };
@@ -5461,6 +5464,49 @@
     });
   }
 
+  function normalizeDreamReplyLengthConfig(raw) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var mode = String(src.mode || 'medium-long').trim();
+    if (mode !== 'medium' && mode !== 'medium-long' && mode !== 'long' && mode !== 'custom') {
+      mode = 'medium-long';
+    }
+    var customMin = Math.round(Number(src.customMinChars != null ? src.customMinChars : src.minChars) || 800);
+    var customMax = Math.round(Number(src.customMaxChars != null ? src.customMaxChars : src.maxChars) || 1500);
+    customMin = Math.max(100, Math.min(5000, customMin));
+    customMax = Math.max(customMin, Math.min(6000, customMax));
+
+    var minChars = 1000;
+    var maxChars = 1600;
+    var label = '中长篇';
+    if (mode === 'medium') {
+      minChars = 600;
+      maxChars = 1000;
+      label = '中篇';
+    } else if (mode === 'medium-long') {
+      minChars = 1000;
+      maxChars = 1600;
+      label = '中长篇';
+    } else if (mode === 'long') {
+      minChars = 1600;
+      maxChars = 2500;
+      label = '长篇';
+    } else if (mode === 'custom') {
+      minChars = customMin;
+      maxChars = customMax;
+      label = '自定义';
+    }
+
+    return {
+      mode: mode,
+      minChars: minChars,
+      maxChars: maxChars,
+      customMinChars: customMin,
+      customMaxChars: customMax,
+      label: label,
+      rangeText: minChars + '～' + maxChars + '字'
+    };
+  }
+
   function normalizeDreamStoryRecord(raw, forcedId) {
     var src = raw && typeof raw === 'object' ? raw : {};
     var now = Date.now();
@@ -5470,13 +5516,29 @@
     for (var i = 0; i < rawMsgs.length; i++) {
       var m = rawMsgs[i];
       if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
-      messages.push({
+      var msgItem = {
         id: String(m.id || ('dream_msg_' + now + '_' + i)),
         role: m.role,
         content: String(m.content || ''),
+        model: m.model ? String(m.model) : '',
         error: m.error ? String(m.error) : '',
+        aborted: !!m.aborted,
         createdAt: Number(m.createdAt) || now
-      });
+      };
+      if (m.editedAt) {
+        msgItem.editedAt = Number(m.editedAt) || now;
+      }
+      if (m.quote && typeof m.quote === 'object' && m.quote.content) {
+        msgItem.quote = {
+          id: String(m.quote.id || ''),
+          role: m.quote.role === 'assistant' ? 'assistant' : 'user',
+          content: String(m.quote.content || '')
+        };
+      }
+      if (m.translations && typeof m.translations === 'object') {
+        msgItem.translations = deepClone(m.translations);
+      }
+      messages.push(msgItem);
     }
     var presetSnapshot = (src.presetSnapshot && typeof src.presetSnapshot === 'object')
       ? deepClone(src.presetSnapshot)
@@ -5494,6 +5556,7 @@
         ? (firstLine.length > 18 ? firstLine.slice(0, 18) + '…' : firstLine)
         : ('平行世界 · ' + roleName);
     }
+    var replyLengthConfig = normalizeDreamReplyLengthConfig(src.replyLengthConfig);
     var shortTermMemories = normalizeDreamShortTermMemories(src.shortTermMemories);
     var permanentMemories = normalizeDreamPermanentMemories(src.permanentMemories);
     var longTermMemories = normalizeDreamLongTermMemories(src.longTermMemories);
@@ -5524,6 +5587,10 @@
       });
     }
 
+    var promptConfig = (src.promptConfig && typeof src.promptConfig === 'object') ? deepClone(src.promptConfig) : null;
+    var writingStyleConfig = (src.writingStyleConfig && typeof src.writingStyleConfig === 'object') ? deepClone(src.writingStyleConfig) : null;
+    var appearanceConfig = (src.appearanceConfig && typeof src.appearanceConfig === 'object') ? deepClone(src.appearanceConfig) : null;
+
     return {
       id: id,
       sourcePresetId: sourcePresetId,
@@ -5538,6 +5605,10 @@
       modelOverride: String(src.modelOverride || '').trim(),
       storyTitle: storyTitle,
       ifStorySetting: ifStorySetting,
+      replyLengthConfig: replyLengthConfig,
+      promptConfig: promptConfig,
+      writingStyleConfig: writingStyleConfig,
+      appearanceConfig: appearanceConfig,
       messages: messages,
       shortTermMemories: shortTermMemories,
       longTermMemories: longTermMemories,
@@ -5600,6 +5671,88 @@
       await dbPutConfig(KEYS.DREAM_STORY_IDS, ids);
     }
     return normalized;
+  }
+
+  async function deleteDreamStory(storyId) {
+    var sid = String(storyId || '').trim();
+    if (!sid) return false;
+    var ids = await listDreamStoryIds();
+    var nextIds = ids.filter(function(item) {
+      return item !== sid;
+    });
+    await dbDeleteConfig(KEYS.DREAM_STORY_PREFIX + sid);
+    await dbPutConfig(KEYS.DREAM_STORY_IDS, nextIds);
+    return true;
+  }
+
+  async function exportDreamStoryData(storyOrId) {
+    var sid = '';
+    var fallbackObj = null;
+    if (typeof storyOrId === 'string') {
+      sid = storyOrId.trim();
+    } else if (storyOrId && typeof storyOrId === 'object') {
+      sid = String(storyOrId.id || '').trim();
+      fallbackObj = storyOrId;
+    }
+    var stored = sid ? await getDreamStory(sid) : null;
+    var mergedSource = stored
+      ? Object.assign({}, stored, fallbackObj || {}, {
+          id: stored.id,
+          createdAt: stored.createdAt || (fallbackObj && fallbackObj.createdAt),
+          updatedAt: (fallbackObj && fallbackObj.updatedAt) || stored.updatedAt
+        })
+      : fallbackObj;
+    if (!mergedSource || typeof mergedSource !== 'object') {
+      return null;
+    }
+    var normalized = normalizeDreamStoryRecord(mergedSource, sid || mergedSource.id);
+    var exportedAt = Date.now();
+    return {
+      exportType: 'wanwan_dream_weave_story',
+      exportVersion: 1,
+      exportedAt: exportedAt,
+      exportedAtISO: new Date(exportedAt).toISOString(),
+      storyInfo: {
+        id: normalized.id,
+        storyTitle: normalized.storyTitle,
+        roleName: normalized.roleName,
+        chatTitle: normalized.chatTitle,
+        sourcePresetId: normalized.sourcePresetId,
+        projectId: normalized.projectId || '',
+        modelOverride: normalized.modelOverride || '',
+        createdAt: normalized.createdAt,
+        updatedAt: normalized.updatedAt
+      },
+      id: normalized.id,
+      storyTitle: normalized.storyTitle,
+      roleName: normalized.roleName,
+      sourcePresetId: normalized.sourcePresetId,
+      presetSnapshot: normalized.presetSnapshot ? deepClone(normalized.presetSnapshot) : null,
+      ifStorySetting: normalized.ifStorySetting || '',
+      messages: deepClone(normalized.messages || []),
+      shortTermMemories: deepClone(normalized.shortTermMemories || []),
+      longTermMemories: deepClone(normalized.longTermMemories || []),
+      permanentMemories: deepClone(normalized.permanentMemories || []),
+      storySettings: {
+        ifStorySetting: normalized.ifStorySetting || '',
+        replyLengthConfig: deepClone(normalized.replyLengthConfig),
+        writingStyleConfig: normalized.writingStyleConfig
+          ? deepClone(normalized.writingStyleConfig)
+          : {
+              narrativeMode: 'tavern-immersive',
+              replyLengthConfig: deepClone(normalized.replyLengthConfig)
+            },
+        promptConfig: normalized.promptConfig
+          ? deepClone(normalized.promptConfig)
+          : {
+              ifStorySetting: normalized.ifStorySetting || ''
+            },
+        appearanceConfig: normalized.appearanceConfig ? deepClone(normalized.appearanceConfig) : null
+      },
+      replyLengthConfig: deepClone(normalized.replyLengthConfig),
+      createdAt: normalized.createdAt,
+      updatedAt: normalized.updatedAt
+    };
   }
 
   async function appendDreamStoryShortTermMemory(storyId, memoryContent) {

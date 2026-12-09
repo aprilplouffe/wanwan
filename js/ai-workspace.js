@@ -1005,6 +1005,64 @@
     });
   }
 
+  function normalizeLocalDreamReplyLengthConfig(raw) {
+    if (S() && typeof S().normalizeDreamReplyLengthConfig === 'function') {
+      return S().normalizeDreamReplyLengthConfig(raw);
+    }
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var mode = String(src.mode || 'medium-long').trim();
+    if (mode !== 'medium' && mode !== 'medium-long' && mode !== 'long' && mode !== 'custom') {
+      mode = 'medium-long';
+    }
+    var customMin = Math.round(Number(src.customMinChars != null ? src.customMinChars : src.minChars) || 800);
+    var customMax = Math.round(Number(src.customMaxChars != null ? src.customMaxChars : src.maxChars) || 1500);
+    customMin = Math.max(100, Math.min(5000, customMin));
+    customMax = Math.max(customMin, Math.min(6000, customMax));
+
+    var minChars = 1000;
+    var maxChars = 1600;
+    var label = '中长篇';
+    if (mode === 'medium') {
+      minChars = 600;
+      maxChars = 1000;
+      label = '中篇';
+    } else if (mode === 'medium-long') {
+      minChars = 1000;
+      maxChars = 1600;
+      label = '中长篇';
+    } else if (mode === 'long') {
+      minChars = 1600;
+      maxChars = 2500;
+      label = '长篇';
+    } else if (mode === 'custom') {
+      minChars = customMin;
+      maxChars = customMax;
+      label = '自定义';
+    }
+
+    return {
+      mode: mode,
+      minChars: minChars,
+      maxChars: maxChars,
+      customMinChars: customMin,
+      customMaxChars: customMax,
+      label: label,
+      rangeText: minChars + '～' + maxChars + '字'
+    };
+  }
+
+  function countDreamChineseChars(text) {
+    var src = String(text || '');
+    var matches = src.match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g);
+    return matches ? matches.length : 0;
+  }
+
+  function computeDreamSafeMaxTokens(replyLengthCfg) {
+    var cfg = normalizeLocalDreamReplyLengthConfig(replyLengthCfg);
+    var maxChars = Number(cfg.maxChars) || 1600;
+    return Math.min(4096, Math.max(2048, Math.ceil(maxChars * 1.8) + 400));
+  }
+
   function enforceDreamPermanentMemoryCharRange(rawText, batchVolumes) {
     var cleaned = String(rawText || '')
       .replace(/^[\[【(（]?第\s*\d+\s*组(?:永久记忆)?[\]】)）]?[:：\-—\s]*/, '')
@@ -1682,13 +1740,20 @@
     }
 
     var ifSettingText = String(storySession.ifStorySetting || '').trim();
+    var replyLenCfg = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
     var dreamSection =
       '【织梦 · IF 平行世界剧情背景】\n' +
       '当前对话位于知屿「织梦」平行世界剧情空间（故事标题：' + String(storySession.storyTitle || '织梦故事') + '）。\n' +
       roleLines.join('\n') + '\n' +
       '- 平行世界 IF 故事设定：\n' +
       (ifSettingText || '（未额外指定特殊背景，请保持角色原有性格与身份在平行世界中自然展开剧情互动）') + '\n' +
-      '- 请完整继承上述角色预设中的角色名称、性格、身份、人物背景与提示词，将其与平行世界 IF 故事设定结合作为剧情基础，自然推进织梦剧情互动。';
+      '- 请完整继承上述角色预设中的角色名称、性格、身份、人物背景与提示词，将其与平行世界 IF 故事设定结合作为剧情基础，自然推进织梦剧情互动。\n\n' +
+      '【织梦 · 酒馆式沉浸剧情叙事与篇幅要求】\n' +
+      '1. 叙事方式：你必须采用「酒馆式（Tavern Roleplay）沉浸剧情叙事」，严禁使用普通 AI 助手的简短问答、总结陈词或客服式回复。\n' +
+      '2. 描写细腻度：请丰富铺陈当前场景的环境氛围（光影、声响、气息、空间细节）、人物的肢体动作、眼神与微表情神态、细腻的心理活动以及贴合人设语气的自然人物对话。\n' +
+      '3. 剧情推进：根据剧情上下文与用户的最新发言/行动自然承接并向前推进故事，留下可供用户继续互动的剧情落点，不要替用户做决定或抢夺用户的台词。\n' +
+      '4. 回复字数范围（严格执行）：本次回复的【实际中文字数】必须控制在 ' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 字之间（当前设置：' + replyLenCfg.label + ' · ' + replyLenCfg.rangeText + '）。\n' +
+      '5. 完整性与质量约束：请在上述字数范围内完整收束本轮场景与对话，避免在句子中途截断；严禁为了凑字数而原地重复内容、堆砌空洞辞藻或添加无意义的流水账描写。';
 
     var pmList = normalizeLocalDreamPermanentMemories(storySession.permanentMemories).slice().sort(function(a, b) {
       return (Number(a.groupIndex) || 0) - (Number(b.groupIndex) || 0);
@@ -1927,6 +1992,7 @@
           modelOverride: '',
           storyTitle: storyTitle,
           ifStorySetting: rawIfText,
+          replyLengthConfig: normalizeLocalDreamReplyLengthConfig({ mode: 'medium-long' }),
           messages: [],
           shortTermMemories: [],
           longTermMemories: [],
@@ -1956,17 +2022,35 @@
         var m = rawMsgs[i];
         if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
         if (m.streaming && !String(m.content || '').trim() && !m.error) continue;
-        cleanMsgs.push({
+        var cleanItem = {
           id: m.id || ('dream_msg_' + Date.now() + '_' + i),
           role: m.role,
           content: String(m.content || ''),
+          model: m.model ? String(m.model) : '',
           error: m.error ? String(m.error) : '',
+          aborted: !!m.aborted,
           createdAt: Number(m.createdAt) || Date.now()
-        });
+        };
+        if (m.editedAt) {
+          cleanItem.editedAt = Number(m.editedAt) || Date.now();
+        }
+        if (m.quote && typeof m.quote === 'object' && m.quote.content) {
+          cleanItem.quote = {
+            id: String(m.quote.id || ''),
+            role: m.quote.role === 'assistant' ? 'assistant' : 'user',
+            content: String(m.quote.content || '')
+          };
+        }
+        if (m.translations && typeof m.translations === 'object') {
+          cleanItem.translations = JSON.parse(JSON.stringify(m.translations));
+        }
+        cleanMsgs.push(cleanItem);
       }
+      var cleanReplyLengthConfig = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
       var cleanShortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
       var cleanLongTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
       var cleanPermanentMemories = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
+      storySession.replyLengthConfig = cleanReplyLengthConfig;
       storySession.shortTermMemories = cleanShortTermMemories;
       storySession.longTermMemories = cleanLongTermMemories;
       storySession.permanentMemories = cleanPermanentMemories;
@@ -1985,6 +2069,7 @@
         modelOverride: storySession.modelOverride || '',
         storyTitle: storySession.storyTitle || '',
         ifStorySetting: storySession.ifStorySetting || '',
+        replyLengthConfig: cleanReplyLengthConfig,
         messages: cleanMsgs,
         shortTermMemories: cleanShortTermMemories,
         longTermMemories: cleanLongTermMemories,
@@ -1995,6 +2080,7 @@
         storySession.id = saved.id;
         storySession.createdAt = saved.createdAt;
         storySession.updatedAt = saved.updatedAt;
+        storySession.replyLengthConfig = normalizeLocalDreamReplyLengthConfig(saved.replyLengthConfig);
         storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(saved.shortTermMemories);
         storySession.longTermMemories = normalizeLocalDreamLongTermMemories(saved.longTermMemories);
         storySession.permanentMemories = normalizeLocalDreamPermanentMemories(saved.permanentMemories);
@@ -2007,6 +2093,7 @@
 
   async function hydrateDreamStorySessionRole(storySession) {
     if (!storySession) return storySession;
+    storySession.replyLengthConfig = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
     storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
     storySession.longTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
     storySession.permanentMemories = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
@@ -2179,6 +2266,8 @@
     var ltmCount = normalizeLocalDreamLongTermMemories(storySession.longTermMemories).length;
     var pmCount = normalizeLocalDreamPermanentMemories(storySession.permanentMemories).length;
     var memorySummaryText = '短期 ' + stmCount + ' · 长期 ' + ltmCount + '卷 · 永久 ' + pmCount + '组';
+    var curLenCfg = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
+    var writingStyleBadgeText = curLenCfg.label + ' · ' + curLenCfg.rangeText;
 
     var entryCards = [
       {
@@ -2206,8 +2295,8 @@
         key: 'writing-style',
         icon: 'fa-solid fa-feather-pointed',
         title: '文风设置',
-        desc: '设置当前故事的叙事风格、描写细腻程度和角色回复方式',
-        badge: '故事专属'
+        desc: '设置当前故事的酒馆式叙事风格、剧情回复长度（字数范围）与描写细腻程度',
+        badge: writingStyleBadgeText
       }
     ];
 
@@ -2231,6 +2320,8 @@
       );
     }).join('');
 
+    var msgCount = Array.isArray(storySession.messages) ? storySession.messages.length : 0;
+
     layer.innerHTML =
       '<div class="aiw-st-topbar" style="border-bottom:1px solid var(--aiw-border);">' +
         '<button type="button" class="aiw-circle-btn" id="aiw-dream-settings-back-btn" title="返回剧情界面" aria-label="返回剧情界面">' +
@@ -2247,9 +2338,17 @@
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
             '<div style="min-width:0;">' +
               '<div style="font-size:14px;font-weight:600;color:var(--aiw-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(storyTitle) + '</div>' +
-              '<div style="font-size:12px;color:var(--aiw-hint);margin-top:2px;">关联角色：' + escapeHtml(roleName) + '（独立存档配置）</div>' +
+              '<div style="font-size:12px;color:var(--aiw-hint);margin-top:2px;">关联角色：' + escapeHtml(roleName) + ' · 共 ' + msgCount + ' 条剧情消息</div>' +
             '</div>' +
             '<span class="aiw-mini-badge">当前存档</span>' +
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--aiw-border);">' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-story-export-btn" style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;">' +
+              '<i class="fa-solid fa-file-export"></i> 导出故事' +
+            '</button>' +
+            '<button type="button" class="aiw-st-btn-danger aiw-st-btn-sm" id="aiw-dream-story-delete-btn" style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;">' +
+              '<i class="fa-regular fa-trash-can"></i> 删除故事' +
+            '</button>' +
           '</div>' +
         '</div>' +
         '<div class="aiw-st-group-title">故事配置与管理</div>' +
@@ -2260,6 +2359,150 @@
     if (backBtn) {
       backBtn.addEventListener('click', function() {
         openDreamStoryChatPage(page, storySession);
+      });
+    }
+
+    var exportStoryBtn = layer.querySelector('#aiw-dream-story-export-btn');
+    if (exportStoryBtn) {
+      exportStoryBtn.addEventListener('click', async function() {
+        try {
+          await hydrateDreamStorySessionRole(storySession);
+          var exportPayload = null;
+          if (S() && typeof S().exportDreamStoryData === 'function') {
+            exportPayload = await S().exportDreamStoryData(storySession);
+          }
+          if (!exportPayload) {
+            var activePresetSnapshot = storySession.presetSnapshot || storySession.preset || null;
+            var curReplyLen = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
+            var exportedAt = Date.now();
+            exportPayload = {
+              exportType: 'wanwan_dream_weave_story',
+              exportVersion: 1,
+              exportedAt: exportedAt,
+              exportedAtISO: new Date(exportedAt).toISOString(),
+              storyInfo: {
+                id: String(storySession.id || ''),
+                storyTitle: storyTitle,
+                roleName: roleName,
+                chatTitle: storySession.chatTitle || roleName,
+                sourcePresetId: storySession.sourcePresetId || storySession.presetId || (activePresetSnapshot && activePresetSnapshot.id) || '',
+                projectId: storySession.projectId || '',
+                modelOverride: storySession.modelOverride || '',
+                createdAt: Number(storySession.createdAt) || exportedAt,
+                updatedAt: Number(storySession.updatedAt) || exportedAt
+              },
+              id: String(storySession.id || ''),
+              storyTitle: storyTitle,
+              roleName: roleName,
+              sourcePresetId: storySession.sourcePresetId || storySession.presetId || (activePresetSnapshot && activePresetSnapshot.id) || '',
+              presetSnapshot: activePresetSnapshot ? JSON.parse(JSON.stringify(activePresetSnapshot)) : null,
+              ifStorySetting: String(storySession.ifStorySetting || ''),
+              messages: Array.isArray(storySession.messages) ? JSON.parse(JSON.stringify(storySession.messages)) : [],
+              shortTermMemories: normalizeLocalDreamShortTermMemories(storySession.shortTermMemories),
+              longTermMemories: normalizeLocalDreamLongTermMemories(storySession.longTermMemories),
+              permanentMemories: normalizeLocalDreamPermanentMemories(storySession.permanentMemories),
+              storySettings: {
+                ifStorySetting: String(storySession.ifStorySetting || ''),
+                replyLengthConfig: curReplyLen,
+                writingStyleConfig: storySession.writingStyleConfig || {
+                  narrativeMode: 'tavern-immersive',
+                  replyLengthConfig: curReplyLen
+                },
+                promptConfig: storySession.promptConfig || {
+                  ifStorySetting: String(storySession.ifStorySetting || '')
+                },
+                appearanceConfig: storySession.appearanceConfig || null
+              },
+              replyLengthConfig: curReplyLen,
+              createdAt: Number(storySession.createdAt) || exportedAt,
+              updatedAt: Number(storySession.updatedAt) || exportedAt
+            };
+          }
+
+          var jsonText = JSON.stringify(exportPayload, null, 2);
+          if (!jsonText) {
+            throw new Error('生成导出文件内容为空');
+          }
+
+          var rawFileName = String(exportPayload.storyTitle || storyTitle || '织梦故事').trim();
+          var safeFileName = rawFileName.replace(/[\\/:*?"<>|\r\n]+/g, '_').replace(/^\.+|\.+$/g, '').trim() || '织梦故事';
+          if (!/\.json$/i.test(safeFileName)) {
+            safeFileName += '.json';
+          }
+
+          var blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+          var blobUrl = URL.createObjectURL(blob);
+          var downloadLink = document.createElement('a');
+          downloadLink.href = blobUrl;
+          downloadLink.download = safeFileName;
+          document.body.appendChild(downloadLink);
+          downloadLink.click();
+          document.body.removeChild(downloadLink);
+          setTimeout(function() {
+            try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+          }, 1500);
+
+          notifyToast('已导出故事「' + (exportPayload.storyTitle || storyTitle) + '」');
+        } catch (err) {
+          var errMsg = (err && err.message) ? String(err.message) : '未知错误';
+          notifyToast('导出故事失败：' + errMsg);
+        }
+      });
+    }
+
+    var deleteStoryBtn = layer.querySelector('#aiw-dream-story-delete-btn');
+    if (deleteStoryBtn) {
+      deleteStoryBtn.addEventListener('click', function() {
+        var confirmBodyHtml =
+          '<p class="aiw-st-modal-msg" style="margin:0 0 10px;line-height:1.6;">' +
+            '确定要删除当前织梦故事「<strong>' + escapeHtml(storyTitle) + '</strong>」吗？' +
+          '</p>' +
+          '<div class="aiw-msg-delete-preview" style="line-height:1.55;font-size:12.5px;">' +
+            '删除后，该故事的<strong>全部剧情记录</strong>（共 ' + msgCount + ' 条消息）和<strong>专属记忆</strong>（短期 ' + stmCount + ' 条、长期 ' + ltmCount + ' 卷、永久 ' + pmCount + ' 组）将被永久删除且无法恢复。<br>' +
+            '<span style="color:var(--aiw-hint);">关联的原始角色预设、知屿普通聊天记录及其他织梦故事不会受到影响。</span>' +
+          '</div>';
+        var confirmFooterHtml =
+          '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-del-story-cancel">取消</button>' +
+          '<button type="button" class="aiw-st-btn-danger aiw-st-btn-sm" id="aiw-dream-del-story-confirm">确认删除</button>';
+
+        var modal = showInlineModal(page, '删除故事确认', confirmBodyHtml, confirmFooterHtml);
+        if (!modal) return;
+
+        var cancelBtn = modal.querySelector('#aiw-dream-del-story-cancel');
+        if (cancelBtn) {
+          cancelBtn.addEventListener('click', function() {
+            closeInlineModal(page);
+          });
+        }
+
+        var confirmBtn = modal.querySelector('#aiw-dream-del-story-confirm');
+        if (confirmBtn) {
+          confirmBtn.addEventListener('click', async function() {
+            var targetId = String(storySession.id || '').trim();
+            if (!targetId) {
+              closeInlineModal(page);
+              openDreamWeavePage(page);
+              return;
+            }
+            if (!S() || typeof S().deleteDreamStory !== 'function') {
+              notifyToast('存储模块尚未就绪，暂时无法删除');
+              return;
+            }
+            try {
+              abortDreamStreamIfRunning(storySession);
+              var deletedOk = await S().deleteDreamStory(targetId);
+              if (!deletedOk) {
+                notifyToast('删除故事失败，请稍后重试');
+                return;
+              }
+              closeInlineModal(page);
+              notifyToast('已删除故事「' + storyTitle + '」');
+              openDreamWeavePage(page);
+            } catch (delErr) {
+              notifyToast('删除故事失败：' + String((delErr && delErr.message) || '请稍后重试'));
+            }
+          });
+        }
       });
     }
 
@@ -2295,6 +2538,7 @@
     var storyTitle = storySession.storyTitle || '织梦故事';
     var roleName = storySession.roleName || storySession.chatTitle || '未命名角色';
     var ifSettingText = String(storySession.ifStorySetting || '').trim();
+    var lenCfg = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
 
     var subTitle = '织梦设置';
     var bodyContentHtml = '';
@@ -2345,14 +2589,84 @@
         '</div>';
     } else if (subPageKey === 'writing-style') {
       subTitle = '文风设置';
+      var lengthOptions = [
+        {
+          mode: 'medium',
+          title: '中篇：600～1000字',
+          desc: '节奏轻快紧凑，兼顾场景氛围、人物神态动作与对话互动'
+        },
+        {
+          mode: 'medium-long',
+          title: '中长篇：1000～1600字',
+          badge: '默认',
+          desc: '酒馆式沉浸剧情标准篇幅，细腻呈现环境、动作、神态、心理与对话'
+        },
+        {
+          mode: 'long',
+          title: '长篇：1600～2500字',
+          desc: '小说级深度铺陈，充分展开场景细节、情感张力与多层次剧情推进'
+        },
+        {
+          mode: 'custom',
+          title: '自定义：自由设置最少与最多字数',
+          desc: '当前自定义范围：' + lenCfg.customMinChars + '～' + lenCfg.customMaxChars + '字'
+        }
+      ];
+
+      var optionsHtml = lengthOptions.map(function(opt) {
+        var isSelected = lenCfg.mode === opt.mode;
+        var badgeHtml = opt.badge ? (' <span class="aiw-mini-badge">' + escapeHtml(opt.badge) + '</span>') : '';
+        return (
+          '<button type="button" class="aiw-picker-item' + (isSelected ? ' is-selected' : '') + '" data-dream-len-mode="' + escapeHtml(opt.mode) + '" role="option" aria-selected="' + (isSelected ? 'true' : 'false') + '">' +
+            '<span class="aiw-picker-icon"><i class="fa-solid fa-pen-nib"></i></span>' +
+            '<div class="aiw-picker-text">' +
+              '<div class="aiw-picker-title">' + escapeHtml(opt.title) + badgeHtml + '</div>' +
+              '<div class="aiw-picker-desc" data-dream-len-desc="' + escapeHtml(opt.mode) + '">' + escapeHtml(opt.desc) + '</div>' +
+            '</div>' +
+            '<span class="aiw-picker-check">' + (isSelected ? '<i class="fa-solid fa-check"></i>' : '') + '</span>' +
+          '</button>'
+        );
+      }).join('');
+
       bodyContentHtml =
-        '<div class="aiw-st-group-title">叙事与回复风格</div>' +
+        '<div class="aiw-st-group-title">剧情回复长度（当前故事独立保存）</div>' +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">' +
+            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-ruler-horizontal"></i> 剧情回复长度</span>' +
+            '<span class="aiw-char-meta" id="aiw-dream-len-active-badge">当前：' + escapeHtml(lenCfg.label + '（' + lenCfg.rangeText + '）') + '</span>' +
+          '</div>' +
+          '<div class="aiw-picker-list" id="aiw-dream-len-option-list" role="listbox" aria-label="选择剧情回复长度">' +
+            optionsHtml +
+          '</div>' +
+          '<div id="aiw-dream-len-custom-panel" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--aiw-border);' + (lenCfg.mode === 'custom' ? '' : 'display:none;') + '">' +
+            '<div style="font-size:12.5px;font-weight:600;color:var(--aiw-text);margin-bottom:8px;">自定义字数范围（实际中文字数）</div>' +
+            '<div style="display:flex;align-items:center;gap:10px;">' +
+              '<div style="flex:1;min-width:0;">' +
+                '<label class="aiw-field-label" for="aiw-dream-len-min-input" style="font-size:12px;margin-bottom:4px;">最少字数</label>' +
+                '<input type="number" class="aiw-field-input" id="aiw-dream-len-min-input" min="100" max="5000" step="50" value="' + escapeHtml(String(lenCfg.customMinChars)) + '" placeholder="例如 800">' +
+              '</div>' +
+              '<span style="margin-top:18px;color:var(--aiw-hint);font-weight:600;">～</span>' +
+              '<div style="flex:1;min-width:0;">' +
+                '<label class="aiw-field-label" for="aiw-dream-len-max-input" style="font-size:12px;margin-bottom:4px;">最多字数</label>' +
+                '<input type="number" class="aiw-field-input" id="aiw-dream-len-max-input" min="100" max="6000" step="50" value="' + escapeHtml(String(lenCfg.customMaxChars)) + '" placeholder="例如 1500">' +
+              '</div>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;">' +
+              '<span style="font-size:11.5px;color:var(--aiw-hint);">建议范围 200～3500 字，避免超出模型单次输出上限</span>' +
+              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-dream-len-custom-save-btn">保存自定义字数</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="aiw-st-group-title">叙事与回复风格说明</div>' +
         '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
           '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">' +
-            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-feather-pointed"></i> 叙事风格与描写偏好</span>' +
+            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-feather-pointed"></i> 酒馆式沉浸剧情叙事</span>' +
           '</div>' +
-          '<div style="font-size:13px;line-height:1.6;color:var(--aiw-text);">当前关联存档：<strong>' + escapeHtml(storyTitle) + '</strong></div>' +
-          '<div style="font-size:12.5px;line-height:1.6;color:var(--aiw-hint);margin-top:6px;">此模块用于定制当前故事的叙事视角、环境与心理描写细腻程度以及角色回复节奏。所有配置均与当前故事存档绑定。</div>' +
+          '<div style="font-size:12.5px;line-height:1.65;color:var(--aiw-hint);">' +
+            '1. 采用酒馆式沉浸剧情叙事，丰富环境、动作、神态、心理和人物对话描写，自然推进故事。<br>' +
+            '2. 生成完成后自动统计实际中文字数，若低于最少字数或超出最多字数，将自动在不重复、不注水的前提下进行衔接补充或凝练精简。<br>' +
+            '3. 当前字数配置仅保存在故事「<strong>' + escapeHtml(storyTitle) + '</strong>」的独立存档中。' +
+          '</div>' +
         '</div>';
     }
 
@@ -2386,6 +2700,82 @@
         openDreamStoryChatPage(page, storySession);
       });
     }
+
+    if (subPageKey === 'writing-style') {
+      var modeBtns = layer.querySelectorAll('[data-dream-len-mode]');
+      var customPanelEl = layer.querySelector('#aiw-dream-len-custom-panel');
+      var minInputEl = layer.querySelector('#aiw-dream-len-min-input');
+      var maxInputEl = layer.querySelector('#aiw-dream-len-max-input');
+      var saveCustomBtn = layer.querySelector('#aiw-dream-len-custom-save-btn');
+      var activeBadgeEl = layer.querySelector('#aiw-dream-len-active-badge');
+      var customDescEl = layer.querySelector('[data-dream-len-desc="custom"]');
+
+      function syncReplyLengthUI(cfg) {
+        modeBtns.forEach(function(btn) {
+          var m = btn.getAttribute('data-dream-len-mode');
+          var matched = m === cfg.mode;
+          btn.classList.toggle('is-selected', matched);
+          btn.setAttribute('aria-selected', matched ? 'true' : 'false');
+          var checkEl = btn.querySelector('.aiw-picker-check');
+          if (checkEl) {
+            checkEl.innerHTML = matched ? '<i class="fa-solid fa-check"></i>' : '';
+          }
+        });
+        if (customPanelEl) {
+          customPanelEl.style.display = cfg.mode === 'custom' ? '' : 'none';
+        }
+        if (activeBadgeEl) {
+          activeBadgeEl.textContent = '当前：' + cfg.label + '（' + cfg.rangeText + '）';
+        }
+        if (customDescEl) {
+          customDescEl.textContent = '当前自定义范围：' + cfg.customMinChars + '～' + cfg.customMaxChars + '字';
+        }
+      }
+
+      modeBtns.forEach(function(btn) {
+        btn.addEventListener('click', async function() {
+          var nextMode = btn.getAttribute('data-dream-len-mode') || 'medium-long';
+          var cur = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
+          var rawMin = minInputEl ? Number(minInputEl.value) : cur.customMinChars;
+          var rawMax = maxInputEl ? Number(maxInputEl.value) : cur.customMaxChars;
+          var nextCfg = normalizeLocalDreamReplyLengthConfig({
+            mode: nextMode,
+            customMinChars: rawMin || cur.customMinChars,
+            customMaxChars: rawMax || cur.customMaxChars
+          });
+          storySession.replyLengthConfig = nextCfg;
+          syncReplyLengthUI(nextCfg);
+          await persistDreamStorySession(storySession);
+          notifyToast('已设置剧情回复长度：' + nextCfg.label + '（' + nextCfg.rangeText + '）');
+        });
+      });
+
+      if (saveCustomBtn) {
+        saveCustomBtn.addEventListener('click', async function() {
+          var rawMin = Number(minInputEl ? minInputEl.value : 0);
+          var rawMax = Number(maxInputEl ? maxInputEl.value : 0);
+          if (!Number.isFinite(rawMin) || !Number.isFinite(rawMax) || rawMin < 100) {
+            notifyToast('最少字数请填写不小于 100 的整数');
+            return;
+          }
+          if (rawMax < rawMin) {
+            notifyToast('最多字数不能小于最少字数');
+            return;
+          }
+          var nextCfg = normalizeLocalDreamReplyLengthConfig({
+            mode: 'custom',
+            customMinChars: rawMin,
+            customMaxChars: rawMax
+          });
+          if (minInputEl) minInputEl.value = String(nextCfg.customMinChars);
+          if (maxInputEl) maxInputEl.value = String(nextCfg.customMaxChars);
+          storySession.replyLengthConfig = nextCfg;
+          syncReplyLengthUI(nextCfg);
+          await persistDreamStorySession(storySession);
+          notifyToast('已保存自定义回复字数：' + nextCfg.rangeText);
+        });
+      }
+    }
   }
 
   function openDreamStoryChatPage(page, storySession) {
@@ -2408,28 +2798,189 @@
     if (!Array.isArray(storySession.messages)) {
       storySession.messages = [];
     }
+    if (!storySession.translatingMap || typeof storySession.translatingMap !== 'object') {
+      storySession.translatingMap = {};
+    }
+    if (!storySession.activeTranslationLangMap || typeof storySession.activeTranslationLangMap !== 'object') {
+      storySession.activeTranslationLangMap = {};
+    }
     storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
     storySession.longTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
     storySession.permanentMemories = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
+
+    function getDreamFavoriteChatId() {
+      return 'dream:' + String(storySession.id || 'draft');
+    }
+
+    function isDreamMessageFavorited(msgId) {
+      if (!msgId) return false;
+      var favChatId = getDreamFavoriteChatId();
+      return (_state.favorites || []).some(function(fav) {
+        if (!fav) return false;
+        if (fav.chatId && fav.chatId === favChatId && fav.messageId === msgId) return true;
+        return fav.messageId === msgId;
+      });
+    }
+
+    function renderDreamTranslationPanelHtml(m) {
+      if (!m || m.role !== 'assistant' || m.streaming) return '';
+      var pending = storySession.translatingMap && storySession.translatingMap[m.id];
+      if (pending) {
+        return (
+          '<div class="aiw-msg-trans-card is-loading">' +
+            '<div class="aiw-msg-trans-head">' +
+              '<span class="aiw-msg-trans-title"><i class="fa-solid fa-language"></i> 正在翻译为 ' + escapeHtml(pending.label) + '...</span>' +
+            '</div>' +
+            '<div class="aiw-msg-trans-loading"><span class="aiw-pulse-dot"></span><span>保持原文不变，正在生成译文</span></div>' +
+          '</div>'
+        );
+      }
+
+      var translations = m.translations && typeof m.translations === 'object' ? m.translations : null;
+      if (!translations) return '';
+      var langKeys = Object.keys(translations);
+      if (!langKeys.length) return '';
+
+      var activePref = storySession.activeTranslationLangMap && storySession.activeTranslationLangMap[m.id];
+      if (activePref === '__hidden__') return '';
+
+      var activeLang = activePref && translations[activePref] ? activePref : '';
+      if (!activeLang) {
+        langKeys.sort(function(a, b) {
+          return (translations[b].updatedAt || 0) - (translations[a].updatedAt || 0);
+        });
+        activeLang = langKeys[0];
+      }
+      var item = translations[activeLang];
+      if (!item || !item.text) return '';
+
+      var langPills = langKeys.length > 1
+        ? '<div class="aiw-msg-trans-langs">' + langKeys.map(function(lk) {
+            var t = translations[lk];
+            return '<button type="button" class="aiw-msg-trans-lang-pill' + (lk === activeLang ? ' is-active' : '') + '" data-dream-msg-act="switch-trans-lang" data-dream-msg-id="' + escapeHtml(m.id) + '" data-trans-lang="' + escapeHtml(lk) + '">' + escapeHtml((t && t.langLabel) || lk) + '</button>';
+          }).join('') + '</div>'
+        : '';
+
+      return (
+        '<div class="aiw-msg-trans-card">' +
+          '<div class="aiw-msg-trans-head">' +
+            '<span class="aiw-msg-trans-title"><i class="fa-solid fa-language"></i> 译文 · ' + escapeHtml(item.langLabel || activeLang) + '</span>' +
+            '<div class="aiw-msg-trans-ops">' +
+              '<button type="button" class="aiw-msg-trans-op" data-dream-msg-act="translate" data-dream-msg-id="' + escapeHtml(m.id) + '" title="选择目标语言或重新翻译">切换语言</button>' +
+              '<button type="button" class="aiw-msg-trans-op" data-dream-msg-act="copy-trans" data-dream-msg-id="' + escapeHtml(m.id) + '" data-trans-lang="' + escapeHtml(activeLang) + '" title="复制译文">复制译文</button>' +
+              '<button type="button" class="aiw-msg-trans-op" data-dream-msg-act="hide-trans" data-dream-msg-id="' + escapeHtml(m.id) + '" title="收起译文">收起</button>' +
+            '</div>' +
+          '</div>' +
+          langPills +
+          '<div class="aiw-msg-trans-body">' + (typeof renderMarkdownHtml === 'function' ? renderMarkdownHtml(item.text) : escapeHtml(item.text)) + '</div>' +
+        '</div>'
+      );
+    }
 
     function renderSingleDreamMessageInnerHtml(m) {
       if (m.role === 'user') {
         return escapeHtml(m.content || '');
       }
-      if (m.error && !String(m.content || '').trim()) {
-        return '<span style="color:#ef4444;">' + escapeHtml(m.error) + '</span>';
-      }
       var text = String(m.content || '');
       if (m.streaming && !text) {
-        return '<span style="color:var(--aiw-hint);">正在推演剧情…</span>';
+        return '<div class="aiw-streaming-placeholder"><span class="aiw-pulse-dot"></span><span>正在推演剧情…</span></div>';
       }
-      var html = typeof renderMarkdownHtml === 'function'
+      if (!text && m.error) {
+        return '<span style="color:#ef4444;">' + escapeHtml(m.error) + '</span>';
+      }
+      return typeof renderMarkdownHtml === 'function'
         ? renderMarkdownHtml(text)
         : escapeHtml(text);
-      if (m.error) {
-        html += '<div style="margin-top:6px;font-size:12px;color:#ef4444;">' + escapeHtml(m.error) + '</div>';
+    }
+
+    function renderDreamMessageItemHtml(m, idx, totalCount) {
+      var msgId = String(m.id || '');
+      if (m.role === 'user') {
+        var quoteHtml = '';
+        if (m.quote && m.quote.content) {
+          var qRole = m.quote.role === 'assistant' ? '引用知屿回复' : '引用先前消息';
+          var qText = m.quote.content.length > 90 ? (m.quote.content.slice(0, 90) + '…') : m.quote.content;
+          quoteHtml =
+            '<div class="aiw-msg-quote-ref">' +
+              '<div class="aiw-msg-quote-ref-role"><i class="fa-solid fa-reply"></i> ' + escapeHtml(qRole) + '</div>' +
+              '<div class="aiw-msg-quote-ref-text">' + escapeHtml(qText) + '</div>' +
+            '</div>';
+        }
+        var userMetaHtml = m.editedAt ? '<span class="aiw-msg-edited-tag">已编辑</span>' : '';
+        var userActionsHtml =
+          '<div class="aiw-msg-actions is-user-actions">' +
+            userMetaHtml +
+            '<button type="button" class="aiw-msg-act-btn" data-dream-msg-act="copy" data-dream-msg-id="' + escapeHtml(msgId) + '" title="复制消息"><i class="fa-regular fa-copy"></i> 复制</button>' +
+            '<button type="button" class="aiw-msg-act-btn" data-dream-msg-act="edit" data-dream-msg-id="' + escapeHtml(msgId) + '" title="编辑消息"><i class="fa-regular fa-pen-to-square"></i> 编辑</button>' +
+            '<button type="button" class="aiw-msg-act-btn is-more-btn" data-dream-msg-act="more" data-dream-msg-id="' + escapeHtml(msgId) + '" title="更多消息操作" aria-label="更多消息操作"><i class="fa-solid fa-ellipsis"></i></button>' +
+          '</div>';
+        return (
+          '<div class="aiw-msg-row is-user" data-dream-msg-id="' + escapeHtml(msgId) + '">' +
+            quoteHtml +
+            '<div class="aiw-msg-bubble">' + renderSingleDreamMessageInnerHtml(m) + '</div>' +
+            userActionsHtml +
+          '</div>'
+        );
       }
-      return html;
+
+      var statusLine = '';
+      if (m.streaming && m.content) {
+        statusLine = '<div class="aiw-msg-status"><span class="aiw-pulse-dot"></span><span>正在输出...</span></div>';
+      } else if (m.aborted) {
+        statusLine = '<div class="aiw-msg-status is-aborted"><i class="fa-regular fa-circle-stop"></i><span>已停止生成</span></div>';
+      }
+
+      var errorHtml = '';
+      if (!m.streaming && m.error && String(m.content || '').trim()) {
+        errorHtml =
+          '<div class="aiw-msg-error-card">' +
+            '<div class="aiw-msg-error-head"><i class="fa-solid fa-triangle-exclamation"></i><span>请求出错</span></div>' +
+            '<div class="aiw-msg-error-text">' + escapeHtml(m.error) + '</div>' +
+            '<button type="button" class="aiw-msg-retry-btn" data-dream-msg-act="regen" data-dream-msg-id="' + escapeHtml(msgId) + '">' +
+              '<i class="fa-solid fa-rotate-right"></i> 重试生成' +
+            '</button>' +
+          '</div>';
+      } else if (!m.streaming && m.error && !String(m.content || '').trim()) {
+        errorHtml =
+          '<div class="aiw-msg-error-card">' +
+            '<div class="aiw-msg-error-head"><i class="fa-solid fa-triangle-exclamation"></i><span>请求出错</span></div>' +
+            '<div class="aiw-msg-error-text">' + escapeHtml(m.error) + '</div>' +
+            '<button type="button" class="aiw-msg-retry-btn" data-dream-msg-act="regen" data-dream-msg-id="' + escapeHtml(msgId) + '">' +
+              '<i class="fa-solid fa-rotate-right"></i> 重试生成' +
+            '</button>' +
+          '</div>';
+      }
+
+      var translationHtml = renderDreamTranslationPanelHtml(m);
+      var actionsHtml = '';
+      if (!m.streaming) {
+        var isLastAssistant = idx === totalCount - 1;
+        var editedBadge = m.editedAt ? '<span class="aiw-msg-edited-tag">已编辑</span>' : '';
+        var zhCharCount = countDreamChineseChars(m.content);
+        var charCountTag = zhCharCount > 0
+          ? '<span class="aiw-msg-model-tag" title="实际中文字数统计">' + zhCharCount + ' 字</span>'
+          : '';
+        actionsHtml =
+          '<div class="aiw-msg-actions">' +
+            '<button type="button" class="aiw-msg-act-btn" data-dream-msg-act="copy" data-dream-msg-id="' + escapeHtml(msgId) + '" title="复制回复"><i class="fa-regular fa-copy"></i> 复制</button>' +
+            '<button type="button" class="aiw-msg-act-btn' + (isLastAssistant ? ' is-primary-act' : '') + '" data-dream-msg-act="regen" data-dream-msg-id="' + escapeHtml(msgId) + '" title="重新生成回答"><i class="fa-solid fa-rotate-right"></i> 重新生成</button>' +
+            '<button type="button" class="aiw-msg-act-btn" data-dream-msg-act="translate" data-dream-msg-id="' + escapeHtml(msgId) + '" title="翻译此回复（保留原文）"><i class="fa-solid fa-language"></i> 翻译</button>' +
+            '<button type="button" class="aiw-msg-act-btn is-more-btn" data-dream-msg-act="more" data-dream-msg-id="' + escapeHtml(msgId) + '" title="更多消息操作" aria-label="更多消息操作"><i class="fa-solid fa-ellipsis"></i></button>' +
+            editedBadge +
+            charCountTag +
+            (m.model ? '<span class="aiw-msg-model-tag">' + escapeHtml(m.model) + '</span>' : '') +
+          '</div>';
+      }
+
+      return (
+        '<div class="aiw-msg-row is-assistant" data-dream-msg-id="' + escapeHtml(msgId) + '">' +
+          '<div class="aiw-msg-bubble aiw-md-body">' + renderSingleDreamMessageInnerHtml(m) + '</div>' +
+          statusLine +
+          errorHtml +
+          translationHtml +
+          actionsHtml +
+        '</div>'
+      );
     }
 
     function renderStoryMessagesHtml() {
@@ -2441,13 +2992,9 @@
         );
       }
 
-      var rowsHtml = storySession.messages.map(function(m) {
-        var isUser = m.role === 'user';
-        return (
-          '<div class="aiw-msg-row ' + (isUser ? 'is-user' : 'is-assistant') + '" data-dream-msg-id="' + escapeHtml(m.id || '') + '">' +
-            '<div class="aiw-msg-bubble' + (!isUser ? ' aiw-md-body' : '') + '">' + renderSingleDreamMessageInnerHtml(m) + '</div>' +
-          '</div>'
-        );
+      var total = storySession.messages.length;
+      var rowsHtml = storySession.messages.map(function(m, idx) {
+        return renderDreamMessageItemHtml(m, idx, total);
       }).join('');
 
       return '<div class="aiw-message-list">' + rowsHtml + '</div>';
@@ -2470,6 +3017,15 @@
         renderStoryMessagesHtml() +
       '</div>' +
       '<div class="aiw-composer-wrap">' +
+        '<div class="aiw-quote-bar" id="aiw-dream-quote-bar" hidden>' +
+          '<div class="aiw-quote-bar-body">' +
+            '<div class="aiw-quote-bar-role" id="aiw-dream-quote-bar-role">引用消息</div>' +
+            '<div class="aiw-quote-bar-text" id="aiw-dream-quote-bar-text"></div>' +
+          '</div>' +
+          '<button type="button" class="aiw-quote-bar-close" id="aiw-dream-quote-clear" aria-label="取消引用" title="取消引用">' +
+            '<i class="fa-solid fa-xmark"></i>' +
+          '</button>' +
+        '</div>' +
         '<div class="aiw-composer">' +
           '<textarea class="aiw-input" id="aiw-dream-story-input" rows="1" placeholder="输入剧情对话或行动..." aria-label="输入剧情消息"></textarea>' +
           '<div class="aiw-composer-actions">' +
@@ -2502,6 +3058,38 @@
     var mainEl = layer.querySelector('#aiw-dream-story-main');
     var inputEl = layer.querySelector('#aiw-dream-story-input');
     var sendBtn = layer.querySelector('#aiw-dream-story-send-btn');
+    var quoteBarEl = layer.querySelector('#aiw-dream-quote-bar');
+    var quoteRoleEl = layer.querySelector('#aiw-dream-quote-bar-role');
+    var quoteTextEl = layer.querySelector('#aiw-dream-quote-bar-text');
+    var quoteClearBtn = layer.querySelector('#aiw-dream-quote-clear');
+
+    function syncDreamQuoteBarUI() {
+      if (!quoteBarEl) return;
+      var q = storySession.quotedMessage;
+      if (!q || !q.content) {
+        quoteBarEl.hidden = true;
+        if (quoteTextEl) quoteTextEl.textContent = '';
+        return;
+      }
+      quoteBarEl.hidden = false;
+      if (quoteRoleEl) quoteRoleEl.textContent = q.role === 'assistant' ? '引用知屿回复' : '引用我的消息';
+      if (quoteTextEl) quoteTextEl.textContent = String(q.content).replace(/\s+/g, ' ').slice(0, 120);
+    }
+
+    if (quoteClearBtn) {
+      quoteClearBtn.addEventListener('click', function() {
+        storySession.quotedMessage = null;
+        syncDreamQuoteBarUI();
+      });
+    }
+    syncDreamQuoteBarUI();
+
+    if (inputEl && storySession.pendingDraftInput) {
+      inputEl.value = String(storySession.pendingDraftInput);
+      storySession.pendingDraftInput = '';
+      inputEl.style.height = 'auto';
+      inputEl.style.height = Math.min(inputEl.scrollHeight, 116) + 'px';
+    }
 
     if (mainEl && storySession.messages.length > 0) {
       requestAnimationFrame(function() {
@@ -2509,8 +3097,23 @@
       });
     }
 
+    function refreshDreamMessageListDom(preserveScroll) {
+      if (!mainEl || !mainEl.isConnected) return;
+      var prevScroll = mainEl.scrollTop;
+      mainEl.innerHTML = renderStoryMessagesHtml();
+      if (preserveScroll) {
+        mainEl.scrollTop = prevScroll;
+      } else {
+        mainEl.scrollTop = mainEl.scrollHeight;
+      }
+    }
+
     function updateStreamingDreamBubble(msgObj) {
       if (!mainEl || !msgObj || !mainEl.isConnected) return;
+      if (!msgObj.streaming) {
+        refreshDreamMessageListDom(false);
+        return;
+      }
       var rowEl = mainEl.querySelector('[data-dream-msg-id="' + msgObj.id + '"]');
       if (!rowEl) {
         mainEl.innerHTML = renderStoryMessagesHtml();
@@ -2528,44 +3131,7 @@
       refreshActiveDreamMemoryLayerCards(page, storySession);
     }
 
-    async function handleSendStoryMessage() {
-      if (!inputEl) return;
-      if (storySession.isStreaming) {
-        notifyToast('正在生成剧情回复，请稍候');
-        return;
-      }
-      var text = String(inputEl.value || '').trim();
-      if (!text) return;
-
-      var historyBeforeTurn = storySession.messages.slice();
-      var now = Date.now();
-      var userMsg = {
-        id: 'dream_user_' + now,
-        role: 'user',
-        content: text,
-        createdAt: now
-      };
-      var assistantMsg = {
-        id: 'dream_ai_' + (now + 1),
-        role: 'assistant',
-        content: '',
-        streaming: true,
-        error: '',
-        createdAt: now + 1
-      };
-
-      storySession.messages.push(userMsg);
-      storySession.messages.push(assistantMsg);
-
-      inputEl.value = '';
-      inputEl.style.height = 'auto';
-      if (mainEl) {
-        mainEl.innerHTML = renderStoryMessagesHtml();
-        mainEl.scrollTop = mainEl.scrollHeight;
-      }
-
-      await persistDreamStorySession(storySession);
-
+    async function executeDreamStreamingTurn(historyBeforeTurn, userPromptText, rawUserTextForMemory, assistantMsg, skipAutoMemory) {
       if (!AI() || typeof AI().resolveEffectiveApiConfig !== 'function' || typeof AI().streamChatCompletion !== 'function') {
         assistantMsg.streaming = false;
         assistantMsg.error = 'AI 模块尚未就绪，请稍后重试。';
@@ -2591,6 +3157,8 @@
         return;
       }
 
+      assistantMsg.model = effectiveApi.model || '';
+
       await hydrateDreamStorySessionRole(storySession);
       await syncDreamStoryMemoriesFromStorage(storySession);
 
@@ -2612,12 +3180,13 @@
       }
 
       var matchedWorldBookEntries = [];
-      if (storySession.preset && typeof AI().matchWorldBooksForReply === 'function') {
+      var activePreset = storySession.presetSnapshot || storySession.preset || null;
+      if (activePreset && typeof AI().matchWorldBooksForReply === 'function') {
         try {
           var wbRes = await AI().matchWorldBooksForReply({
-            preset: storySession.preset,
+            preset: activePreset,
             messages: historyBeforeTurn,
-            userInput: text
+            userInput: userPromptText
           });
           if (wbRes && Array.isArray(wbRes.matchedEntries)) {
             matchedWorldBookEntries = wbRes.matchedEntries;
@@ -2628,11 +3197,14 @@
       var promptMessages = buildDreamStoryPromptMessages(
         storySession,
         historyBeforeTurn,
-        text,
+        userPromptText,
         matchedWorldBookEntries,
         personalization,
         projectInstructions
       );
+
+      var replyLenCfg = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
+      var safeMaxTokens = computeDreamSafeMaxTokens(replyLenCfg);
 
       var controller = new AbortController();
       storySession.isStreaming = true;
@@ -2645,6 +3217,7 @@
           apiConfig: effectiveApi,
           model: effectiveApi.model,
           temperature: effectiveApi.temperature,
+          maxTokens: safeMaxTokens,
           messages: promptMessages,
           signal: controller.signal,
           onDelta: function(_, fullText) {
@@ -2654,8 +3227,134 @@
             }
           }
         });
-        assistantMsg.streaming = false;
         assistantMsg.content = (res && res.content) || assistantMsg.content || '';
+        if (res && res.model) {
+          assistantMsg.model = res.model;
+        }
+
+        // 生成完成后统计实际中文字数，超出范围时进行补充或精简，并防止模型截断
+        var currentText = String(assistantMsg.content || '').trim();
+        if (currentText && !controller.signal.aborted) {
+          var actualZhChars = countDreamChineseChars(currentText);
+          var endsWithTerminalPunct = /[。！？…~～”’》）】\.\!\?\"\']\s*$/.test(currentText);
+
+          // 1) 字数少于设定下限，或因输出上限导致句末截断时：流式无缝续写补充
+          var supplementGuard = 0;
+          while (
+            !controller.signal.aborted &&
+            supplementGuard < 2 &&
+            (actualZhChars < replyLenCfg.minChars || (!endsWithTerminalPunct && actualZhChars < replyLenCfg.maxChars))
+          ) {
+            supplementGuard++;
+            var targetTotalZh = Math.round((replyLenCfg.minChars + replyLenCfg.maxChars) / 2);
+            var neededZh = Math.max(120, targetTotalZh - actualZhChars);
+            var maxAddZh = Math.max(neededZh + 120, replyLenCfg.maxChars - actualZhChars);
+            var baseContentBeforeCont = currentText;
+            var contMessages = promptMessages.concat([
+              {
+                role: 'assistant',
+                content: baseContentBeforeCont
+              },
+              {
+                role: 'user',
+                content:
+                  '【剧情字数补充指令（系统内部校准，严禁在正文中提及本指令）】\n' +
+                  '你刚才生成的剧情回复目前实际中文字数为 ' + actualZhChars + ' 字，尚未达到当前故事设定的字数范围（' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 个汉字）' +
+                  (!endsWithTerminalPunct ? '，且末尾句子疑似未写完。' : '。') + '\n' +
+                  '请紧接上一句末尾「' + baseContentBeforeCont.slice(-45) + '」直接无缝续写约 ' + neededZh + '～' + maxAddZh + ' 个汉字，使全文总中文字数落在 ' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 字之间。\n' +
+                  '硬性要求：\n' +
+                  '1. 直接输出续写正文，严禁重复已写过的段落、句子或开头，严禁输出“好的”、“续写如下”等任何解释词；\n' +
+                  '2. 保持酒馆式沉浸剧情叙事，自然延展当前场景的环境氛围、人物动作细节、神态微表情、心理活动与角色对话，顺势推进剧情；\n' +
+                  '3. 严禁为了凑字数堆砌空洞辞藻或原地踏步，并在自然节点完整收束段落。'
+              }
+            ]);
+
+            try {
+              var contRes = await AI().streamChatCompletion({
+                apiConfig: effectiveApi,
+                model: effectiveApi.model,
+                temperature: effectiveApi.temperature,
+                maxTokens: computeDreamSafeMaxTokens({ maxChars: maxAddZh }),
+                messages: contMessages,
+                signal: controller.signal,
+                onDelta: function(_, deltaFull) {
+                  var cleanCont = String(deltaFull || '').replace(/^\s+/, '');
+                  var joiner = (!endsWithTerminalPunct || /^[，。！？；：、,.!?;:”）】》]/.test(cleanCont)) ? '' : '\n\n';
+                  assistantMsg.content = baseContentBeforeCont + (cleanCont ? (joiner + cleanCont) : '');
+                  if (_activeDreamSession === storySession) {
+                    updateStreamingDreamBubble(assistantMsg);
+                  }
+                }
+              });
+              var finalCont = String((contRes && contRes.content) || '').replace(/^\s+/, '');
+              if (finalCont) {
+                var finalJoiner = (!endsWithTerminalPunct || /^[，。！？；：、,.!?;:”）】》]/.test(finalCont)) ? '' : '\n\n';
+                currentText = baseContentBeforeCont + finalJoiner + finalCont;
+                assistantMsg.content = currentText;
+                actualZhChars = countDreamChineseChars(currentText);
+                endsWithTerminalPunct = /[。！？…~～”’》）】\.\!\?\"\']\s*$/.test(currentText);
+              } else {
+                break;
+              }
+            } catch (contErr) {
+              if (contErr && contErr.name === 'AbortError') throw contErr;
+              break;
+            }
+          }
+
+          // 2) 字数超出设定上限时：流式精简凝练，控制在 minChars～maxChars 范围内
+          if (!controller.signal.aborted && actualZhChars > replyLenCfg.maxChars) {
+            var draftToCondense = currentText;
+            var condenseMessages = promptMessages.concat([
+              {
+                role: 'assistant',
+                content: draftToCondense
+              },
+              {
+                role: 'user',
+                content:
+                  '【剧情字数精简指令（系统内部校准，严禁在正文中提及本指令）】\n' +
+                  '你刚才生成的剧情回复实际中文字数为 ' + actualZhChars + ' 字，超出了当前故事设定的字数上限（' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 个汉字）。\n' +
+                  '请将该回复精简凝练到 ' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 个汉字之间。\n' +
+                  '硬性要求：\n' +
+                  '1. 完整保留原有的剧情推进节点、核心对话、人物关系互动以及关键的环境、动作、神态与心理描写，保持酒馆式沉浸叙事质感；\n' +
+                  '2. 删减冗余重复的修饰或拖沓铺垫，确保语句自然流畅、完整收尾；\n' +
+                  '3. 直接输出精简后的完整剧情正文，不要附加任何前缀、说明或字数备注。'
+              }
+            ]);
+
+            try {
+              var condRes = await AI().streamChatCompletion({
+                apiConfig: effectiveApi,
+                model: effectiveApi.model,
+                temperature: effectiveApi.temperature,
+                maxTokens: safeMaxTokens,
+                messages: condenseMessages,
+                signal: controller.signal,
+                onDelta: function(_, condensedFull) {
+                  if (String(condensedFull || '').trim()) {
+                    assistantMsg.content = condensedFull;
+                    if (_activeDreamSession === storySession) {
+                      updateStreamingDreamBubble(assistantMsg);
+                    }
+                  }
+                }
+              });
+              var condensedFinal = String((condRes && condRes.content) || '').trim();
+              var condensedZh = countDreamChineseChars(condensedFinal);
+              if (condensedFinal && condensedZh >= Math.floor(replyLenCfg.minChars * 0.75)) {
+                assistantMsg.content = condensedFinal;
+              } else {
+                assistantMsg.content = draftToCondense;
+              }
+            } catch (condErr) {
+              if (condErr && condErr.name === 'AbortError') throw condErr;
+              assistantMsg.content = draftToCondense;
+            }
+          }
+        }
+
+        assistantMsg.streaming = false;
         if (!String(assistantMsg.content || '').trim()) {
           assistantMsg.error = '模型未返回任何文本内容，请检查模型配置或稍后重试。';
         } else {
@@ -2664,6 +3363,7 @@
       } catch (err) {
         assistantMsg.streaming = false;
         if (err && err.name === 'AbortError') {
+          assistantMsg.aborted = true;
           if (!String(assistantMsg.content || '').trim()) {
             assistantMsg.error = '已中断生成';
           }
@@ -2681,8 +3381,8 @@
         }
       }
 
-      if (turnCompletedWithReply) {
-        await generateDreamTurnShortTermMemory(storySession, text, assistantMsg.content, effectiveApi);
+      if (turnCompletedWithReply && !skipAutoMemory) {
+        await generateDreamTurnShortTermMemory(storySession, rawUserTextForMemory, assistantMsg.content, effectiveApi);
         if (_activeDreamSession === storySession) {
           refreshDreamMemoryCardsDom();
         }
@@ -2702,6 +3402,791 @@
           }
         }
       }
+    }
+
+    async function handleSendStoryMessage() {
+      if (!inputEl) return;
+      if (storySession.isStreaming) {
+        notifyToast('正在生成剧情回复，请稍候');
+        return;
+      }
+      var text = String(inputEl.value || '').trim();
+      if (!text) return;
+
+      var activeQuote = storySession.quotedMessage ? Object.assign({}, storySession.quotedMessage) : null;
+      storySession.quotedMessage = null;
+      syncDreamQuoteBarUI();
+
+      var historyBeforeTurn = storySession.messages.slice();
+      var now = Date.now();
+      var userMsg = {
+        id: 'dream_user_' + now,
+        role: 'user',
+        content: text,
+        createdAt: now
+      };
+      if (activeQuote && activeQuote.content) {
+        userMsg.quote = activeQuote;
+      }
+      var assistantMsg = {
+        id: 'dream_ai_' + (now + 1),
+        role: 'assistant',
+        content: '',
+        model: '',
+        streaming: true,
+        error: '',
+        createdAt: now + 1
+      };
+
+      storySession.messages.push(userMsg);
+      storySession.messages.push(assistantMsg);
+
+      inputEl.value = '';
+      inputEl.style.height = 'auto';
+      refreshDreamMessageListDom(false);
+
+      await persistDreamStorySession(storySession);
+
+      var promptText = buildQuotedPromptText(text, activeQuote);
+      await executeDreamStreamingTurn(historyBeforeTurn, promptText, text, assistantMsg, false);
+    }
+
+    async function regenerateDreamStoryAtMessage(msgId) {
+      if (storySession.isStreaming) {
+        notifyToast('正在生成剧情回复，请稍候');
+        return;
+      }
+      var targetIdx = storySession.messages.findIndex(function(m) { return m && m.id === msgId; });
+      if (targetIdx === -1) return;
+
+      var targetMsg = storySession.messages[targetIdx];
+      var userIdx = -1;
+      if (targetMsg.role === 'user') {
+        userIdx = targetIdx;
+      } else {
+        for (var i = targetIdx - 1; i >= 0; i--) {
+          if (storySession.messages[i] && storySession.messages[i].role === 'user') {
+            userIdx = i;
+            break;
+          }
+        }
+      }
+      if (userIdx === -1) {
+        notifyToast('未找到对应的用户消息，无法重新生成');
+        return;
+      }
+
+      var userMsgObj = storySession.messages[userIdx];
+      var userPrompt = buildQuotedPromptText(userMsgObj.content, userMsgObj.quote);
+      var historyBeforeTurn = storySession.messages.slice(0, userIdx);
+      var assistantMsg = {
+        id: 'dream_ai_' + Date.now(),
+        role: 'assistant',
+        content: '',
+        model: '',
+        streaming: true,
+        error: '',
+        createdAt: Date.now()
+      };
+
+      storySession.messages = storySession.messages.slice(0, userIdx + 1);
+      storySession.messages.push(assistantMsg);
+      refreshDreamMessageListDom(false);
+      await persistDreamStorySession(storySession);
+
+      await executeDreamStreamingTurn(historyBeforeTurn, userPrompt, userMsgObj.content, assistantMsg, true);
+    }
+
+    function quoteDreamMessageAction(msg) {
+      if (!msg) return;
+      var text = String(msg.content || '').trim();
+      if (!text) {
+        notifyToast('该消息暂无可引用的正文内容');
+        return;
+      }
+      storySession.quotedMessage = {
+        id: msg.id,
+        role: msg.role === 'assistant' ? 'assistant' : 'user',
+        content: text.slice(0, 600)
+      };
+      syncDreamQuoteBarUI();
+      if (inputEl) {
+        try { inputEl.focus(); } catch (_) {}
+      }
+      notifyToast('已添加到引用栏');
+    }
+
+    async function translateDreamMessageToLanguage(msg, langCode, langLabel, langHint) {
+      if (!msg) return;
+      var text = String(msg.content || '').trim();
+      if (!text) {
+        notifyToast('该消息暂无可翻译的正文内容');
+        return;
+      }
+      if (!AI() || typeof AI().requestChatCompletion !== 'function' || typeof AI().resolveEffectiveApiConfig !== 'function') {
+        notifyToast('AI 引擎尚未就绪');
+        return;
+      }
+
+      var effective = null;
+      try {
+        effective = await AI().resolveEffectiveApiConfig({
+          chatModel: storySession.modelOverride || ''
+        });
+      } catch (_) {
+        effective = null;
+      }
+
+      if (!effective || !effective.configured) {
+        notifyToast('请先在知屿设置中心配置有效的 API Key 与模型');
+        return;
+      }
+
+      storySession.translatingMap[msg.id] = { lang: langCode, label: langLabel };
+      refreshDreamMessageListDom(true);
+
+      try {
+        var targetDesc = langHint ? (langLabel + ' (' + langHint + ')') : langLabel;
+        var res = await AI().requestChatCompletion({
+          apiConfig: effective,
+          model: effective.model,
+          temperature: 0.2,
+          messages: [
+            {
+              role: 'system',
+              content: '你是专业翻译助手。请将用户提供的全部文本准确、自然地翻译为「' + targetDesc + '」。要求：严格保留原有 Markdown 结构、代码块、列表和换行排版；只输出翻译结果本身，不要附带任何前言、解释或额外说明。'
+            },
+            {
+              role: 'user',
+              content: text
+            }
+          ]
+        });
+        var translatedText = String((res && res.content) || '').trim();
+        if (!translatedText) {
+          throw new Error('模型未返回有效译文');
+        }
+        var liveMsg = storySession.messages.find(function(m) { return m && m.id === msg.id; });
+        if (liveMsg) {
+          if (!liveMsg.translations || typeof liveMsg.translations !== 'object') {
+            liveMsg.translations = {};
+          }
+          liveMsg.translations[langCode] = {
+            lang: langCode,
+            langLabel: langLabel,
+            text: translatedText,
+            model: (res && res.model) || effective.model || '',
+            updatedAt: Date.now()
+          };
+          storySession.activeTranslationLangMap[liveMsg.id] = langCode;
+          await persistDreamStorySession(storySession);
+        }
+        notifyToast('已翻译为' + langLabel + '（已保留原文）');
+      } catch (err) {
+        notifyToast('翻译失败：' + String((err && err.message) || '请稍后重试'));
+      } finally {
+        delete storySession.translatingMap[msg.id];
+        refreshDreamMessageListDom(true);
+      }
+    }
+
+    function openDreamTranslateTargetModal(msg) {
+      if (!msg) return;
+      if (!String(msg.content || '').trim()) {
+        notifyToast('该消息暂无可翻译的正文内容');
+        return;
+      }
+      var recommended = detectPreferredTranslationTarget(msg.content);
+      var existingMap = (msg.translations && typeof msg.translations === 'object') ? msg.translations : {};
+
+      var quickBtnsHtml = TRANSLATION_TARGETS.map(function(t) {
+        var isRec = t.lang === recommended.lang;
+        var hasCached = !!(existingMap[t.lang] && existingMap[t.lang].text);
+        return (
+          '<button type="button" class="aiw-picker-item' + (isRec ? ' is-selected' : '') + '" data-tr-lang="' + escapeHtml(t.lang) + '" data-tr-label="' + escapeHtml(t.label) + '" data-tr-hint="' + escapeHtml(t.hint) + '">' +
+            '<span class="aiw-picker-icon"><i class="fa-solid fa-language"></i></span>' +
+            '<div class="aiw-picker-text">' +
+              '<div class="aiw-picker-title">' + escapeHtml(t.label) +
+                (isRec ? ' <span class="aiw-mini-badge">推荐</span>' : '') +
+                (hasCached ? ' <span class="aiw-mini-badge">已译</span>' : '') +
+              '</div>' +
+              '<div class="aiw-picker-desc">' + (hasCached ? '点击重新翻译或刷新译文' : '翻译为 ' + escapeHtml(t.hint) + '（不覆盖原文）') + '</div>' +
+            '</div>' +
+          '</button>'
+        );
+      }).join('');
+
+      var bodyHtml =
+        '<div class="aiw-msg-op-tip">选择目标语言，译文将在原回复下方独立展示，不会覆盖原文。</div>' +
+        '<div class="aiw-model-manual-row">' +
+          '<input type="text" class="aiw-field-input" id="aiw-tr-custom-input" placeholder="或输入其他目标语言（如：俄语 / 泰语）...">' +
+          '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-tr-custom-go">翻译</button>' +
+        '</div>' +
+        '<div class="aiw-picker-list aiw-model-picker-list">' + quickBtnsHtml + '</div>';
+
+      var modal = showInlineModal(page, '翻译回复', bodyHtml, '');
+      if (!modal) return;
+
+      modal.querySelectorAll('[data-tr-lang]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          var lang = btn.getAttribute('data-tr-lang');
+          var label = btn.getAttribute('data-tr-label') || lang;
+          var hint = btn.getAttribute('data-tr-hint') || label;
+          closeInlineModal(page);
+          translateDreamMessageToLanguage(msg, lang, label, hint);
+        });
+      });
+
+      modal.querySelector('#aiw-tr-custom-go').addEventListener('click', function() {
+        var customEl = modal.querySelector('#aiw-tr-custom-input');
+        var customLang = String(customEl ? customEl.value : '').trim();
+        if (!customLang) {
+          notifyToast('请输入目标语言名称');
+          return;
+        }
+        closeInlineModal(page);
+        translateDreamMessageToLanguage(msg, 'custom:' + customLang, customLang, customLang);
+      });
+    }
+
+    function openDreamEditMessageModal(msg) {
+      if (!msg) return;
+      if (storySession.isStreaming) {
+        notifyToast('请先等待当前剧情回复生成完毕后再编辑');
+        return;
+      }
+      var isUser = msg.role === 'user';
+      var footer =
+        '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-ed-cancel">取消</button>' +
+        (isUser ? '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-ed-save-regen">保存并重新生成</button>' : '') +
+        '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-dream-ed-save">保存修改</button>';
+
+      var modal = showInlineModal(
+        page,
+        isUser ? '编辑我的消息' : '编辑 AI 回复',
+        '<textarea class="aiw-edit-textarea" id="aiw-dream-edit-ta" placeholder="输入消息内容...">' + escapeHtml(msg.content || '') + '</textarea>',
+        footer
+      );
+      if (!modal) return;
+      var footEl = modal.querySelector('.aiw-ws-modal-foot');
+      if (footEl) footEl.classList.add('aiw-bk-modal-foot');
+
+      var ta = modal.querySelector('#aiw-dream-edit-ta');
+      setTimeout(function() {
+        if (ta) {
+          try {
+            ta.focus();
+            ta.setSelectionRange(ta.value.length, ta.value.length);
+          } catch (_) {}
+        }
+      }, 50);
+
+      async function saveEditedDreamContent(andRegen) {
+        var nextText = String(ta ? ta.value : '').trim();
+        if (!nextText) {
+          notifyToast('消息内容不能为空');
+          return;
+        }
+        var target = storySession.messages.find(function(m) { return m && m.id === msg.id; });
+        if (!target) {
+          closeInlineModal(page);
+          return;
+        }
+        target.content = nextText;
+        target.editedAt = Date.now();
+        target.error = '';
+        target.aborted = false;
+        if (storySession.quotedMessage && storySession.quotedMessage.id === target.id) {
+          storySession.quotedMessage.content = nextText.slice(0, 600);
+          syncDreamQuoteBarUI();
+        }
+        await persistDreamStorySession(storySession);
+        if (S() && typeof S().syncFavoriteMessageContent === 'function') {
+          await S().syncFavoriteMessageContent(getDreamFavoriteChatId(), target.id, nextText, '织梦 · ' + storyTitle);
+          if (typeof S().listFavorites === 'function') {
+            _state.favorites = await S().listFavorites();
+          }
+        }
+        closeInlineModal(page);
+        refreshDreamMessageListDom(true);
+        notifyToast('已更新消息内容');
+        if (andRegen) {
+          await regenerateDreamStoryAtMessage(target.id);
+        }
+      }
+
+      modal.querySelector('#aiw-dream-ed-cancel').addEventListener('click', function() { closeInlineModal(page); });
+      modal.querySelector('#aiw-dream-ed-save').addEventListener('click', function() { saveEditedDreamContent(false); });
+      var regenBtn = modal.querySelector('#aiw-dream-ed-save-regen');
+      if (regenBtn) {
+        regenBtn.addEventListener('click', function() { saveEditedDreamContent(true); });
+      }
+    }
+
+    function confirmDeleteDreamMessage(msg) {
+      if (!msg) return;
+      if (storySession.isStreaming) {
+        notifyToast('请先等待当前剧情回复生成完毕后再删除');
+        return;
+      }
+      var snippet = String(msg.content || msg.error || '').replace(/\s+/g, ' ').trim();
+      if (snippet.length > 60) snippet = snippet.slice(0, 60) + '…';
+      var modal = showInlineModal(
+        page,
+        '删除消息',
+        '<p class="aiw-st-modal-msg">确定要删除这条' + (msg.role === 'user' ? '用户消息' : 'AI 回复') + '吗？删除后将从当前织梦故事存档中移除且无法恢复。</p>' +
+        (snippet ? '<div class="aiw-msg-delete-preview">' + escapeHtml(snippet) + '</div>' : ''),
+        '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-mdel-cancel">取消</button>' +
+        '<button type="button" class="aiw-st-btn-danger aiw-st-btn-sm" id="aiw-dream-mdel-ok">确认删除</button>'
+      );
+      if (!modal) return;
+      modal.querySelector('#aiw-dream-mdel-cancel').addEventListener('click', function() { closeInlineModal(page); });
+      modal.querySelector('#aiw-dream-mdel-ok').addEventListener('click', async function() {
+        var idx = storySession.messages.findIndex(function(m) { return m && m.id === msg.id; });
+        if (idx !== -1) {
+          storySession.messages.splice(idx, 1);
+        }
+        if (storySession.quotedMessage && storySession.quotedMessage.id === msg.id) {
+          storySession.quotedMessage = null;
+          syncDreamQuoteBarUI();
+        }
+        if (storySession.translatingMap) delete storySession.translatingMap[msg.id];
+        if (storySession.activeTranslationLangMap) delete storySession.activeTranslationLangMap[msg.id];
+        await persistDreamStorySession(storySession);
+        closeInlineModal(page);
+        refreshDreamMessageListDom(true);
+        notifyToast('已删除消息');
+      });
+    }
+
+    async function toggleDreamFavoriteMessageAction(msg) {
+      if (!msg || !S() || typeof S().toggleMessageFavorite !== 'function') return;
+      var text = String(msg.content || '').trim();
+      if (!text) {
+        notifyToast('该消息暂无正文内容，无法收藏');
+        return;
+      }
+      var res = await S().toggleMessageFavorite({
+        chatId: getDreamFavoriteChatId(),
+        chatTitle: '织梦 · ' + storyTitle,
+        messageId: msg.id,
+        role: msg.role === 'user' ? 'user' : 'assistant',
+        content: text,
+        model: msg.model || '',
+        messageCreatedAt: msg.createdAt || Date.now()
+      });
+      _state.favorites = res.favorites || [];
+      notifyToast(res.favorited ? '已添加到「我的收藏」' : '已取消收藏');
+    }
+
+    async function branchDreamStoryFromMessage(msg) {
+      if (!msg || !S() || typeof S().saveDreamStory !== 'function') return;
+      if (storySession.isStreaming) {
+        notifyToast('请先等待当前剧情回复生成完毕后再创建分支');
+        return;
+      }
+      var idx = storySession.messages.findIndex(function(m) { return m && m.id === msg.id; });
+      if (idx === -1) return;
+
+      var baseTitle = String(storySession.storyTitle || '织梦故事').trim();
+      var branchTitle = baseTitle.replace(/\s*·\s*分支(?:\s*\d+)?$/, '') + ' · 分支';
+      var now = Date.now();
+      var clonedMessages = storySession.messages.slice(0, idx + 1).map(function(item, mIdx) {
+        var cloned = {
+          id: 'dream_msg_' + now + '_b' + mIdx,
+          role: item.role,
+          content: String(item.content || ''),
+          createdAt: Number(item.createdAt) || now,
+          model: item.model ? String(item.model) : '',
+          error: item.error ? String(item.error) : '',
+          aborted: !!item.aborted
+        };
+        if (item.quote) cloned.quote = Object.assign({}, item.quote);
+        if (item.editedAt) cloned.editedAt = item.editedAt;
+        if (item.translations) cloned.translations = JSON.parse(JSON.stringify(item.translations));
+        return cloned;
+      });
+
+      var activePresetSnapshot = storySession.presetSnapshot || storySession.preset || null;
+      var clonedPreset = activePresetSnapshot ? JSON.parse(JSON.stringify(activePresetSnapshot)) : null;
+      var newBranchStory = await S().saveDreamStory({
+        id: '',
+        sourcePresetId: storySession.sourcePresetId || storySession.presetId || (clonedPreset && clonedPreset.id) || '',
+        presetId: storySession.sourcePresetId || storySession.presetId || (clonedPreset && clonedPreset.id) || '',
+        sourceChatId: '',
+        chatTitle: storySession.chatTitle || roleName,
+        roleName: roleName,
+        presetSnapshot: clonedPreset,
+        projectId: storySession.projectId || '',
+        modelOverride: storySession.modelOverride || '',
+        storyTitle: branchTitle,
+        ifStorySetting: storySession.ifStorySetting || '',
+        messages: clonedMessages,
+        shortTermMemories: normalizeLocalDreamShortTermMemories(storySession.shortTermMemories),
+        longTermMemories: normalizeLocalDreamLongTermMemories(storySession.longTermMemories),
+        permanentMemories: normalizeLocalDreamPermanentMemories(storySession.permanentMemories),
+        replyLengthConfig: normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig),
+        createdAt: now
+      });
+
+      if (newBranchStory) {
+        notifyToast('已创建分支故事存档，原故事保持不变');
+        openDreamStoryChatPage(page, newBranchStory);
+      }
+    }
+
+    async function openDreamForwardMessageModal(msg) {
+      if (!msg) return;
+      var text = String(msg.content || msg.error || '').trim();
+      if (!text) {
+        notifyToast('该消息暂无可转发的内容');
+        return;
+      }
+      var allStories = (S() && typeof S().listDreamStories === 'function')
+        ? await S().listDreamStories()
+        : [];
+      var currentStoryId = storySession.id || '';
+
+      function renderStoryTargetsHtml(filterText) {
+        var q = String(filterText || '').trim().toLowerCase();
+        var list = allStories.filter(function(st) {
+          if (!st) return false;
+          if (!q) return true;
+          var haystack = (String(st.storyTitle || '') + ' ' + String(st.roleName || '')).toLowerCase();
+          return haystack.indexOf(q) !== -1;
+        });
+        if (!list.length) {
+          return '<div class="aiw-picker-empty">没有匹配的织梦故事存档，可直接点击下方「新建分支故事并转发」。</div>';
+        }
+        return list.map(function(st) {
+          var isCurrent = st.id === currentStoryId;
+          var msgCount = Array.isArray(st.messages) ? st.messages.length : 0;
+          return (
+            '<button type="button" class="aiw-picker-item" data-fwd-dream-story="' + escapeHtml(st.id) + '">' +
+              '<span class="aiw-picker-icon"><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--aiw-pink-deep);"></i></span>' +
+              '<div class="aiw-picker-text">' +
+                '<div class="aiw-picker-title">' +
+                  escapeHtml(st.storyTitle || '织梦故事') +
+                  ' <span class="aiw-mini-badge">' + escapeHtml(st.roleName || st.chatTitle || '角色') + '</span>' +
+                  (isCurrent ? ' <span class="aiw-mini-badge">当前</span>' : '') +
+                '</div>' +
+                '<div class="aiw-picker-desc">共 ' + msgCount + ' 条剧情消息</div>' +
+              '</div>' +
+              '<span class="aiw-picker-check"><i class="fa-solid fa-paper-plane"></i></span>' +
+            '</button>'
+          );
+        }).join('');
+      }
+
+      var snippet = text.length > 100 ? (text.slice(0, 100) + '…') : text;
+      var bodyHtml =
+        '<div class="aiw-msg-fwd-preview">' + escapeHtml(snippet) + '</div>' +
+        '<div class="aiw-msg-fwd-mode-row">' +
+          '<label class="aiw-msg-fwd-radio"><input type="radio" name="aiw-dream-fwd-mode" value="append" checked> 直接存入目标故事</label>' +
+          '<label class="aiw-msg-fwd-radio"><input type="radio" name="aiw-dream-fwd-mode" value="draft"> 填入目标输入框</label>' +
+        '</div>' +
+        '<input type="search" class="aiw-field-input" id="aiw-dream-fwd-search" placeholder="搜索织梦故事存档...">' +
+        '<div class="aiw-picker-list aiw-model-picker-list" id="aiw-dream-fwd-list" style="margin-top:8px">' +
+          renderStoryTargetsHtml('') +
+        '</div>';
+
+      var footerHtml =
+        '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-fwd-copy">复制转发文本</button>' +
+        '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-dream-fwd-new-story">新建故事并转发</button>';
+
+      var modal = showInlineModal(page, '转发消息', bodyHtml, footerHtml);
+      if (!modal) return;
+      var footEl = modal.querySelector('.aiw-ws-modal-foot');
+      if (footEl) footEl.classList.add('aiw-bk-modal-foot');
+
+      function getFwdMode() {
+        var checked = modal.querySelector('input[name="aiw-dream-fwd-mode"]:checked');
+        return checked ? checked.value : 'append';
+      }
+
+      async function forwardToDreamStory(targetStoryId) {
+        if (storySession.isStreaming) {
+          notifyToast('请先等待当前剧情回复生成完毕后再转发');
+          return;
+        }
+        var mode = getFwdMode();
+        var targetStory = null;
+        if (targetStoryId && targetStoryId === currentStoryId) {
+          targetStory = storySession;
+        } else if (targetStoryId && S() && typeof S().getDreamStory === 'function') {
+          targetStory = await S().getDreamStory(targetStoryId);
+        }
+        if (!targetStory) {
+          var activePreset = storySession.presetSnapshot || storySession.preset || null;
+          targetStory = await S().saveDreamStory({
+            id: '',
+            sourcePresetId: storySession.sourcePresetId || storySession.presetId || (activePreset && activePreset.id) || '',
+            presetId: storySession.sourcePresetId || storySession.presetId || (activePreset && activePreset.id) || '',
+            roleName: roleName,
+            chatTitle: roleName,
+            presetSnapshot: activePreset ? JSON.parse(JSON.stringify(activePreset)) : null,
+            storyTitle: '转发 · ' + (text.replace(/\s+/g, ' ').slice(0, 14) || storyTitle),
+            ifStorySetting: storySession.ifStorySetting || '',
+            messages: [],
+            shortTermMemories: [],
+            longTermMemories: [],
+            permanentMemories: [],
+            replyLengthConfig: normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig),
+            createdAt: Date.now()
+          });
+        }
+        if (mode === 'append') {
+          var nextMsgs = Array.isArray(targetStory.messages) ? targetStory.messages.slice() : [];
+          nextMsgs.push({
+            id: 'dream_fwd_' + Date.now(),
+            role: msg.role === 'assistant' ? 'assistant' : 'user',
+            content: text,
+            createdAt: Date.now(),
+            model: msg.role === 'assistant' ? (msg.model || '') : '',
+            quote: {
+              id: msg.id,
+              role: msg.role === 'assistant' ? 'assistant' : 'user',
+              content: '转发自「' + storyTitle + '」'
+            }
+          });
+          targetStory.messages = nextMsgs;
+          await persistDreamStorySession(targetStory);
+        } else {
+          targetStory.pendingDraftInput = text;
+        }
+        closeInlineModal(page);
+        openDreamStoryChatPage(page, targetStory);
+        if (mode === 'draft') {
+          notifyToast('已填入目标故事输入框');
+        } else {
+          notifyToast('已转发到「' + (targetStory.storyTitle || '织梦故事') + '」');
+        }
+      }
+
+      function bindStoryClicks() {
+        modal.querySelectorAll('[data-fwd-dream-story]').forEach(function(btn) {
+          btn.addEventListener('click', function() {
+            forwardToDreamStory(btn.getAttribute('data-fwd-dream-story'));
+          });
+        });
+      }
+      bindStoryClicks();
+
+      var searchEl = modal.querySelector('#aiw-dream-fwd-search');
+      if (searchEl) {
+        searchEl.addEventListener('input', function() {
+          var listEl = modal.querySelector('#aiw-dream-fwd-list');
+          if (listEl) {
+            listEl.innerHTML = renderStoryTargetsHtml(searchEl.value);
+            bindStoryClicks();
+          }
+        });
+      }
+
+      modal.querySelector('#aiw-dream-fwd-new-story').addEventListener('click', function() {
+        forwardToDreamStory('');
+      });
+      modal.querySelector('#aiw-dream-fwd-copy').addEventListener('click', async function() {
+        var ok = await copyTextSafely(text);
+        if (ok) closeInlineModal(page);
+      });
+    }
+
+    function openDreamShareMessageModal(msg) {
+      if (!msg) return;
+      var text = String(msg.content || msg.error || '').trim();
+      if (!text) {
+        notifyToast('该消息暂无可分享的内容');
+        return;
+      }
+      var headerTitle = '织梦 · ' + storyTitle + '（' + roleName + '）';
+      var roleLabel = msg.role === 'user' ? '我的消息' : ('知屿回复' + (msg.model ? (' · ' + msg.model) : ''));
+      var formattedText = '【' + headerTitle + '】\n' + roleLabel + '：\n\n' + text;
+      var canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+      var bodyHtml =
+        '<div class="aiw-msg-share-card">' +
+          '<div class="aiw-msg-share-meta">' + escapeHtml(headerTitle) + ' · ' + escapeHtml(roleLabel) + '</div>' +
+          '<div class="aiw-msg-share-body">' + escapeHtml(text.length > 420 ? (text.slice(0, 420) + '…') : text) + '</div>' +
+        '</div>' +
+        '<div class="aiw-picker-list" style="margin-top:10px">' +
+          '<button type="button" class="aiw-picker-item" id="aiw-dream-share-copy">' +
+            '<span class="aiw-picker-icon"><i class="fa-regular fa-copy"></i></span>' +
+            '<div class="aiw-picker-text"><div class="aiw-picker-title">复制带来源的分享文本</div><div class="aiw-picker-desc">适合粘贴到微信、备忘录或文档</div></div>' +
+          '</button>' +
+          '<button type="button" class="aiw-picker-item" id="aiw-dream-share-md">' +
+            '<span class="aiw-picker-icon"><i class="fa-brands fa-markdown"></i></span>' +
+            '<div class="aiw-picker-text"><div class="aiw-picker-title">导出为 Markdown (.md)</div><div class="aiw-picker-desc">保留完整排版与代码块格式</div></div>' +
+          '</button>' +
+          '<button type="button" class="aiw-picker-item" id="aiw-dream-share-txt">' +
+            '<span class="aiw-picker-icon"><i class="fa-regular fa-file-lines"></i></span>' +
+            '<div class="aiw-picker-text"><div class="aiw-picker-title">导出为纯文本 (.txt)</div><div class="aiw-picker-desc">通用纯文本归档文件</div></div>' +
+          '</button>' +
+          (canNativeShare
+            ? '<button type="button" class="aiw-picker-item" id="aiw-dream-share-native">' +
+                '<span class="aiw-picker-icon"><i class="fa-solid fa-share-nodes"></i></span>' +
+                '<div class="aiw-picker-text"><div class="aiw-picker-title">调用系统分享</div><div class="aiw-picker-desc">通过设备系统分享面板发送</div></div>' +
+              '</button>'
+            : '') +
+        '</div>';
+
+      var modal = showInlineModal(page, '分享消息', bodyHtml, '');
+      if (!modal) return;
+      var safeSlug = storyTitle.replace(/[\\/:*?"<>|]/g, '_').slice(0, 24) || 'dream-story';
+
+      modal.querySelector('#aiw-dream-share-copy').addEventListener('click', async function() {
+        var ok = await copyTextSafely(formattedText);
+        if (ok) closeInlineModal(page);
+      });
+      modal.querySelector('#aiw-dream-share-md').addEventListener('click', function() {
+        var mdDoc = '# ' + headerTitle + '\n\n> ' + roleLabel + '\n\n' + text + '\n';
+        downloadWorkspaceTextFile(safeSlug + '.md', mdDoc, 'text/markdown;charset=utf-8');
+        closeInlineModal(page);
+      });
+      modal.querySelector('#aiw-dream-share-txt').addEventListener('click', function() {
+        downloadWorkspaceTextFile(safeSlug + '.txt', formattedText, 'text/plain;charset=utf-8');
+        closeInlineModal(page);
+      });
+      var nativeBtn = modal.querySelector('#aiw-dream-share-native');
+      if (nativeBtn) {
+        nativeBtn.addEventListener('click', async function() {
+          try {
+            await navigator.share({ title: headerTitle, text: formattedText });
+            closeInlineModal(page);
+          } catch (err) {
+            if (!err || err.name !== 'AbortError') {
+              notifyToast('系统分享不可用，已为您复制文本');
+              await copyTextSafely(formattedText);
+            }
+          }
+        });
+      }
+    }
+
+    function openDreamMessageMoreMenu(msg) {
+      if (!msg) return;
+      var isFav = isDreamMessageFavorited(msg.id);
+      var roleText = msg.role === 'user' ? '我的消息' : '知屿回复';
+      var preview = String(msg.content || msg.error || '').replace(/\s+/g, ' ').trim();
+      if (preview.length > 72) preview = preview.slice(0, 72) + '…';
+
+      var menuItems = [
+        { act: 'copy', icon: 'fa-regular fa-copy', label: '复制' },
+        { act: 'quote', icon: 'fa-solid fa-reply', label: '引用' },
+        { act: 'forward', icon: 'fa-solid fa-share', label: '转发' },
+        { act: 'select-text', icon: 'fa-solid fa-i-cursor', label: '选择文本' },
+        { act: 'edit', icon: 'fa-regular fa-pen-to-square', label: '编辑' },
+        { act: 'delete', icon: 'fa-regular fa-trash-can', label: '删除', danger: true },
+        { act: 'regen', icon: 'fa-solid fa-rotate-right', label: '重新生成' },
+        { act: 'favorite', icon: isFav ? 'fa-solid fa-star' : 'fa-regular fa-star', label: isFav ? '取消收藏' : '添加收藏', active: isFav },
+        { act: 'share', icon: 'fa-solid fa-arrow-up-from-bracket', label: '分享' },
+        { act: 'branch', icon: 'fa-solid fa-code-branch', label: '创建分支' },
+        { act: 'web-preview', icon: 'fa-solid fa-globe', label: '网页视图渲染' }
+      ];
+
+      var gridHtml = menuItems.map(function(item) {
+        var cls = 'aiw-msg-menu-item' +
+          (item.danger ? ' is-danger' : '') +
+          (item.active ? ' is-active' : '');
+        return (
+          '<button type="button" class="' + cls + '" data-dream-menu-act="' + escapeHtml(item.act) + '">' +
+            '<span class="aiw-msg-menu-icon"><i class="' + escapeHtml(item.icon) + '"></i></span>' +
+            '<span class="aiw-msg-menu-label">' + escapeHtml(item.label) + '</span>' +
+          '</button>'
+        );
+      }).join('');
+
+      var bodyHtml =
+        '<div class="aiw-msg-menu-preview">' +
+          '<span class="aiw-msg-menu-role">' + escapeHtml(roleText) + '</span>' +
+          '<div class="aiw-msg-menu-snippet">' + escapeHtml(preview || '（空白消息）') + '</div>' +
+        '</div>' +
+        '<div class="aiw-msg-menu-grid">' + gridHtml + '</div>';
+
+      var modal = showInlineModal(page, '消息操作', bodyHtml, '');
+      if (!modal) return;
+      var dialog = modal.querySelector('.aiw-ws-modal');
+      if (dialog) dialog.classList.add('aiw-msg-menu-dialog');
+
+      modal.querySelectorAll('[data-dream-menu-act]').forEach(function(btn) {
+        btn.addEventListener('click', async function() {
+          var act = btn.getAttribute('data-dream-menu-act');
+          closeInlineModal(page);
+          if (act === 'copy') {
+            await copyTextSafely(msg.content || msg.error || '');
+          } else if (act === 'quote') {
+            quoteDreamMessageAction(msg);
+          } else if (act === 'forward') {
+            await openDreamForwardMessageModal(msg);
+          } else if (act === 'select-text') {
+            openSelectTextModal(page, msg);
+          } else if (act === 'edit') {
+            openDreamEditMessageModal(msg);
+          } else if (act === 'delete') {
+            confirmDeleteDreamMessage(msg);
+          } else if (act === 'regen') {
+            await regenerateDreamStoryAtMessage(msg.id);
+          } else if (act === 'favorite') {
+            await toggleDreamFavoriteMessageAction(msg);
+          } else if (act === 'share') {
+            openDreamShareMessageModal(msg);
+          } else if (act === 'branch') {
+            await branchDreamStoryFromMessage(msg);
+          } else if (act === 'web-preview') {
+            openWebViewRenderModal(page, msg);
+          }
+        });
+      });
+    }
+
+    if (mainEl) {
+      mainEl.addEventListener('click', async function(e) {
+        var copyCodeBtn = e.target.closest && e.target.closest('.aiw-code-copy-btn');
+        if (copyCodeBtn) {
+          var encoded = copyCodeBtn.getAttribute('data-copy-code') || '';
+          try {
+            await copyTextSafely(decodeURIComponent(encoded));
+          } catch (_) {
+            await copyTextSafely(encoded);
+          }
+          return;
+        }
+
+        var actBtn = e.target.closest && e.target.closest('[data-dream-msg-act]');
+        if (!actBtn) return;
+        var act = actBtn.getAttribute('data-dream-msg-act');
+        var msgId = actBtn.getAttribute('data-dream-msg-id');
+        if (!msgId) return;
+        var msg = storySession.messages.find(function(m) { return m && m.id === msgId; });
+        if (!msg) return;
+
+        if (act === 'copy') {
+          await copyTextSafely(msg.content || msg.error || '');
+        } else if (act === 'regen') {
+          await regenerateDreamStoryAtMessage(msg.id);
+        } else if (act === 'translate') {
+          openDreamTranslateTargetModal(msg);
+        } else if (act === 'edit') {
+          openDreamEditMessageModal(msg);
+        } else if (act === 'more') {
+          openDreamMessageMoreMenu(msg);
+        } else if (act === 'switch-trans-lang') {
+          var lang = actBtn.getAttribute('data-trans-lang');
+          if (lang) {
+            storySession.activeTranslationLangMap[msg.id] = lang;
+            refreshDreamMessageListDom(true);
+          }
+        } else if (act === 'copy-trans') {
+          var cLang = actBtn.getAttribute('data-trans-lang');
+          var tObj = msg.translations && cLang ? msg.translations[cLang] : null;
+          if (tObj && tObj.text) {
+            await copyTextSafely(tObj.text);
+          }
+        } else if (act === 'hide-trans') {
+          storySession.activeTranslationLangMap[msg.id] = '__hidden__';
+          refreshDreamMessageListDom(true);
+        }
+      });
     }
 
     if (inputEl) {
