@@ -677,9 +677,9 @@
               '<span class="aiw-nav-item-label">资料库</span>' +
             '</button>' +
 
-            '<button type="button" class="aiw-nav-item" data-nav="remote">' +
-              '<span class="aiw-nav-item-icon"><i class="fa-solid fa-globe"></i></span>' +
-              '<span class="aiw-nav-item-label">Remote</span>' +
+            '<button type="button" class="aiw-nav-item" data-nav="dream">' +
+              '<span class="aiw-nav-item-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></span>' +
+              '<span class="aiw-nav-item-label">织梦</span>' +
             '</button>' +
             '<button type="button" class="aiw-nav-item" data-nav="tasks">' +
               '<span class="aiw-nav-item-icon"><i class="fa-regular fa-clock"></i></span>' +
@@ -806,6 +806,54 @@
     var closeBtn = wrap.querySelector('.aiw-ws-modal-close');
     if (closeBtn) closeBtn.addEventListener('click', function() { closeInlineModal(page); });
     return wrap;
+  }
+
+  function closeDreamWeavePage(page) {
+    if (!page) return;
+    var layer = page.querySelector('#aiw-dream-layer');
+    if (!layer) return;
+    layer.classList.remove('open');
+    setTimeout(function() {
+      if (layer && !layer.classList.contains('open')) {
+        layer.innerHTML = '';
+        layer.hidden = true;
+      }
+    }, 260);
+  }
+
+  function openDreamWeavePage(page) {
+    if (!page) return;
+    var layer = page.querySelector('#aiw-dream-layer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'aiw-dream-layer';
+      layer.className = 'aiw-settings-layer aiw-dream-layer';
+      page.appendChild(layer);
+    }
+    layer.hidden = false;
+    layer.innerHTML =
+      '<div class="aiw-st-topbar">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-dream-back-btn" title="返回" aria-label="返回">' +
+          '<i class="fa-solid fa-angle-left"></i>' +
+        '</button>' +
+        '<div class="aiw-st-topbar-title">织梦</div>' +
+        '<div class="aiw-st-topbar-spacer"></div>' +
+      '</div>' +
+      '<div class="aiw-dream-stage" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:24px;">' +
+        '<h1 style="font-size:24px;font-weight:700;color:var(--aiw-text);margin:0;">织梦</h1>' +
+        '<button type="button" class="aiw-st-btn-primary" id="aiw-dream-start-story-btn" style="padding:10px 24px;border-radius:999px;font-size:14px;">开启新故事</button>' +
+      '</div>';
+
+    var backBtn = layer.querySelector('#aiw-dream-back-btn');
+    if (backBtn) {
+      backBtn.addEventListener('click', function() {
+        closeDreamWeavePage(page);
+      });
+    }
+
+    requestAnimationFrame(function() {
+      layer.classList.add('open');
+    });
   }
 
   function openSettingsView(page, initialView) {
@@ -4953,7 +5001,8 @@
       image: '图像',
       library: '资料库',
       projects: '项目',
-      remote: 'Remote',
+      dream: '织梦',
+      remote: '织梦',
       tasks: '定时任务',
       plugins: '插件扩展',
       memory: '记忆空间'
@@ -4962,6 +5011,11 @@
     page.querySelectorAll('.aiw-nav-item[data-nav]').forEach(function(btn) {
       btn.addEventListener('click', function() {
         var key = btn.getAttribute('data-nav');
+        if (key === 'dream' || key === 'remote') {
+          setSidebarOpen(page, false);
+          openDreamWeavePage(page);
+          return;
+        }
         if (key === 'memory') {
           setSidebarOpen(page, false);
           openSettingsView(page, 'memory');

@@ -1484,244 +1484,60 @@
       ? cfg.customPlugins.find(function(p) { return p.id === pluginId; })
       : null;
 
-    var modeTabsHtml = existing
-      ? ''
-      : (
-        '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px;">' +
-          '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-cp-mode-simple" data-cp-mode="simple" style="justify-content:center;">' +
-            '<i class="fa-solid fa-wand-magic-sparkles"></i> 简单工具插件' +
-          '</button>' +
-          '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-cp-mode-zip" data-cp-mode="zip" style="justify-content:center;">' +
-            '<i class="fa-solid fa-file-zipper"></i> 安装 ZIP 应用插件' +
-          '</button>' +
-        '</div>'
-      );
-
-    var simplePaneHtml =
-      '<div id="aiw-cp-pane-simple">' +
+    var bodyHtml =
+      '<div class="aiw-import-box" style="max-height:68vh; overflow-y:auto; padding-right:2px;">' +
         '<div style="margin-bottom:8px;">' +
           '<label class="aiw-field-label" for="aiw-cp-name">插件名称</label>' +
-          '<input type="text" class="aiw-field-input" id="aiw-cp-name" placeholder="例如：我的计算助手" value="' + escapeHtml((existing && existing.name) || '') + '">' +
+          '<input type="text" class="aiw-field-input" id="aiw-cp-name" placeholder="请输入插件名称" value="' + escapeHtml((existing && existing.name) || '') + '">' +
         '</div>' +
         '<div style="margin-bottom:8px;">' +
           '<label class="aiw-field-label" for="aiw-cp-desc">插件描述</label>' +
           '<input type="text" class="aiw-field-input" id="aiw-cp-desc" placeholder="简述插件用途" value="' + escapeHtml((existing && existing.description) || '') + '">' +
         '</div>' +
-        '<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:8px;">' +
-          '<div>' +
-            '<label class="aiw-field-label" for="aiw-cp-cap">安全能力类型</label>' +
-            '<select class="aiw-api-select" id="aiw-cp-cap">' +
-              '<option value="template"' + (!existing || existing.capabilityType === 'template' ? ' selected' : '') + '>文本模板响应</option>' +
-              '<option value="calculator"' + (existing && existing.capabilityType === 'calculator' ? ' selected' : '') + '>数学计算器（安全解析）</option>' +
-              '<option value="dice"' + (existing && existing.capabilityType === 'dice' ? ' selected' : '') + '>随机骰子投掷</option>' +
-              '<option value="time"' + (existing && existing.capabilityType === 'time' ? ' selected' : '') + '>时间与时区感知</option>' +
-            '</select>' +
-          '</div>' +
-          '<div>' +
-            '<label class="aiw-field-label" for="aiw-cp-toolname">工具标识名（英文字母/下划线）</label>' +
-            '<input type="text" class="aiw-field-input" id="aiw-cp-toolname" placeholder="例如：my_calc" value="' + escapeHtml((existing && existing.tool && existing.tool.name) || 'custom_action') + '">' +
-          '</div>' +
-        '</div>' +
-        '<div id="aiw-cp-template-wrap" style="margin-bottom:8px;' + (!existing || existing.capabilityType === 'template' ? '' : ' display:none;') + '">' +
-          '<label class="aiw-field-label" for="aiw-cp-tmpl">文本模板（支持 {query} 等占位符）</label>' +
-          '<textarea class="aiw-field-input" id="aiw-cp-tmpl" rows="3" placeholder="例如：收到查询：{query}，处理结果：完成。">' + escapeHtml((existing && existing.templateResponse) || '') + '</textarea>' +
-        '</div>' +
-        '<div style="margin-bottom:8px;">' +
-          '<label class="aiw-field-label" for="aiw-cp-tooldesc">工具功能描述（供 AI 自动调用参考）</label>' +
-          '<input type="text" class="aiw-field-input" id="aiw-cp-tooldesc" placeholder="描述该工具的作用与输入要求" value="' + escapeHtml((existing && existing.tool && existing.tool.description) || '') + '">' +
-        '</div>' +
-      '</div>';
-
-    var zipPaneHtml = existing
-      ? ''
-      : (
-        '<div id="aiw-cp-pane-zip" style="display:none; flex-direction:column; gap:10px;">' +
-          '<div style="padding:12px; border:1px dashed rgba(124,58,237,0.35); border-radius:10px; background:rgba(124,58,237,0.04);">' +
-            '<label class="aiw-field-label" for="aiw-cp-zip-file" style="display:flex; align-items:center; gap:6px;">' +
-              '<i class="fa-solid fa-file-zipper" style="color:#7c3aed;"></i> 选择 ZIP 插件包（.zip）' +
-            '</label>' +
-            '<input type="file" class="aiw-field-input" id="aiw-cp-zip-file" accept=".zip,application/zip,application/x-zip-compressed">' +
-            '<div style="font-size:11.5px; color:#64748b; margin-top:6px; line-height:1.5;">' +
-              '请上传包含 <code>manifest.json</code> 与入口 HTML/CSS/JS 的外部制作 ZIP 插件包。选择后将先进行安全解析与权限预览，不会自动执行插件脚本。' +
-            '</div>' +
-          '</div>' +
-          '<div id="aiw-cp-zip-preview" style="display:none; background:rgba(15,23,42,0.03); padding:10px; border-radius:8px; font-size:12px;">' +
-            '<div style="font-weight:600; margin-bottom:6px; color:#0f172a;">ZIP 插件包解析预览：</div>' +
-            '<div id="aiw-cp-zip-preview-info"></div>' +
-          '</div>' +
-        '</div>'
-      );
-
-    var bodyHtml =
-      '<div class="aiw-import-box" style="max-height:68vh; overflow-y:auto; padding-right:2px;">' +
-        modeTabsHtml +
-        simplePaneHtml +
-        zipPaneHtml +
         '<div id="aiw-cp-error" style="font-size:12px; color:#dc2626; margin-top:6px;"></div>' +
       '</div>';
 
     var footerHtml =
       '<button type="button" class="aiw-st-btn-secondary" id="aiw-cp-cancel">取消</button>' +
-      '<button type="button" class="aiw-st-btn-primary" id="aiw-cp-save">保存</button>' +
-      (existing ? '' : '<button type="button" class="aiw-st-btn-primary" id="aiw-cp-zip-install" style="display:none;">确认安装 ZIP 插件</button>');
+      '<button type="button" class="aiw-st-btn-primary" id="aiw-cp-save">保存</button>';
 
     var modal = showCustomModal(existing ? '编辑自定义插件' : '添加自定义插件', bodyHtml, footerHtml);
     if (!modal) return;
-
-    var capSel = modal.querySelector('#aiw-cp-cap');
-    var tmplWrap = modal.querySelector('#aiw-cp-template-wrap');
-    if (capSel) {
-      capSel.addEventListener('change', function() {
-        if (tmplWrap) tmplWrap.style.display = capSel.value === 'template' ? '' : 'none';
-      });
-    }
 
     var cancelBtn = modal.querySelector('#aiw-cp-cancel');
     if (cancelBtn) cancelBtn.addEventListener('click', closeModalOverlay);
 
     var saveBtn = modal.querySelector('#aiw-cp-save');
-    var zipInstallBtn = modal.querySelector('#aiw-cp-zip-install');
     var errEl = modal.querySelector('#aiw-cp-error');
-
-    var pendingZipFile = null;
-    var pendingZipParseRes = null;
-
-    if (!existing) {
-      var modeSimpleBtn = modal.querySelector('#aiw-cp-mode-simple');
-      var modeZipBtn = modal.querySelector('#aiw-cp-mode-zip');
-      var simplePane = modal.querySelector('#aiw-cp-pane-simple');
-      var zipPane = modal.querySelector('#aiw-cp-pane-zip');
-      var cpZipInput = modal.querySelector('#aiw-cp-zip-file');
-      var cpZipPreview = modal.querySelector('#aiw-cp-zip-preview');
-      var cpZipPreviewInfo = modal.querySelector('#aiw-cp-zip-preview-info');
-
-      function switchCreateMode(mode) {
-        errEl.textContent = '';
-        if (mode === 'zip') {
-          if (modeSimpleBtn) {
-            modeSimpleBtn.classList.remove('aiw-st-btn-primary');
-            modeSimpleBtn.classList.add('aiw-st-btn-secondary');
-          }
-          if (modeZipBtn) {
-            modeZipBtn.classList.remove('aiw-st-btn-secondary');
-            modeZipBtn.classList.add('aiw-st-btn-primary');
-          }
-          if (simplePane) simplePane.style.display = 'none';
-          if (zipPane) zipPane.style.display = 'flex';
-          if (saveBtn) saveBtn.style.display = 'none';
-          if (zipInstallBtn) zipInstallBtn.style.display = pendingZipFile ? 'inline-flex' : 'none';
-        } else {
-          if (modeSimpleBtn) {
-            modeSimpleBtn.classList.remove('aiw-st-btn-secondary');
-            modeSimpleBtn.classList.add('aiw-st-btn-primary');
-          }
-          if (modeZipBtn) {
-            modeZipBtn.classList.remove('aiw-st-btn-primary');
-            modeZipBtn.classList.add('aiw-st-btn-secondary');
-          }
-          if (simplePane) simplePane.style.display = '';
-          if (zipPane) zipPane.style.display = 'none';
-          if (saveBtn) saveBtn.style.display = 'inline-flex';
-          if (zipInstallBtn) zipInstallBtn.style.display = 'none';
-        }
-      }
-
-      if (modeSimpleBtn) {
-        modeSimpleBtn.addEventListener('click', function() { switchCreateMode('simple'); });
-      }
-      if (modeZipBtn) {
-        modeZipBtn.addEventListener('click', function() { switchCreateMode('zip'); });
-      }
-
-      if (cpZipInput) {
-        cpZipInput.addEventListener('change', async function(e) {
-          errEl.textContent = '';
-          pendingZipFile = null;
-          pendingZipParseRes = null;
-          if (cpZipPreview) cpZipPreview.style.display = 'none';
-          if (zipInstallBtn) zipInstallBtn.style.display = 'none';
-          var file = e.target.files && e.target.files[0];
-          if (!file) return;
-          if (!window.CustomPluginZipParser || typeof window.CustomPluginZipParser.parsePluginZip !== 'function') {
-            errEl.textContent = 'ZIP 安全解析模块未加载，请刷新页面后重试';
-            return;
-          }
-          try {
-            var parseRes = await window.CustomPluginZipParser.parsePluginZip(file);
-            pendingZipFile = file;
-            pendingZipParseRes = parseRes;
-            if (cpZipPreviewInfo) cpZipPreviewInfo.innerHTML = buildZipPluginPreviewHtml(parseRes);
-            if (cpZipPreview) cpZipPreview.style.display = 'block';
-            if (zipInstallBtn) zipInstallBtn.style.display = 'inline-flex';
-          } catch (err) {
-            errEl.textContent = 'ZIP 插件解析失败：' + ((err && err.message) || err);
-          }
-        });
-      }
-
-      if (zipInstallBtn) {
-        zipInstallBtn.addEventListener('click', async function() {
-          if (!pendingZipFile || !pendingZipParseRes) return;
-          errEl.textContent = '';
-          zipInstallBtn.disabled = true;
-          zipInstallBtn.textContent = '正在安装...';
-          try {
-            await installValidatedZipPlugin(pendingZipFile, pendingZipParseRes, pApi);
-          } catch (err) {
-            errEl.textContent = (err && err.message) || 'ZIP 插件安装失败';
-            zipInstallBtn.disabled = false;
-            zipInstallBtn.textContent = '确认安装 ZIP 插件';
-          }
-        });
-      }
-    }
 
     if (saveBtn) {
       saveBtn.addEventListener('click', async function() {
         var name = String((modal.querySelector('#aiw-cp-name') && modal.querySelector('#aiw-cp-name').value) || '').trim();
         var desc = String((modal.querySelector('#aiw-cp-desc') && modal.querySelector('#aiw-cp-desc').value) || '').trim();
-        var cap = capSel ? capSel.value : 'template';
-        var tName = String((modal.querySelector('#aiw-cp-toolname') && modal.querySelector('#aiw-cp-toolname').value) || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-        var tDesc = String((modal.querySelector('#aiw-cp-tooldesc') && modal.querySelector('#aiw-cp-tooldesc').value) || '').trim();
-        var tmpl = String((modal.querySelector('#aiw-cp-tmpl') && modal.querySelector('#aiw-cp-tmpl').value) || '').trim();
 
         if (!name) {
           errEl.textContent = '请填写插件名称';
           return;
         }
-        if (!tName) {
-          errEl.textContent = '请填写有效的工具标识名';
-          return;
-        }
 
-        var paramProps = { query: { type: 'string', description: '输入参数或查询内容' } };
-        var paramReq = ['query'];
-        if (cap === 'calculator') {
-          paramProps = { expression: { type: 'string', description: '数学表达式，如 12 * (3 + 4)' } };
-          paramReq = ['expression'];
-        } else if (cap === 'dice') {
-          paramProps = { sides: { type: 'integer', description: '骰子面数，默认6' }, count: { type: 'integer', description: '投掷次数，默认1' } };
-          paramReq = [];
-        }
-
-        var draft = {
-          id: existing ? existing.id : '',
-          name: name,
-          description: desc,
-          icon: 'fa-solid fa-wand-magic-sparkles',
-          version: '1.0.0',
-          author: '用户自定义',
-          defaultEnabled: true,
-          capabilityType: cap,
-          templateResponse: tmpl,
-          tool: {
-            name: tName,
-            title: name,
-            description: tDesc || desc || name,
-            parameters: { type: 'object', properties: paramProps, required: paramReq },
-            permissions: { readOnly: true, scopes: ['read_only'], requiresConfirmation: false }
-          }
-        };
+        var draft = existing
+          ? Object.assign({}, existing, {
+              name: name,
+              description: desc
+            })
+          : {
+              id: '',
+              name: name,
+              description: desc,
+              icon: 'fa-solid fa-wand-magic-sparkles',
+              version: '1.0.0',
+              author: '用户自定义',
+              defaultEnabled: true,
+              hasExecutableTool: false,
+              capabilityType: 'none',
+              templateResponse: '',
+              tool: null
+            };
 
         try {
           var res = await pApi.saveCustomPlugin(draft);

@@ -1884,14 +1884,33 @@
     var version = String(raw.version || '1.0.0').trim();
     var author = String(raw.author || '用户自定义').trim();
     var defaultEnabled = raw.defaultEnabled !== false;
-    var capabilityType = String(raw.capabilityType || 'template').trim();
+    var rawCap = String(raw.capabilityType || '').trim();
     var templateResponse = String(raw.templateResponse || '').trim();
-    var toolDef = raw.tool && typeof raw.tool === 'object' ? raw.tool : {};
-    var toolName = String(toolDef.name || 'custom_action').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-    var toolTitle = String(toolDef.title || name).trim();
-    var toolDesc = String(toolDef.description || description).trim();
-    var parameters = normalizeParameters(toolDef.parameters);
-    var permissions = normalizePermissions(toolDef.permissions);
+    var rawTool = raw.tool && typeof raw.tool === 'object' ? raw.tool : null;
+    var rawToolName = rawTool ? String(rawTool.name || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_') : '';
+
+    var hasExecutableTool = raw.hasExecutableTool !== false && rawCap !== 'none' && !!rawTool && !!rawToolName;
+    if (!hasExecutableTool) {
+      return {
+        id: id,
+        name: name,
+        description: description,
+        icon: icon,
+        version: version,
+        author: author,
+        defaultEnabled: defaultEnabled,
+        hasExecutableTool: false,
+        capabilityType: 'none',
+        templateResponse: '',
+        tool: null
+      };
+    }
+
+    var capabilityType = rawCap || 'template';
+    var toolTitle = String(rawTool.title || name).trim();
+    var toolDesc = String(rawTool.description || description).trim();
+    var parameters = normalizeParameters(rawTool.parameters);
+    var permissions = normalizePermissions(rawTool.permissions);
 
     return {
       id: id,
@@ -1901,10 +1920,11 @@
       version: version,
       author: author,
       defaultEnabled: defaultEnabled,
+      hasExecutableTool: true,
       capabilityType: capabilityType,
       templateResponse: templateResponse,
       tool: {
-        name: toolName,
+        name: rawToolName,
         title: toolTitle,
         description: toolDesc,
         parameters: parameters,
@@ -1975,7 +1995,9 @@
     var id = String(src.id || '').trim() || ('custom_plugin_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
     var norm = normalizeCustomPluginRecord(Object.assign({}, src, { id: id }));
     if (!norm.name) throw new Error('插件名称不能为空');
-    if (!norm.tool.name) throw new Error('工具标识名不能为空');
+    if (norm.hasExecutableTool && (!norm.tool || !norm.tool.name)) {
+      throw new Error('工具标识名不能为空');
+    }
 
     var settings = await loadPluginSettings();
     var list = Array.isArray(settings.customPlugins) ? settings.customPlugins : [];
@@ -2044,6 +2066,7 @@
     customList.forEach(function(raw) {
       var norm = normalizeCustomPluginRecord(raw);
       if (!norm) return;
+      var hasTool = !!(norm.hasExecutableTool && norm.tool && norm.tool.name);
       registerPlugin({
         id: norm.id,
         name: norm.name,
@@ -2052,8 +2075,8 @@
         version: norm.version,
         author: norm.author,
         defaultEnabled: norm.defaultEnabled !== false,
-        permissions: norm.tool.permissions,
-        tools: [
+        permissions: hasTool ? norm.tool.permissions : { readOnly: true, scopes: [PERMISSION_SCOPES.READ_ONLY], requiresConfirmation: false },
+        tools: hasTool ? [
           {
             name: norm.tool.name,
             title: norm.tool.title,
@@ -2064,7 +2087,7 @@
               return await executeCustomPluginTool(norm, params, execContext);
             }
           }
-        ]
+        ] : []
       });
     });
   }
