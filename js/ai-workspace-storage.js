@@ -5300,6 +5300,8 @@
     saveDreamStory: saveDreamStory,
     deleteDreamStory: deleteDreamStory,
     exportDreamStoryData: exportDreamStoryData,
+    validateDreamStoryImportPayload: validateDreamStoryImportPayload,
+    importDreamStoryData: importDreamStoryData,
     appendDreamStoryShortTermMemory: appendDreamStoryShortTermMemory,
     normalizeDreamShortTermMemories: normalizeDreamShortTermMemories,
     normalizeDreamLongTermMemories: normalizeDreamLongTermMemories,
@@ -5753,6 +5755,199 @@
       createdAt: normalized.createdAt,
       updatedAt: normalized.updatedAt
     };
+  }
+
+  async function validateDreamStoryImportPayload(rawInput) {
+    var parsed = null;
+    if (typeof rawInput === 'string') {
+      var trimmed = rawInput.trim();
+      if (!trimmed) {
+        return { ok: false, error: '所选文件内容为空，请选择有效的织梦故事导出 JSON 文件。' };
+      }
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (_) {
+        return { ok: false, error: '文件格式错误：无法解析 JSON 内容，请确认文件未被损坏。' };
+      }
+    } else if (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) {
+      parsed = rawInput;
+    } else {
+      return { ok: false, error: '文件格式错误：不是有效的 JSON 对象结构。' };
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: '文件格式错误：根结构必须是织梦故事 JSON 对象。' };
+    }
+
+    if (
+      parsed.exportType &&
+      parsed.exportType !== 'wanwan_dream_weave_story' &&
+      parsed.exportType !== 'wanwan-dream-weave-story'
+    ) {
+      return { ok: false, error: '文件格式错误：该 JSON 文件不是织梦故事导出文件（exportType 不匹配）。' };
+    }
+
+    var storyInfo = (parsed.storyInfo && typeof parsed.storyInfo === 'object' && !Array.isArray(parsed.storyInfo))
+      ? parsed.storyInfo
+      : {};
+    var storySettings = (parsed.storySettings && typeof parsed.storySettings === 'object' && !Array.isArray(parsed.storySettings))
+      ? parsed.storySettings
+      : {};
+
+    var hasDreamSignature =
+      parsed.exportType === 'wanwan_dream_weave_story' ||
+      parsed.exportType === 'wanwan-dream-weave-story' ||
+      Object.prototype.hasOwnProperty.call(parsed, 'ifStorySetting') ||
+      Object.prototype.hasOwnProperty.call(storySettings, 'ifStorySetting') ||
+      Object.prototype.hasOwnProperty.call(parsed, 'shortTermMemories') ||
+      Object.prototype.hasOwnProperty.call(parsed, 'longTermMemories') ||
+      Object.prototype.hasOwnProperty.call(parsed, 'permanentMemories');
+
+    if (!hasDreamSignature) {
+      return { ok: false, error: '数据不完整：未检测到织梦故事结构标识或 IF 故事设定字段。' };
+    }
+
+    if (!Array.isArray(parsed.messages)) {
+      return { ok: false, error: '数据不完整：缺少剧情消息记录列表（messages 字段缺失或格式不正确）。' };
+    }
+
+    for (var mi = 0; mi < parsed.messages.length; mi++) {
+      var mItem = parsed.messages[mi];
+      if (!mItem || typeof mItem !== 'object' || (mItem.role !== 'user' && mItem.role !== 'assistant')) {
+        return { ok: false, error: '数据不完整：第 ' + (mi + 1) + ' 条剧情消息缺少有效的角色（role）或内容结构。' };
+      }
+    }
+
+    if (parsed.shortTermMemories !== undefined && !Array.isArray(parsed.shortTermMemories)) {
+      return { ok: false, error: '数据格式错误：短期记忆（shortTermMemories）必须是数组。' };
+    }
+    if (parsed.longTermMemories !== undefined && !Array.isArray(parsed.longTermMemories)) {
+      return { ok: false, error: '数据格式错误：长期记忆（longTermMemories）必须是数组。' };
+    }
+    if (parsed.permanentMemories !== undefined && !Array.isArray(parsed.permanentMemories)) {
+      return { ok: false, error: '数据格式错误：永久记忆（permanentMemories）必须是数组。' };
+    }
+
+    var rawPresetSnapshot = (parsed.presetSnapshot && typeof parsed.presetSnapshot === 'object' && !Array.isArray(parsed.presetSnapshot))
+      ? deepClone(parsed.presetSnapshot)
+      : ((parsed.preset && typeof parsed.preset === 'object' && !Array.isArray(parsed.preset)) ? deepClone(parsed.preset) : null);
+
+    var rawStoryTitle = String(parsed.storyTitle || storyInfo.storyTitle || '').trim();
+    var rawRoleName = String(
+      parsed.roleName ||
+      storyInfo.roleName ||
+      (rawPresetSnapshot && rawPresetSnapshot.name) ||
+      storyInfo.chatTitle ||
+      parsed.chatTitle ||
+      ''
+    ).trim();
+    var rawIfSetting = String(
+      parsed.ifStorySetting != null
+        ? parsed.ifStorySetting
+        : (storySettings.ifStorySetting != null ? storySettings.ifStorySetting : '')
+    ).trim();
+
+    if (!rawStoryTitle && !rawIfSetting) {
+      return { ok: false, error: '数据不完整：故事标题（storyTitle）与 IF 故事设定（ifStorySetting）不能同时为空。' };
+    }
+    if (!rawRoleName && !rawPresetSnapshot) {
+      return { ok: false, error: '数据不完整：缺少关联角色信息或角色预设快照（roleName / presetSnapshot）。' };
+    }
+
+    var originalId = String(parsed.id || storyInfo.id || '').trim();
+    var sourcePresetId = String(
+      parsed.sourcePresetId ||
+      storyInfo.sourcePresetId ||
+      parsed.presetId ||
+      (rawPresetSnapshot && rawPresetSnapshot.id) ||
+      ''
+    ).trim();
+
+    var rawReplyLen = parsed.replyLengthConfig ||
+      storySettings.replyLengthConfig ||
+      (storySettings.writingStyleConfig && storySettings.writingStyleConfig.replyLengthConfig) ||
+      null;
+    var rawWritingStyle = (parsed.writingStyleConfig && typeof parsed.writingStyleConfig === 'object')
+      ? parsed.writingStyleConfig
+      : ((storySettings.writingStyleConfig && typeof storySettings.writingStyleConfig === 'object') ? storySettings.writingStyleConfig : null);
+    var rawPromptConfig = (parsed.promptConfig && typeof parsed.promptConfig === 'object')
+      ? parsed.promptConfig
+      : ((storySettings.promptConfig && typeof storySettings.promptConfig === 'object') ? storySettings.promptConfig : null);
+    var rawAppearanceConfig = (parsed.appearanceConfig && typeof parsed.appearanceConfig === 'object')
+      ? parsed.appearanceConfig
+      : ((storySettings.appearanceConfig && typeof storySettings.appearanceConfig === 'object') ? storySettings.appearanceConfig : null);
+
+    var candidateRecord = normalizeDreamStoryRecord({
+      id: generateDreamStoryId(),
+      sourcePresetId: sourcePresetId,
+      presetId: sourcePresetId,
+      roleName: rawRoleName || '未命名角色',
+      chatTitle: String(storyInfo.chatTitle || parsed.chatTitle || rawRoleName || '未命名角色').trim(),
+      presetSnapshot: rawPresetSnapshot,
+      projectId: String(parsed.projectId || storyInfo.projectId || '').trim(),
+      modelOverride: String(parsed.modelOverride || storyInfo.modelOverride || '').trim(),
+      storyTitle: rawStoryTitle,
+      ifStorySetting: rawIfSetting,
+      replyLengthConfig: rawReplyLen,
+      writingStyleConfig: rawWritingStyle,
+      promptConfig: rawPromptConfig,
+      appearanceConfig: rawAppearanceConfig,
+      messages: parsed.messages,
+      shortTermMemories: parsed.shortTermMemories || [],
+      longTermMemories: parsed.longTermMemories || [],
+      permanentMemories: parsed.permanentMemories || [],
+      createdAt: Number(parsed.createdAt || storyInfo.createdAt) || Date.now(),
+      updatedAt: Date.now()
+    });
+
+    var existingStories = await listDreamStories();
+    var duplicateStories = existingStories.filter(function(st) {
+      if (!st) return false;
+      if (originalId && st.id === originalId) return true;
+      var sameTitle = String(st.storyTitle || '').trim() === candidateRecord.storyTitle;
+      var sameRole = String(st.roleName || '').trim() === candidateRecord.roleName;
+      var sameIf = String(st.ifStorySetting || '').trim() === candidateRecord.ifStorySetting;
+      if (sameTitle && sameRole && sameIf) return true;
+      if (sameTitle && sameRole) return true;
+      return false;
+    });
+
+    return {
+      ok: true,
+      originalId: originalId,
+      candidateRecord: candidateRecord,
+      duplicateStories: duplicateStories,
+      hasDuplicate: duplicateStories.length > 0
+    };
+  }
+
+  async function importDreamStoryData(rawInput) {
+    var check = (rawInput && rawInput.ok === true && rawInput.candidateRecord)
+      ? rawInput
+      : await validateDreamStoryImportPayload(rawInput);
+
+    if (!check || !check.ok || !check.candidateRecord) {
+      throw new Error((check && check.error) || '导入数据校验失败，无法创建故事存档。');
+    }
+
+    var existingIds = await listDreamStoryIds();
+    var newStoryId = generateDreamStoryId();
+    while (existingIds.indexOf(newStoryId) !== -1) {
+      newStoryId = generateDreamStoryId();
+    }
+
+    var now = Date.now();
+    var finalStory = normalizeDreamStoryRecord(Object.assign({}, check.candidateRecord, {
+      id: newStoryId,
+      updatedAt: now
+    }), newStoryId);
+
+    await dbPutConfig(KEYS.DREAM_STORY_PREFIX + finalStory.id, finalStory);
+    var nextIds = existingIds.filter(function(idItem) { return idItem !== finalStory.id; });
+    nextIds.unshift(finalStory.id);
+    await dbPutConfig(KEYS.DREAM_STORY_IDS, nextIds);
+
+    return finalStory;
   }
 
   async function appendDreamStoryShortTermMemory(storyId, memoryContent) {

@@ -2070,6 +2070,9 @@
         storyTitle: storySession.storyTitle || '',
         ifStorySetting: storySession.ifStorySetting || '',
         replyLengthConfig: cleanReplyLengthConfig,
+        promptConfig: storySession.promptConfig || null,
+        writingStyleConfig: storySession.writingStyleConfig || null,
+        appearanceConfig: storySession.appearanceConfig || null,
         messages: cleanMsgs,
         shortTermMemories: cleanShortTermMemories,
         longTermMemories: cleanLongTermMemories,
@@ -4289,7 +4292,9 @@
           '<i class="fa-solid fa-angle-left"></i>' +
         '</button>' +
         '<div class="aiw-st-topbar-title">织梦</div>' +
-        '<div class="aiw-st-topbar-spacer"></div>' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-dream-home-settings-btn" title="织梦全局设置" aria-label="织梦全局设置">' +
+          '<i class="fa-solid fa-gear"></i>' +
+        '</button>' +
       '</div>' +
       bodyHtml;
 
@@ -4297,6 +4302,13 @@
     if (backBtn) {
       backBtn.addEventListener('click', function() {
         closeDreamWeavePage(page);
+      });
+    }
+
+    var homeSettingsBtn = layer.querySelector('#aiw-dream-home-settings-btn');
+    if (homeSettingsBtn) {
+      homeSettingsBtn.addEventListener('click', function() {
+        openDreamGlobalSettingsPage(page);
       });
     }
 
@@ -4322,6 +4334,370 @@
         openDreamStoryChatPage(page, loaded);
       });
     });
+
+    requestAnimationFrame(function() {
+      layer.classList.add('open');
+    });
+  }
+
+  function openDreamGlobalSettingsPage(page) {
+    if (!page) return;
+    abortDreamStreamIfRunning();
+    _activeDreamSession = null;
+
+    var layer = page.querySelector('#aiw-dream-layer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'aiw-dream-layer';
+      layer.className = 'aiw-settings-layer aiw-dream-layer';
+      page.appendChild(layer);
+    }
+    layer.hidden = false;
+
+    var globalEntries = [
+      {
+        key: 'import-story',
+        icon: 'fa-solid fa-file-import',
+        title: '导入故事',
+        badge: 'JSON 存档',
+        desc: '选择通过织梦「导出故事」生成的 JSON 文件，完整恢复故事设定、角色预设快照、剧情消息、记忆库与专属设置（创建全新独立 ID，不覆盖已有存档）'
+      },
+      {
+        key: 'global-preferences',
+        icon: 'fa-solid fa-sliders',
+        title: '全局偏好',
+        badge: '全局管理',
+        desc: '管理织梦全局通用偏好与默认体验配置'
+      }
+    ];
+
+    var cardsHtml = globalEntries.map(function(item) {
+      return (
+        '<div class="aiw-st-card" style="margin-bottom:12px;">' +
+          '<button type="button" class="aiw-st-row" data-dream-global-nav="' + escapeHtml(item.key) + '" style="padding:14px 16px;align-items:center;">' +
+            '<span class="aiw-st-row-icon" style="width:38px;height:38px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;background:var(--aiw-pink-soft);color:var(--aiw-pink-deep);font-size:16px;flex-shrink:0;">' +
+              '<i class="' + escapeHtml(item.icon) + '"></i>' +
+            '</span>' +
+            '<div style="flex:1;min-width:0;text-align:left;margin:0 10px;">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+                '<span class="aiw-st-row-label" style="font-size:15px;font-weight:600;color:var(--aiw-text);">' + escapeHtml(item.title) + '</span>' +
+                '<span class="aiw-st-row-val" style="font-size:12px;color:var(--aiw-hint);white-space:nowrap;">' + escapeHtml(item.badge) + '</span>' +
+              '</div>' +
+              '<div class="aiw-st-row-desc" style="margin-top:4px;font-size:12.5px;line-height:1.45;color:var(--aiw-hint);">' + escapeHtml(item.desc) + '</div>' +
+            '</div>' +
+            '<span class="aiw-st-row-arrow"><i class="fa-solid fa-angle-right"></i></span>' +
+          '</button>' +
+        '</div>'
+      );
+    }).join('');
+
+    layer.innerHTML =
+      '<div class="aiw-st-topbar" style="border-bottom:1px solid var(--aiw-border);">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-dream-global-st-back-btn" title="返回织梦首页" aria-label="返回织梦首页">' +
+          '<i class="fa-solid fa-angle-left"></i>' +
+        '</button>' +
+        '<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">' +
+          '<div class="aiw-st-topbar-title" style="flex:unset;width:100%;font-size:15.5px;">织梦设置</div>' +
+          '<div style="font-size:11.5px;color:var(--aiw-hint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:2px;">织梦全局管理</div>' +
+        '</div>' +
+        '<div class="aiw-st-topbar-spacer"></div>' +
+      '</div>' +
+      '<div class="aiw-st-scroll">' +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:14px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+            '<div style="min-width:0;">' +
+              '<div style="font-size:14px;font-weight:600;color:var(--aiw-text);">织梦全局管理中心</div>' +
+              '<div style="font-size:12px;color:var(--aiw-hint);margin-top:2px;">管理故事存档导入与织梦全局偏好，与单条故事内部专属设置及知屿原聊天完全隔离</div>' +
+            '</div>' +
+            '<span class="aiw-mini-badge">全局设置</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="aiw-st-group-title">全局功能入口</div>' +
+        cardsHtml +
+        '<input type="file" id="aiw-dream-import-file-input" accept=".json,application/json" hidden>' +
+        '<div id="aiw-dream-import-feedback-wrap"></div>' +
+      '</div>';
+
+    var backBtn = layer.querySelector('#aiw-dream-global-st-back-btn');
+    if (backBtn) {
+      backBtn.addEventListener('click', function() {
+        openDreamWeavePage(page);
+      });
+    }
+
+    var fileInput = layer.querySelector('#aiw-dream-import-file-input');
+    var feedbackWrap = layer.querySelector('#aiw-dream-import-feedback-wrap');
+
+    function renderImportErrorFeedback(fileName, errorText) {
+      if (!feedbackWrap) return;
+      feedbackWrap.innerHTML =
+        '<div class="aiw-st-card aiw-st-pad" style="margin-top:6px;border-color:rgba(239,68,68,0.38);background:rgba(254,242,242,0.72);">' +
+          '<div style="display:flex;align-items:center;gap:8px;color:#dc2626;font-size:13.5px;font-weight:600;">' +
+            '<i class="fa-solid fa-circle-exclamation"></i>' +
+            '<span>导入失败' + (fileName ? '（' + escapeHtml(fileName) + '）' : '') + '</span>' +
+          '</div>' +
+          '<div style="margin-top:6px;font-size:12.5px;line-height:1.55;color:#b91c1c;">' +
+            escapeHtml(errorText || '文件格式错误或数据不完整，未写入任何不完整存档。') +
+          '</div>' +
+        '</div>';
+    }
+
+    function renderImportSuccessFeedback(importedStory) {
+      if (!feedbackWrap || !importedStory) return;
+      var msgCount = Array.isArray(importedStory.messages) ? importedStory.messages.length : 0;
+      var stmCount = Array.isArray(importedStory.shortTermMemories) ? importedStory.shortTermMemories.length : 0;
+      var ltmCount = Array.isArray(importedStory.longTermMemories) ? importedStory.longTermMemories.length : 0;
+      var pmCount = Array.isArray(importedStory.permanentMemories) ? importedStory.permanentMemories.length : 0;
+      feedbackWrap.innerHTML =
+        '<div class="aiw-st-card aiw-st-pad" style="margin-top:6px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+            '<div style="font-size:13.5px;font-weight:600;color:var(--aiw-pink-deep);">' +
+              '<i class="fa-solid fa-circle-check"></i> 已成功导入故事「' + escapeHtml(importedStory.storyTitle || '织梦故事') + '」' +
+            '</div>' +
+            '<span class="aiw-mini-badge">新存档已就绪</span>' +
+          '</div>' +
+          '<div style="margin-top:6px;font-size:12px;line-height:1.55;color:var(--aiw-hint);">' +
+            '新故事 ID：' + escapeHtml(importedStory.id) + ' · 角色：' + escapeHtml(importedStory.roleName || '未命名角色') +
+            ' · 消息 ' + msgCount + ' 条 · 短期记忆 ' + stmCount + ' 条 · 长期记忆 ' + ltmCount + ' 卷 · 永久记忆 ' + pmCount + ' 组' +
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:10px;margin-top:10px;">' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-imported-go-home" style="flex:1;">返回首页查看列表</button>' +
+            '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-dream-imported-open-now" style="flex:1;">立即打开故事游玩</button>' +
+          '</div>' +
+        '</div>';
+
+      var goHomeBtn = feedbackWrap.querySelector('#aiw-dream-imported-go-home');
+      if (goHomeBtn) {
+        goHomeBtn.addEventListener('click', function() {
+          openDreamWeavePage(page);
+        });
+      }
+      var openNowBtn = feedbackWrap.querySelector('#aiw-dream-imported-open-now');
+      if (openNowBtn) {
+        openNowBtn.addEventListener('click', async function() {
+          await hydrateDreamStorySessionRole(importedStory);
+          openDreamStoryChatPage(page, importedStory);
+        });
+      }
+    }
+
+    async function commitValidatedStoryImport(validationResult) {
+      if (!S() || typeof S().importDreamStoryData !== 'function') {
+        var msg = '存储模块尚未就绪，暂时无法导入故事。';
+        renderImportErrorFeedback('', msg);
+        notifyToast(msg);
+        return;
+      }
+      try {
+        var importedStory = await S().importDreamStoryData(validationResult);
+        if (!importedStory || !importedStory.id) {
+          throw new Error('创建新故事存档失败');
+        }
+        renderImportSuccessFeedback(importedStory);
+        notifyToast('已导入故事「' + (importedStory.storyTitle || '织梦故事') + '」');
+
+        var msgCount = Array.isArray(importedStory.messages) ? importedStory.messages.length : 0;
+        var stmCount = Array.isArray(importedStory.shortTermMemories) ? importedStory.shortTermMemories.length : 0;
+        var ltmList = Array.isArray(importedStory.longTermMemories) ? importedStory.longTermMemories : [];
+        var ltmArchivedCount = ltmList.filter(function(v) { return v && v.archived; }).length;
+        var pmCount = Array.isArray(importedStory.permanentMemories) ? importedStory.permanentMemories.length : 0;
+        var lenCfg = normalizeLocalDreamReplyLengthConfig(importedStory.replyLengthConfig);
+
+        var successBodyHtml =
+          '<p class="aiw-st-modal-msg" style="margin:0 0 10px;line-height:1.6;">' +
+            '故事「<strong>' + escapeHtml(importedStory.storyTitle || '织梦故事') + '</strong>」已作为全新独立存档导入成功！' +
+          '</p>' +
+          '<div class="aiw-msg-delete-preview" style="line-height:1.6;font-size:12.5px;">' +
+            '<div><strong>新故事 ID：</strong>' + escapeHtml(importedStory.id) + '</div>' +
+            '<div><strong>关联角色快照：</strong>' + escapeHtml(importedStory.roleName || '未命名角色') + '</div>' +
+            '<div><strong>剧情消息：</strong>共恢复 ' + msgCount + ' 条对话记录</div>' +
+            '<div><strong>独立记忆库：</strong>短期 ' + stmCount + ' 条 · 长期 ' + ltmList.length + ' 卷（已归档 ' + ltmArchivedCount + ' 卷）· 永久 ' + pmCount + ' 组</div>' +
+            '<div><strong>专属文风配置：</strong>' + escapeHtml(lenCfg.label + '（' + lenCfg.rangeText + '）') + '</div>' +
+          '</div>';
+        var successFooterHtml =
+          '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-imp-ok-home">返回织梦首页</button>' +
+          '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-dream-imp-ok-play">立即打开故事</button>';
+
+        var okModal = showInlineModal(page, '导入故事成功', successBodyHtml, successFooterHtml);
+        if (okModal) {
+          var homeBtn = okModal.querySelector('#aiw-dream-imp-ok-home');
+          if (homeBtn) {
+            homeBtn.addEventListener('click', function() {
+              closeInlineModal(page);
+              openDreamWeavePage(page);
+            });
+          }
+          var playBtn = okModal.querySelector('#aiw-dream-imp-ok-play');
+          if (playBtn) {
+            playBtn.addEventListener('click', async function() {
+              closeInlineModal(page);
+              await hydrateDreamStorySessionRole(importedStory);
+              openDreamStoryChatPage(page, importedStory);
+            });
+          }
+        }
+      } catch (impErr) {
+        var errText = (impErr && impErr.message) ? String(impErr.message) : '写入故事存档失败';
+        renderImportErrorFeedback('', errText);
+        notifyToast('导入故事失败：' + errText);
+      }
+    }
+
+    if (fileInput) {
+      fileInput.addEventListener('change', async function() {
+        var file = fileInput.files && fileInput.files[0];
+        fileInput.value = '';
+        if (!file) return;
+
+        var fileName = String(file.name || '未命名文件');
+        var rawText = '';
+        try {
+          rawText = await file.text();
+        } catch (readErr) {
+          var readMsg = '读取文件失败，请确认文件可正常访问。';
+          renderImportErrorFeedback(fileName, readMsg);
+          notifyToast(readMsg);
+          return;
+        }
+
+        if (!S() || typeof S().validateDreamStoryImportPayload !== 'function') {
+          var noStorageMsg = '存储模块尚未就绪，暂时无法校验导入文件。';
+          renderImportErrorFeedback(fileName, noStorageMsg);
+          notifyToast(noStorageMsg);
+          return;
+        }
+
+        var check = null;
+        try {
+          check = await S().validateDreamStoryImportPayload(rawText);
+        } catch (valErr) {
+          check = {
+            ok: false,
+            error: (valErr && valErr.message) ? String(valErr.message) : '文件格式校验未通过'
+          };
+        }
+
+        if (!check || !check.ok || !check.candidateRecord) {
+          var failReason = (check && check.error) ? String(check.error) : '文件格式错误或数据不完整，无法导入。';
+          renderImportErrorFeedback(fileName, failReason);
+          showInlineModal(
+            page,
+            '导入故事失败',
+            '<p class="aiw-st-modal-msg" style="margin:0 0 10px;">无法导入文件「<strong>' + escapeHtml(fileName) + '</strong>」：</p>' +
+            '<div class="aiw-msg-delete-preview" style="color:#dc2626;line-height:1.55;">' + escapeHtml(failReason) + '</div>' +
+            '<div style="margin-top:8px;font-size:12px;color:var(--aiw-hint);">未创建或修改任何故事存档，现有数据保持原样。</div>',
+            '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-dream-imp-err-close">我知道了</button>'
+          );
+          var errModalBtn = page.querySelector('#aiw-dream-imp-err-close');
+          if (errModalBtn) {
+            errModalBtn.addEventListener('click', function() {
+              closeInlineModal(page);
+            });
+          }
+          return;
+        }
+
+        if (check.hasDuplicate && Array.isArray(check.duplicateStories) && check.duplicateStories.length > 0) {
+          var dup = check.duplicateStories[0];
+          var dupMsgCount = Array.isArray(dup.messages) ? dup.messages.length : 0;
+          var dupBodyHtml =
+            '<p class="aiw-st-modal-msg" style="margin:0 0 10px;line-height:1.6;">' +
+              '检测到织梦存档列表中已存在相同或同名的故事存档：' +
+            '</p>' +
+            '<div class="aiw-msg-delete-preview" style="line-height:1.55;font-size:12.5px;">' +
+              '<div><strong>已有故事：</strong>' + escapeHtml(dup.storyTitle || '织梦故事') + '（角色：' + escapeHtml(dup.roleName || '未命名角色') + ' · 共 ' + dupMsgCount + ' 条消息）</div>' +
+              '<div style="margin-top:6px;color:var(--aiw-hint);">为保护现有存档安全，系统<strong>不会覆盖</strong>原有故事。是否将该文件作为一条全新的独立故事存档（分配新故事 ID）继续导入？</div>' +
+            '</div>';
+          var dupFooterHtml =
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-dup-cancel">取消导入</button>' +
+            '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-dream-dup-confirm">作为新存档导入</button>';
+
+          var dupModal = showInlineModal(page, '发现重复故事提醒', dupBodyHtml, dupFooterHtml);
+          if (!dupModal) return;
+
+          var dupCancelBtn = dupModal.querySelector('#aiw-dream-dup-cancel');
+          if (dupCancelBtn) {
+            dupCancelBtn.addEventListener('click', function() {
+              closeInlineModal(page);
+              notifyToast('已取消导入，未修改任何现有故事');
+            });
+          }
+          var dupConfirmBtn = dupModal.querySelector('#aiw-dream-dup-confirm');
+          if (dupConfirmBtn) {
+            dupConfirmBtn.addEventListener('click', async function() {
+              closeInlineModal(page);
+              await commitValidatedStoryImport(check);
+            });
+          }
+          return;
+        }
+
+        await commitValidatedStoryImport(check);
+      });
+    }
+
+    layer.querySelectorAll('[data-dream-global-nav]').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        var navKey = btn.getAttribute('data-dream-global-nav') || '';
+        if (navKey === 'import-story') {
+          if (fileInput) {
+            fileInput.click();
+          }
+        } else if (navKey === 'global-preferences') {
+          openDreamGlobalPreferencesPage(page);
+        }
+      });
+    });
+
+    requestAnimationFrame(function() {
+      layer.classList.add('open');
+    });
+  }
+
+  function openDreamGlobalPreferencesPage(page) {
+    if (!page) return;
+    abortDreamStreamIfRunning();
+    _activeDreamSession = null;
+
+    var layer = page.querySelector('#aiw-dream-layer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'aiw-dream-layer';
+      layer.className = 'aiw-settings-layer aiw-dream-layer';
+      page.appendChild(layer);
+    }
+    layer.hidden = false;
+
+    layer.innerHTML =
+      '<div class="aiw-st-topbar" style="border-bottom:1px solid var(--aiw-border);">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-dream-gpref-back-btn" title="返回织梦设置" aria-label="返回织梦设置">' +
+          '<i class="fa-solid fa-angle-left"></i>' +
+        '</button>' +
+        '<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">' +
+          '<div class="aiw-st-topbar-title" style="flex:unset;width:100%;font-size:15.5px;">全局偏好</div>' +
+          '<div style="font-size:11.5px;color:var(--aiw-hint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:2px;">织梦全局设置</div>' +
+        '</div>' +
+        '<div class="aiw-st-topbar-spacer"></div>' +
+      '</div>' +
+      '<div class="aiw-st-scroll">' +
+        '<div class="aiw-st-group-title">织梦全局偏好</div>' +
+        '<div class="aiw-st-card aiw-st-pad">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">' +
+            '<span style="font-size:14.5px;font-weight:600;color:var(--aiw-text);"><i class="fa-solid fa-sliders" style="color:var(--aiw-pink-deep);margin-right:6px;"></i>全局偏好设置</span>' +
+            '<span class="aiw-mini-badge">全局配置入口</span>' +
+          '</div>' +
+          '<div style="font-size:13px;line-height:1.6;color:var(--aiw-hint);">' +
+            '此处用于管理织梦的全局默认偏好。具体全局配置项将在后续阶段开放，所有单条故事的专属配置与知屿原聊天保持相互独立。' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    var backBtn = layer.querySelector('#aiw-dream-gpref-back-btn');
+    if (backBtn) {
+      backBtn.addEventListener('click', function() {
+        openDreamGlobalSettingsPage(page);
+      });
+    }
 
     requestAnimationFrame(function() {
       layer.classList.add('open');
