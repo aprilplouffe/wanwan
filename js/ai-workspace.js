@@ -885,6 +885,15 @@
     };
   }
 
+  function formatDreamStoryNumber(num) {
+    var n = Number(num) || 1;
+    var str = String(n);
+    while (str.length < 4) {
+      str = '0' + str;
+    }
+    return '#' + str;
+  }
+
   function normalizeLocalDreamShortTermMemories(rawList) {
     if (S() && typeof S().normalizeDreamShortTermMemories === 'function') {
       return S().normalizeDreamShortTermMemories(rawList);
@@ -3003,13 +3012,14 @@
       return '<div class="aiw-message-list">' + rowsHtml + '</div>';
     }
 
+    var storyNumStr = formatDreamStoryNumber(storySession.storyNumber);
     layer.innerHTML =
       '<div class="aiw-st-topbar" style="border-bottom:1px solid var(--aiw-border);">' +
         '<button type="button" class="aiw-circle-btn" id="aiw-dream-story-back-btn" title="返回织梦首页" aria-label="返回织梦首页">' +
           '<i class="fa-solid fa-angle-left"></i>' +
         '</button>' +
         '<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">' +
-          '<div class="aiw-st-topbar-title" style="flex:unset;width:100%;font-size:15.5px;">' + escapeHtml(storyTitle) + '</div>' +
+          '<div class="aiw-st-topbar-title" style="flex:unset;width:100%;font-size:15.5px;"><span style="color:var(--aiw-pink-deep);margin-right:4px;">' + escapeHtml(storyNumStr) + '</span>' + escapeHtml(storyTitle) + '</div>' +
           '<div style="font-size:11.5px;color:var(--aiw-hint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:2px;">角色：' + escapeHtml(roleName) + '</div>' +
         '</div>' +
         '<button type="button" class="aiw-circle-btn" id="aiw-dream-story-settings-btn" title="织梦设置" aria-label="织梦设置">' +
@@ -3864,11 +3874,13 @@
         return list.map(function(st) {
           var isCurrent = st.id === currentStoryId;
           var msgCount = Array.isArray(st.messages) ? st.messages.length : 0;
+          var numStr = formatDreamStoryNumber(st.storyNumber);
           return (
             '<button type="button" class="aiw-picker-item" data-fwd-dream-story="' + escapeHtml(st.id) + '">' +
               '<span class="aiw-picker-icon"><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--aiw-pink-deep);"></i></span>' +
               '<div class="aiw-picker-text">' +
                 '<div class="aiw-picker-title">' +
+                  '<span style="color:var(--aiw-pink-deep);font-weight:600;margin-right:6px;">' + escapeHtml(numStr) + '</span>' +
                   escapeHtml(st.storyTitle || '织梦故事') +
                   ' <span class="aiw-mini-badge">' + escapeHtml(st.roleName || st.chatTitle || '角色') + '</span>' +
                   (isCurrent ? ' <span class="aiw-mini-badge">当前</span>' : '') +
@@ -4248,6 +4260,7 @@
       var storiesListHtml = savedStories.map(function(story) {
         var msgCount = Array.isArray(story.messages) ? story.messages.length : 0;
         var lastMsg = msgCount > 0 ? story.messages[msgCount - 1] : null;
+        var numStr = formatDreamStoryNumber(story.storyNumber);
         var previewText = (lastMsg && String(lastMsg.content || '').trim())
           ? String(lastMsg.content).trim()
           : (String(story.ifStorySetting || '').trim() || '点击继续剧情对话');
@@ -4259,6 +4272,7 @@
             '<span class="aiw-picker-icon"><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--aiw-pink-deep);"></i></span>' +
             '<div class="aiw-picker-text">' +
               '<div class="aiw-picker-title">' +
+                '<span style="color:var(--aiw-pink-deep);font-weight:600;margin-right:6px;">' + escapeHtml(numStr) + '</span>' +
                 escapeHtml(story.storyTitle || '织梦故事') +
                 ' <span class="aiw-mini-badge">' + escapeHtml(story.roleName || story.chatTitle || '角色') + '</span>' +
               '</div>' +

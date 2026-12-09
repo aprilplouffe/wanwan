@@ -40,7 +40,8 @@
     FILE_ASSET_PREFIX: 'aiw_file_asset:',
     FILE_ASSET_HASH_INDEX: 'aiw_file_asset_hash_index',
     DREAM_STORY_IDS: 'aiw_dream_story_ids',
-    DREAM_STORY_PREFIX: 'aiw_dream_story:'
+    DREAM_STORY_PREFIX: 'aiw_dream_story:',
+    DREAM_STORY_COUNTER: 'aiw_dream_story_counter_v1'
   };
 
   var MEMORY_STRATEGY_PRESETS = {
@@ -5509,10 +5510,18 @@
     };
   }
 
+  async function allocateNextDreamStoryNumber() {
+    var current = Number(await dbGetConfig(KEYS.DREAM_STORY_COUNTER)) || 0;
+    var next = current + 1;
+    await dbPutConfig(KEYS.DREAM_STORY_COUNTER, next);
+    return next;
+  }
+
   function normalizeDreamStoryRecord(raw, forcedId) {
     var src = raw && typeof raw === 'object' ? raw : {};
     var now = Date.now();
     var id = String(forcedId || src.id || generateDreamStoryId()).trim() || generateDreamStoryId();
+    var storyNumber = Number(src.storyNumber) > 0 ? Number(src.storyNumber) : 0;
     var rawMsgs = Array.isArray(src.messages) ? src.messages : [];
     var messages = [];
     for (var i = 0; i < rawMsgs.length; i++) {
@@ -5595,6 +5604,7 @@
 
     return {
       id: id,
+      storyNumber: storyNumber,
       sourcePresetId: sourcePresetId,
       presetId: sourcePresetId,
       sourceChatId: sourceChatId,
@@ -5649,6 +5659,32 @@
       var item = await getDreamStory(ids[i]);
       if (item) list.push(item);
     }
+
+    // Backfill any missing storyNumbers chronologically (by createdAt ascending)
+    var unnumbered = list.filter(function(st) { return !st || !st.storyNumber || Number(st.storyNumber) <= 0; });
+    if (unnumbered.length > 0) {
+      list.sort(function(a, b) {
+        return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+      });
+      var currentMax = Number(await dbGetConfig(KEYS.DREAM_STORY_COUNTER)) || 0;
+      var nextNum = currentMax;
+      for (var k = 0; k < list.length; k++) {
+        if (Number(list[k].storyNumber) > nextNum) {
+          nextNum = Number(list[k].storyNumber);
+        }
+      }
+      for (var j = 0; j < list.length; j++) {
+        if (!list[j].storyNumber || Number(list[j].storyNumber) <= 0) {
+          nextNum++;
+          list[j].storyNumber = nextNum;
+          await dbPutConfig(KEYS.DREAM_STORY_PREFIX + list[j].id, list[j]);
+        }
+      }
+      if (nextNum > currentMax) {
+        await dbPutConfig(KEYS.DREAM_STORY_COUNTER, nextNum);
+      }
+    }
+
     list.sort(function(a, b) {
       return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
     });
@@ -5660,8 +5696,15 @@
     var sid = String(src.id || '').trim();
     var existing = sid ? await getDreamStory(sid) : null;
     var now = Date.now();
+
+    var storyNumber = Number(src.storyNumber || (existing && existing.storyNumber)) || 0;
+    if (!storyNumber) {
+      storyNumber = await allocateNextDreamStoryNumber();
+    }
+
     var merged = Object.assign({}, existing || {}, src, {
       id: sid || (existing && existing.id) || generateDreamStoryId(),
+      storyNumber: storyNumber,
       createdAt: (existing && existing.createdAt) || Number(src.createdAt) || now,
       updatedAt: now
     });
@@ -5936,9 +5979,12 @@
       newStoryId = generateDreamStoryId();
     }
 
+    var newStoryNum = await allocateNextDreamStoryNumber();
+
     var now = Date.now();
     var finalStory = normalizeDreamStoryRecord(Object.assign({}, check.candidateRecord, {
       id: newStoryId,
+      storyNumber: newStoryNum,
       updatedAt: now
     }), newStoryId);
 
