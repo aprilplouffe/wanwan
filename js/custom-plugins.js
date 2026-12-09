@@ -655,6 +655,68 @@
     });
   }
 
+  async function openZipPluginPreviewModal(parseResult, zipFile, listPage) {
+    var manifest = parseResult.manifest;
+    var tools = Array.isArray(manifest.tools) ? manifest.tools : [];
+    var permissions = Array.isArray(manifest.permissions) ? manifest.permissions : [];
+
+    var toolsHtml = tools.length ? tools.map(function(t) {
+      return '<div style="background:#f4f4f6;padding:8px 10px;border-radius:6px;margin-bottom:6px;font-size:12.5px;">' +
+        '<strong>' + escapeHtml(t.title || t.name) + '</strong> (<code>' + escapeHtml(t.name) + '</code>)' +
+        '<div style="color:var(--aiw-sub);font-size:11.5px;">' + escapeHtml(t.description || '暂无工具描述') + '</div>' +
+      '</div>';
+    }).join('') : '<div style="color:var(--aiw-hint);font-size:12px;">无 AI 工具声明（纯界面插件）</div>';
+
+    var backdrop = document.createElement('div');
+    backdrop.className = 'aiw-ws-modal-backdrop open';
+    backdrop.style.zIndex = '99999';
+
+    backdrop.innerHTML =
+      '<div class="aiw-ws-modal" role="dialog" aria-modal="true" style="max-width:540px;">' +
+        '<div class="aiw-ws-modal-head">' +
+          '<div class="aiw-ws-modal-title">预览 ZIP 插件包</div>' +
+          '<button type="button" class="aiw-ws-modal-close" id="zip-prev-close"><i class="fa-solid fa-xmark"></i></button>' +
+        '</div>' +
+        '<div class="aiw-ws-modal-body">' +
+          '<div style="display:flex;flex-direction:column;gap:10px;font-size:13px;">' +
+            '<div><strong>插件名称：</strong>' + escapeHtml(manifest.name) + ' <span class="pt-badge category" style="font-size:11px;background:#e5e7eb;color:#374151;padding:2px 6px;border-radius:4px;">v' + escapeHtml(manifest.version) + '</span></div>' +
+            '<div><strong>插件 ID：</strong><code>' + escapeHtml(manifest.id) + '</code></div>' +
+            '<div><strong>作者：</strong>' + escapeHtml(manifest.author || '未知') + '</div>' +
+            '<div><strong>入口页面：</strong><code>' + escapeHtml(manifest.main) + '</code></div>' +
+            '<div><strong>简介：</strong>' + escapeHtml(manifest.description || '暂无简介') + '</div>' +
+            '<div><strong>权限声明：</strong> ' + (permissions.length ? permissions.map(function(p) { return '<span class="pt-badge perm" style="margin-right:4px;">' + escapeHtml(p) + '</span>'; }).join('') : '<span style="color:var(--aiw-hint);">无额外敏感权限</span>') + '</div>' +
+            '<div><strong>工具声明 (' + tools.length + '个)：</strong></div>' +
+            '<div style="max-height:160px;overflow-y:auto;border:1px solid var(--aiw-border,#eee);padding:8px;border-radius:8px;">' + toolsHtml + '</div>' +
+            '<button class="btn-pill btn-full" id="zip-install-btn" type="button" style="margin-top:10px;background:var(--aiw-pink-deep,#ec4899);color:#fff;">确认并安装 ZIP 插件</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    document.body.appendChild(backdrop);
+    backdrop.querySelector('#zip-prev-close').addEventListener('click', function() { backdrop.remove(); });
+    backdrop.addEventListener('click', function(e) { if (e.target === backdrop) backdrop.remove(); });
+
+    backdrop.querySelector('#zip-install-btn').addEventListener('click', async function() {
+      try {
+        backdrop.remove();
+        if (!global.CustomPluginZipParser || typeof global.CustomPluginZipParser.installPluginZip !== 'function') {
+          throw new Error('ZIP 插件安装模块未加载');
+        }
+        var res = await global.CustomPluginZipParser.installPluginZip(zipFile);
+        if (res && res.ok) {
+          if (typeof window.toast === 'function') window.toast('成功安装 ZIP 插件: ' + res.name);
+          if (listPage) {
+            await renderCustomPluginsList(listPage);
+          }
+        } else {
+          throw new Error(res && res.error ? res.error : '安装失败');
+        }
+      } catch (err) {
+        if (typeof window.toast === 'function') window.toast('ZIP 插件安装失败：' + (err.message || err));
+      }
+    });
+  }
+
   function openImportJsonModal(listPage) {
     var backdrop = document.createElement('div');
     backdrop.className = 'aiw-ws-modal-backdrop open';
@@ -666,25 +728,60 @@
         '</div>' +
         '<div class="aiw-ws-modal-body">' +
           '<div style="display:flex;flex-direction:column;gap:12px;">' +
+            '<button class="btn-pill btn-full" id="cp-impm-zip" style="display:flex;align-items:center;justify-content:center;gap:8px;background:#8b5cf6;color:#fff;">' +
+              '<i class="fa-solid fa-file-zipper"></i> 上传并安装 ZIP 插件包 (.zip)' +
+            '</button>' +
             '<button class="btn-pill btn-full" id="cp-impm-file" style="display:flex;align-items:center;justify-content:center;gap:8px;">' +
               '<i class="fa-solid fa-file-arrow-up"></i> 选择 JSON 文件上传' +
             '</button>' +
             '<div style="text-align:center;font-size:12px;color:var(--aiw-hint);">- 或者 -</div>' +
-            '<textarea class="input-field cs-textarea" id="cp-impm-textarea" rows="5" placeholder="在此粘贴插件 JSON 配置内容..."></textarea>' +
+            '<textarea class="input-field cs-textarea" id="cp-impm-textarea" rows="4" placeholder="在此粘贴插件 JSON 配置内容..."></textarea>' +
             '<button class="btn-pill btn-full" id="cp-impm-paste" type="button">解析并预览粘贴内容</button>' +
           '</div>' +
         '</div>' +
       '</div>';
 
     document.body.appendChild(backdrop);
-    backdrop.querySelector('#cp-impm-close').addEventListener('click', function() { backdrop.remove(); });
-    backdrop.addEventListener('click', function(e) { if (e.target === backdrop) backdrop.remove(); });
 
     var hiddenFile = document.createElement('input');
     hiddenFile.type = 'file';
     hiddenFile.accept = '.json';
     hiddenFile.hidden = true;
     document.body.appendChild(hiddenFile);
+
+    var hiddenZipFile = document.createElement('input');
+    hiddenZipFile.type = 'file';
+    hiddenZipFile.accept = '.zip';
+    hiddenZipFile.hidden = true;
+    document.body.appendChild(hiddenZipFile);
+
+    function cleanupAll() {
+      try { backdrop.remove(); } catch (_) {}
+      try { hiddenFile.remove(); } catch (_) {}
+      try { hiddenZipFile.remove(); } catch (_) {}
+    }
+
+    backdrop.querySelector('#cp-impm-close').addEventListener('click', cleanupAll);
+    backdrop.addEventListener('click', function(e) { if (e.target === backdrop) cleanupAll(); });
+
+    backdrop.querySelector('#cp-impm-zip').addEventListener('click', function() {
+      hiddenZipFile.click();
+    });
+
+    hiddenZipFile.addEventListener('change', async function() {
+      var file = hiddenZipFile.files && hiddenZipFile.files[0];
+      if (!file) return;
+      try {
+        if (!global.CustomPluginZipParser || typeof global.CustomPluginZipParser.parsePluginZip !== 'function') {
+          throw new Error('ZIP 解析模块未加载');
+        }
+        var parseRes = await global.CustomPluginZipParser.parsePluginZip(file);
+        cleanupAll();
+        await openZipPluginPreviewModal(parseRes, file, listPage);
+      } catch (err) {
+        if (typeof window.toast === 'function') window.toast('ZIP 插件解析失败：' + (err.message || err));
+      }
+    });
 
     backdrop.querySelector('#cp-impm-file').addEventListener('click', function() {
       hiddenFile.click();
@@ -695,8 +792,7 @@
       if (!file) return;
       try {
         var text = await file.text();
-        backdrop.remove();
-        hiddenFile.remove();
+        cleanupAll();
         await parseAndPreviewImportJson(text, listPage);
       } catch (err) {
         if (typeof window.toast === 'function') window.toast('读取文件失败：' + (err.message || err));
@@ -710,8 +806,7 @@
         return;
       }
       try {
-        backdrop.remove();
-        hiddenFile.remove();
+        cleanupAll();
         await parseAndPreviewImportJson(text, listPage);
       } catch (err) {
         if (typeof window.toast === 'function') window.toast('解析失败：' + (err.message || err));
