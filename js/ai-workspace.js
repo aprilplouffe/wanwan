@@ -808,8 +808,28 @@
     return wrap;
   }
 
+  var _dreamDraft = {
+    selectedChatId: '',
+    ifStorySetting: ''
+  };
+
+  var _activeDreamSession = null;
+
+  function abortDreamStreamIfRunning(session) {
+    var target = session || _activeDreamSession;
+    if (target && target.abortController) {
+      try {
+        target.abortController.abort();
+      } catch (_) {}
+      target.abortController = null;
+      target.isStreaming = false;
+    }
+  }
+
   function closeDreamWeavePage(page) {
     if (!page) return;
+    abortDreamStreamIfRunning();
+    _activeDreamSession = null;
     var layer = page.querySelector('#aiw-dream-layer');
     if (!layer) return;
     layer.classList.remove('open');
@@ -821,7 +841,407 @@
     }, 260);
   }
 
-  function openDreamWeavePage(page) {
+  function resolveDreamChatRoleInfo(chat) {
+    var presets = Array.isArray(_state.presets) ? _state.presets : [];
+    var preset = null;
+    if (chat && chat.presetId) {
+      preset = presets.find(function(p) { return p && p.id === chat.presetId; }) || null;
+    }
+    if (!preset && chat && chat.presetSnapshot) {
+      preset = chat.presetSnapshot;
+    }
+    if (!preset && (!chat || !chat.explicitNoPreset) && _state.defaultPreset && (!_state.general || _state.general.autoUseDefaultPreset !== false)) {
+      preset = _state.defaultPreset;
+    }
+    var title = (chat && chat.title) ? String(chat.title) : '新对话';
+    var roleName = (preset && preset.name) ? String(preset.name) : '';
+    var avatarHtml = '<i class="fa-regular fa-comments"></i>';
+    if (preset) {
+      if (preset.avatarType === 'image' && preset.avatarValue) {
+        avatarHtml = '<img class="aiw-picker-avatar-img" src="' + escapeHtml(preset.avatarValue) + '" alt="角色头像">';
+      } else if (preset.avatarValue) {
+        avatarHtml = '<i class="' + escapeHtml(preset.avatarValue) + '"></i>';
+      }
+    }
+    var preview = (chat && chat.preview) ? String(chat.preview) : '';
+    var desc = preview || (roleName ? ('关联角色预设：' + roleName) : '知屿对话记录');
+    return {
+      title: title,
+      roleName: roleName,
+      avatarHtml: avatarHtml,
+      desc: desc,
+      preset: preset ? JSON.parse(JSON.stringify(preset)) : null,
+      projectId: (chat && chat.projectId) ? String(chat.projectId) : '',
+      modelOverride: (chat && chat.modelOverride) ? String(chat.modelOverride) : ''
+    };
+  }
+
+  function normalizeLocalDreamShortTermMemories(rawList) {
+    if (S() && typeof S().normalizeDreamShortTermMemories === 'function') {
+      return S().normalizeDreamShortTermMemories(rawList);
+    }
+    if (!Array.isArray(rawList)) return [];
+    var now = Date.now();
+    var valid = [];
+    for (var i = 0; i < rawList.length; i++) {
+      var item = rawList[i];
+      var text = typeof item === 'string'
+        ? item.trim()
+        : (item && typeof item === 'object' ? String(item.content || item.text || '').trim() : '');
+      if (!text) continue;
+      valid.push({
+        id: (item && item.id) ? String(item.id) : ('dream_stm_' + now + '_' + i),
+        content: text,
+        createdAt: (item && Number(item.createdAt)) || now
+      });
+    }
+    if (valid.length > 10) {
+      valid = valid.slice(valid.length - 10);
+    }
+    return valid.map(function(entry, idx) {
+      return {
+        index: idx + 1,
+        id: entry.id,
+        content: entry.content,
+        createdAt: entry.createdAt
+      };
+    });
+  }
+
+  function normalizeLocalDreamLongTermMemories(rawList) {
+    if (S() && typeof S().normalizeDreamLongTermMemories === 'function') {
+      return S().normalizeDreamLongTermMemories(rawList);
+    }
+    if (!Array.isArray(rawList)) return [];
+    var now = Date.now();
+    var valid = [];
+    for (var i = 0; i < rawList.length; i++) {
+      var item = rawList[i];
+      var text = typeof item === 'string'
+        ? item.trim()
+        : (item && typeof item === 'object' ? String(item.content || item.text || item.summary || '').trim() : '');
+      if (!text) continue;
+      valid.push({
+        id: (item && item.id) ? String(item.id) : ('dream_ltm_' + now + '_' + i),
+        content: text,
+        sourceCount: (item && Number(item.sourceCount)) || 10,
+        createdAt: (item && Number(item.createdAt)) || now
+      });
+    }
+    return valid.map(function(entry, idx) {
+      var volNum = idx + 1;
+      return {
+        volumeIndex: volNum,
+        volumeLabel: '第' + volNum + '卷',
+        id: entry.id,
+        content: entry.content,
+        sourceCount: entry.sourceCount,
+        createdAt: entry.createdAt
+      };
+    });
+  }
+
+  function buildFallbackDreamTurnShortTermMemory(roleDisplay, userText, assistantText) {
+    var roleLabel = String(roleDisplay || '角色').trim() || '角色';
+    var uClean = String(userText || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    var aClean = String(assistantText || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+    var fallback = '在本轮平行世界剧情中，用户提出或采取行动「' + uClean + '」，' + roleLabel + '对此作出回应「' + aClean + '」，推动了双方互动与关系进展。';
+    return fallback;
+  }
+
+  async function archiveDreamShortTermToLongTermMemory(storySession, effectiveApi) {
+    if (!storySession) return false;
+    var stmList = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
+    if (stmList.length < 10) return false;
+
+    if (!AI() || typeof AI().requestChatCompletion !== 'function' || !effectiveApi || !effectiveApi.configured) {
+      return false;
+    }
+
+    var batchToArchive = stmList.slice(0, 10);
+    var existingVolumes = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
+    var nextVolumeNum = existingVolumes.length + 1;
+    var nextVolumeLabel = '第' + nextVolumeNum + '卷';
+    var roleDisplay = storySession.roleName || storySession.chatTitle || (storySession.preset && storySession.preset.name) || '角色';
+
+    var formattedStmText = batchToArchive.map(function(entry, idx) {
+      var num = entry.index || (idx + 1);
+      return num + '. ' + String(entry.content || '').trim();
+    }).join('\n');
+
+    try {
+      var archivePromptMessages = [
+        {
+          role: 'system',
+          content:
+            '你是「织梦」平行世界故事的独立长期记忆归档整理器。\n' +
+            '请将当前故事累计满 10 条的短期记忆整合为 1 卷长期记忆（' + nextVolumeLabel + '）。\n' +
+            '严格要求：\n' +
+            '1. 必须忠实保留重要剧情事件、人物行为、关键对话、双方关系或情绪变化，以及尚未解决的剧情伏笔或悬念。\n' +
+            '2. 必须严格按照这 10 条短期记忆的实际发生顺序（1～10）连贯整理，严禁编造未发生的情节、台词或设定。\n' +
+            '3. 直接输出整理后的本卷长期记忆正文，不需要额外输出无关寒暄或解释。'
+        },
+        {
+          role: 'user',
+          content:
+            '【故事标题】' + String(storySession.storyTitle || '织梦故事') + '\n' +
+            '【当前角色】' + String(roleDisplay) + '\n' +
+            '【归档卷号】' + nextVolumeLabel + '\n' +
+            '【待归档的 10 条短期记忆（按实际发生顺序 1～10）】\n' +
+            formattedStmText + '\n\n' +
+            '请将以上 10 条短期记忆按实际发生顺序整合为「' + nextVolumeLabel + '」长期记忆正文：'
+        }
+      ];
+
+      var res = await AI().requestChatCompletion({
+        apiConfig: effectiveApi,
+        model: effectiveApi.model,
+        temperature: 0.2,
+        messages: archivePromptMessages
+      });
+
+      var rawVolumeContent = (res && res.content) ? String(res.content).trim() : '';
+      rawVolumeContent = rawVolumeContent
+        .replace(/^[\[【(（]?第\s*\d+\s*卷[\]】)）]?[:：\-—\s]*/, '')
+        .trim();
+
+      if (!rawVolumeContent) {
+        console.warn('[AiWorkspace] archiveDreamShortTermToLongTermMemory returned empty content; keeping original shortTermMemories.');
+        return false;
+      }
+
+      var nextLongTermList = existingVolumes.slice();
+      nextLongTermList.push({
+        volumeIndex: nextVolumeNum,
+        volumeLabel: nextVolumeLabel,
+        id: 'dream_ltm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        content: rawVolumeContent,
+        sourceCount: batchToArchive.length,
+        createdAt: Date.now()
+      });
+
+      if (!S() || typeof S().saveDreamStory !== 'function') {
+        return false;
+      }
+
+      var rawMsgs = Array.isArray(storySession.messages) ? storySession.messages : [];
+      var cleanMsgs = [];
+      for (var i = 0; i < rawMsgs.length; i++) {
+        var m = rawMsgs[i];
+        if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
+        if (m.streaming && !String(m.content || '').trim() && !m.error) continue;
+        cleanMsgs.push({
+          id: m.id || ('dream_msg_' + Date.now() + '_' + i),
+          role: m.role,
+          content: String(m.content || ''),
+          error: m.error ? String(m.error) : '',
+          createdAt: Number(m.createdAt) || Date.now()
+        });
+      }
+
+      var normalizedNextLtm = normalizeLocalDreamLongTermMemories(nextLongTermList);
+      var saved = await S().saveDreamStory({
+        id: storySession.id || '',
+        sourceChatId: storySession.sourceChatId || storySession.chatId || '',
+        chatTitle: storySession.chatTitle || '',
+        roleName: storySession.roleName || '',
+        presetSnapshot: storySession.presetSnapshot || storySession.preset || null,
+        projectId: storySession.projectId || '',
+        modelOverride: storySession.modelOverride || '',
+        storyTitle: storySession.storyTitle || '',
+        ifStorySetting: storySession.ifStorySetting || '',
+        messages: cleanMsgs,
+        shortTermMemories: [],
+        longTermMemories: normalizedNextLtm,
+        createdAt: storySession.createdAt || Date.now()
+      });
+
+      if (!saved || !Array.isArray(saved.longTermMemories) || saved.longTermMemories.length < normalizedNextLtm.length) {
+        return false;
+      }
+
+      storySession.id = saved.id || storySession.id;
+      storySession.createdAt = saved.createdAt || storySession.createdAt;
+      storySession.updatedAt = saved.updatedAt || Date.now();
+      storySession.longTermMemories = normalizeLocalDreamLongTermMemories(saved.longTermMemories);
+      storySession.shortTermMemories = [];
+      return true;
+    } catch (archiveErr) {
+      console.warn('[AiWorkspace] archiveDreamShortTermToLongTermMemory failed; keeping original shortTermMemories:', archiveErr);
+      return false;
+    }
+  }
+
+  async function generateDreamTurnShortTermMemory(storySession, userText, assistantText, effectiveApi) {
+    if (!storySession) return null;
+    var uText = String(userText || '').trim();
+    var aText = String(assistantText || '').trim();
+    if (!uText || !aText) return null;
+
+    // 若上一次达到10条短期记忆时因异常尚未归档成功，先尝试归档原有10条，防止新记忆挤掉未归档记忆
+    var preExistingStm = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
+    if (preExistingStm.length >= 10) {
+      var preArchived = await archiveDreamShortTermToLongTermMemory(storySession, effectiveApi);
+      if (!preArchived) {
+        // 整理失败时严格保留原有10条短期记忆，不覆盖或丢弃原有短期记忆
+        return storySession.shortTermMemories;
+      }
+    }
+
+    var roleDisplay = storySession.roleName || storySession.chatTitle || (storySession.preset && storySession.preset.name) || '角色';
+    var memoryText = '';
+
+    if (AI() && typeof AI().requestChatCompletion === 'function' && effectiveApi && effectiveApi.configured) {
+      try {
+        var stmPromptMessages = [
+          {
+            role: 'system',
+            content:
+              '你是「织梦」平行世界故事的独立短期记忆记录器。\n' +
+              '请根据用户与角色在本轮实际发生的剧情对话，提炼生成 1 条短期记忆。\n' +
+              '严格要求：\n' +
+              '1. 不少于 20 个字（建议 25～90 字）。\n' +
+              '2. 重点记录本轮实际发生的人物行为、关键对话、具体事件以及双方关系或情绪的变化。\n' +
+              '3. 只输出这一条记忆正文，不要添加序号前缀（如“1.”）、标题或额外解释。'
+          },
+          {
+            role: 'user',
+            content:
+              '【故事标题】' + String(storySession.storyTitle || '织梦故事') + '\n' +
+              '【当前角色】' + String(roleDisplay) + '\n' +
+              '【本轮用户行动/对话】\n' + uText + '\n\n' +
+              '【本轮角色回应/剧情发展】\n' + aText + '\n\n' +
+              '请生成本轮剧情的短期记忆（不少于20字）：'
+          }
+        ];
+        var res = await AI().requestChatCompletion({
+          apiConfig: effectiveApi,
+          model: effectiveApi.model,
+          temperature: 0.2,
+          messages: stmPromptMessages
+        });
+        var rawOut = (res && res.content) ? String(res.content).trim() : '';
+        rawOut = rawOut
+          .replace(/^[\s\d一二三四五六七八九十]+[\.、．:：)\）\-]\s*/, '')
+          .replace(/^[\[【(（]?短期记忆[\]】)）]?[:：]?\s*/, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (rawOut.length >= 20) {
+          memoryText = rawOut;
+        }
+      } catch (stmErr) {
+        console.warn('[AiWorkspace] generateDreamTurnShortTermMemory fallback used:', stmErr);
+      }
+    }
+
+    if (!memoryText || memoryText.length < 20) {
+      memoryText = buildFallbackDreamTurnShortTermMemory(roleDisplay, uText, aText);
+    }
+
+    var currentList = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
+    currentList.push({
+      id: 'dream_stm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      content: memoryText,
+      createdAt: Date.now()
+    });
+    storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(currentList);
+    await persistDreamStorySession(storySession);
+    return storySession.shortTermMemories;
+  }
+
+  function buildDreamStoryPromptMessages(storySession, historyBeforeTurn, userText, matchedWorldBookEntries, personalization, projectInstructions) {
+    var preset = storySession.preset || null;
+    var baseSystemPrompt = '';
+    if (AI() && typeof AI().composeSystemPrompt === 'function') {
+      baseSystemPrompt = AI().composeSystemPrompt({
+        personalization: personalization,
+        preset: preset,
+        projectInstructions: projectInstructions || '',
+        worldBookEntries: Array.isArray(matchedWorldBookEntries) ? matchedWorldBookEntries : [],
+        shortTermSummary: '',
+        memories: [],
+        crossChatContexts: []
+      });
+    } else if (preset && preset.systemPrompt) {
+      baseSystemPrompt = String(preset.systemPrompt).trim();
+    }
+
+    var roleLines = [];
+    var roleDisplay = storySession.roleName || storySession.chatTitle || (preset && preset.name) || '当前角色';
+    roleLines.push('- 你的角色名称/身份：' + roleDisplay);
+    if (preset && preset.description) {
+      roleLines.push('- 角色简介与性格特征：' + String(preset.description).trim());
+    }
+    if (preset && preset.replyStyle) {
+      roleLines.push('- 角色说话风格：' + String(preset.replyStyle).trim());
+    }
+    if (preset && preset.detailLevel) {
+      roleLines.push('- 表达详略偏好：' + String(preset.detailLevel).trim());
+    }
+    if (preset && preset.systemPrompt) {
+      roleLines.push('- 角色核心设定与提示词：\n' + String(preset.systemPrompt).trim());
+    }
+
+    var ifSettingText = String(storySession.ifStorySetting || '').trim();
+    var dreamSection =
+      '【织梦 · IF 平行世界剧情背景】\n' +
+      '当前对话位于知屿「织梦」平行世界剧情空间（故事标题：' + String(storySession.storyTitle || '织梦故事') + '）。\n' +
+      roleLines.join('\n') + '\n' +
+      '- 平行世界 IF 故事设定：\n' +
+      (ifSettingText || '（未额外指定特殊背景，请保持角色原有性格与身份在平行世界中自然展开剧情互动）') + '\n' +
+      '- 请始终保持所选角色的性格、身份、语气与视角，结合上述 IF 故事设定与当前织梦剧情记录自然回应用户。';
+
+    var ltmList = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
+    var ltmSection = '';
+    if (ltmList.length > 0) {
+      var ltmLines = ltmList.map(function(vol, idx) {
+        var label = vol.volumeLabel || ('第' + (vol.volumeIndex || (idx + 1)) + '卷');
+        return '【' + label + '】\n' + String(vol.content || '').trim();
+      });
+      ltmSection =
+        '【当前织梦故事长期记忆（共 ' + ltmList.length + ' 卷）】\n' +
+        '以下为当前平行世界故事按发生顺序归档的历卷长期记忆，包含重要事件、人物行为、关键对话、关系变化与未解伏笔：\n' +
+        ltmLines.join('\n\n');
+    }
+
+    var stmList = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
+    var stmSection = '';
+    if (stmList.length > 0) {
+      var stmLines = stmList.map(function(item, idx) {
+        var num = item.index || (idx + 1);
+        return num + '. ' + String(item.content || '').trim();
+      });
+      stmSection =
+        '【当前织梦故事短期记忆（最近剧情记录 1～' + stmList.length + '）】\n' +
+        '以下为当前平行世界故事近期实际发生的人物行为、对话、事件与关系变化，请在推进剧情时保持前后连贯：\n' +
+        stmLines.join('\n');
+    }
+
+    var fullSystemPrompt = baseSystemPrompt
+      ? (baseSystemPrompt + '\n\n' + dreamSection)
+      : dreamSection;
+    if (ltmSection) {
+      fullSystemPrompt += '\n\n' + ltmSection;
+    }
+    if (stmSection) {
+      fullSystemPrompt += '\n\n' + stmSection;
+    }
+
+    var out = [{ role: 'system', content: fullSystemPrompt }];
+    var list = Array.isArray(historyBeforeTurn) ? historyBeforeTurn : [];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
+      if (m.error && !String(m.content || '').trim()) continue;
+      var text = String(m.content || '').trim();
+      if (!text) continue;
+      out.push({ role: m.role, content: text });
+    }
+    out.push({ role: 'user', content: String(userText || '') });
+    return out;
+  }
+
+  async function openDreamCreateStoryPage(page) {
     if (!page) return;
     var layer = page.querySelector('#aiw-dream-layer');
     if (!layer) {
@@ -831,6 +1251,731 @@
       page.appendChild(layer);
     }
     layer.hidden = false;
+
+    var chats = [];
+    try {
+      if (S() && typeof S().listChats === 'function') {
+        chats = await S().listChats();
+      } else if (Array.isArray(_state.chats)) {
+        chats = _state.chats.slice();
+      }
+      if (S() && typeof S().listPresets === 'function' && (!Array.isArray(_state.presets) || _state.presets.length === 0)) {
+        _state.presets = await S().listPresets();
+      }
+    } catch (_) {
+      chats = Array.isArray(_state.chats) ? _state.chats.slice() : [];
+    }
+
+    if (_dreamDraft.selectedChatId && !chats.some(function(c) { return c && c.id === _dreamDraft.selectedChatId; })) {
+      _dreamDraft.selectedChatId = '';
+    }
+    if (!_dreamDraft.selectedChatId && chats.length > 0) {
+      var activeMatch = _state.activeChatId && chats.find(function(c) { return c && c.id === _state.activeChatId; });
+      _dreamDraft.selectedChatId = activeMatch ? activeMatch.id : chats[0].id;
+    }
+
+    var chatListHtml = '';
+    if (chats.length === 0) {
+      chatListHtml = '<div class="aiw-picker-empty">暂无现有聊天记录，请先在知屿创建对话</div>';
+    } else {
+      chatListHtml =
+        '<div class="aiw-picker-list" id="aiw-dream-role-list" role="listbox" aria-label="选择聊天角色">' +
+          chats.map(function(chat) {
+            var isSelected = chat.id === _dreamDraft.selectedChatId;
+            var info = resolveDreamChatRoleInfo(chat);
+            var roleBadgeHtml = info.roleName
+              ? (' <span class="aiw-mini-badge">' + escapeHtml(info.roleName) + '</span>')
+              : '';
+            return (
+              '<button type="button" class="aiw-picker-item' + (isSelected ? ' is-selected' : '') + '" data-dream-chat-id="' + escapeHtml(chat.id) + '" role="option" aria-selected="' + (isSelected ? 'true' : 'false') + '">' +
+                '<span class="aiw-picker-icon">' + info.avatarHtml + '</span>' +
+                '<div class="aiw-picker-text">' +
+                  '<div class="aiw-picker-title">' + escapeHtml(info.title) + roleBadgeHtml + '</div>' +
+                  '<div class="aiw-picker-desc">' + escapeHtml(info.desc) + '</div>' +
+                '</div>' +
+                '<span class="aiw-picker-check">' + (isSelected ? '<i class="fa-solid fa-check"></i>' : '') + '</span>' +
+              '</button>'
+            );
+          }).join('') +
+        '</div>';
+    }
+
+    layer.innerHTML =
+      '<div class="aiw-st-topbar">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-dream-create-back-btn" title="返回织梦" aria-label="返回织梦">' +
+          '<i class="fa-solid fa-angle-left"></i>' +
+        '</button>' +
+        '<div class="aiw-st-topbar-title">开启新故事</div>' +
+        '<div class="aiw-st-topbar-spacer"></div>' +
+      '</div>' +
+      '<div class="aiw-st-scroll">' +
+        '<div class="aiw-st-group-title">1. 选择角色</div>' +
+        '<div class="aiw-st-card aiw-st-pad">' +
+          '<div class="aiw-field-head" style="margin-bottom:10px;">' +
+            '<span class="aiw-field-label" style="margin-bottom:0;">从知屿现有聊天中选择角色</span>' +
+            '<span class="aiw-char-meta">' + (chats.length ? ('共 ' + chats.length + ' 个聊天') : '暂无聊天') + '</span>' +
+          '</div>' +
+          chatListHtml +
+        '</div>' +
+
+        '<div class="aiw-st-group-title">2. IF 故事设定</div>' +
+        '<div class="aiw-st-card aiw-st-pad">' +
+          '<label class="aiw-field-label" for="aiw-dream-if-input">平行世界故事背景</label>' +
+          '<textarea class="aiw-field-textarea" id="aiw-dream-if-input" rows="5" placeholder="自由填写平行世界的故事背景、世界观或开场情境设定...">' + escapeHtml(_dreamDraft.ifStorySetting || '') + '</textarea>' +
+        '</div>' +
+
+        '<div style="padding:20px 0 12px;">' +
+          '<button type="button" class="aiw-st-btn-primary" id="aiw-dream-enter-btn" style="width:100%;height:44px;border-radius:14px;font-size:15px;font-weight:600;">进入织梦</button>' +
+        '</div>' +
+      '</div>';
+
+    var backBtn = layer.querySelector('#aiw-dream-create-back-btn');
+    if (backBtn) {
+      backBtn.addEventListener('click', function() {
+        var ta = layer.querySelector('#aiw-dream-if-input');
+        if (ta) _dreamDraft.ifStorySetting = ta.value || '';
+        openDreamWeavePage(page);
+      });
+    }
+
+    var ifInput = layer.querySelector('#aiw-dream-if-input');
+    if (ifInput) {
+      ifInput.addEventListener('input', function() {
+        _dreamDraft.ifStorySetting = ifInput.value || '';
+      });
+    }
+
+    var roleButtons = layer.querySelectorAll('[data-dream-chat-id]');
+    roleButtons.forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        var cid = btn.getAttribute('data-dream-chat-id') || '';
+        _dreamDraft.selectedChatId = cid;
+        roleButtons.forEach(function(itemBtn) {
+          var matched = itemBtn.getAttribute('data-dream-chat-id') === cid;
+          itemBtn.classList.toggle('is-selected', matched);
+          itemBtn.setAttribute('aria-selected', matched ? 'true' : 'false');
+          var checkEl = itemBtn.querySelector('.aiw-picker-check');
+          if (checkEl) {
+            checkEl.innerHTML = matched ? '<i class="fa-solid fa-check"></i>' : '';
+          }
+        });
+      });
+    });
+
+    var enterBtn = layer.querySelector('#aiw-dream-enter-btn');
+    if (enterBtn) {
+      enterBtn.addEventListener('click', async function() {
+        if (ifInput) _dreamDraft.ifStorySetting = ifInput.value || '';
+        if (!_dreamDraft.selectedChatId) {
+          notifyToast('请先选择一个聊天角色');
+          return;
+        }
+        var chosenChat = chats.find(function(c) { return c && c.id === _dreamDraft.selectedChatId; });
+        if (!chosenChat) {
+          notifyToast('请先选择一个有效的聊天角色');
+          return;
+        }
+        var info = resolveDreamChatRoleInfo(chosenChat);
+        var rawIfText = String(_dreamDraft.ifStorySetting || '').trim();
+        var firstLine = rawIfText.split(/\r?\n/)[0].trim();
+        var storyTitle = firstLine
+          ? (firstLine.length > 18 ? firstLine.slice(0, 18) + '…' : firstLine)
+          : ('平行世界 · ' + info.title);
+        var roleDisplayName = info.roleName
+          ? (info.title + '（' + info.roleName + '）')
+          : info.title;
+        var newSession = {
+          id: '',
+          sourceChatId: chosenChat.id,
+          chatId: chosenChat.id,
+          chatTitle: info.title,
+          roleName: roleDisplayName,
+          avatarHtml: info.avatarHtml,
+          presetSnapshot: info.preset,
+          preset: info.preset,
+          projectId: info.projectId,
+          modelOverride: info.modelOverride,
+          storyTitle: storyTitle,
+          ifStorySetting: rawIfText,
+          messages: [],
+          shortTermMemories: [],
+          longTermMemories: [],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          isStreaming: false,
+          abortController: null
+        };
+        await persistDreamStorySession(newSession);
+        _dreamDraft.ifStorySetting = '';
+        openDreamStoryChatPage(page, newSession);
+      });
+    }
+
+    requestAnimationFrame(function() {
+      layer.classList.add('open');
+    });
+  }
+
+  async function persistDreamStorySession(storySession) {
+    if (!storySession || !S() || typeof S().saveDreamStory !== 'function') return storySession;
+    try {
+      var rawMsgs = Array.isArray(storySession.messages) ? storySession.messages : [];
+      var cleanMsgs = [];
+      for (var i = 0; i < rawMsgs.length; i++) {
+        var m = rawMsgs[i];
+        if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
+        if (m.streaming && !String(m.content || '').trim() && !m.error) continue;
+        cleanMsgs.push({
+          id: m.id || ('dream_msg_' + Date.now() + '_' + i),
+          role: m.role,
+          content: String(m.content || ''),
+          error: m.error ? String(m.error) : '',
+          createdAt: Number(m.createdAt) || Date.now()
+        });
+      }
+      var cleanShortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
+      var cleanLongTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
+      storySession.shortTermMemories = cleanShortTermMemories;
+      storySession.longTermMemories = cleanLongTermMemories;
+      var saved = await S().saveDreamStory({
+        id: storySession.id || '',
+        sourceChatId: storySession.sourceChatId || storySession.chatId || '',
+        chatTitle: storySession.chatTitle || '',
+        roleName: storySession.roleName || '',
+        presetSnapshot: storySession.presetSnapshot || storySession.preset || null,
+        projectId: storySession.projectId || '',
+        modelOverride: storySession.modelOverride || '',
+        storyTitle: storySession.storyTitle || '',
+        ifStorySetting: storySession.ifStorySetting || '',
+        messages: cleanMsgs,
+        shortTermMemories: cleanShortTermMemories,
+        longTermMemories: cleanLongTermMemories,
+        createdAt: storySession.createdAt || Date.now()
+      });
+      if (saved && saved.id) {
+        storySession.id = saved.id;
+        storySession.createdAt = saved.createdAt;
+        storySession.updatedAt = saved.updatedAt;
+        storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(saved.shortTermMemories);
+        storySession.longTermMemories = normalizeLocalDreamLongTermMemories(saved.longTermMemories);
+      }
+    } catch (saveErr) {
+      console.warn('[AiWorkspace] persistDreamStorySession failed:', saveErr);
+    }
+    return storySession;
+  }
+
+  async function hydrateDreamStorySessionRole(storySession) {
+    if (!storySession) return storySession;
+    storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
+    storySession.longTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
+    if (!storySession.preset && storySession.presetSnapshot) {
+      storySession.preset = storySession.presetSnapshot;
+    }
+    var sourceCid = storySession.sourceChatId || storySession.chatId || '';
+    if (sourceCid && S() && typeof S().getChat === 'function') {
+      try {
+        var sourceChat = await S().getChat(sourceCid);
+        if (sourceChat) {
+          var info = resolveDreamChatRoleInfo(sourceChat);
+          if (!storySession.preset && info.preset) {
+            storySession.preset = info.preset;
+            storySession.presetSnapshot = info.preset;
+          }
+          if (!storySession.projectId && info.projectId) {
+            storySession.projectId = info.projectId;
+          }
+          if (!storySession.modelOverride && info.modelOverride) {
+            storySession.modelOverride = info.modelOverride;
+          }
+        }
+      } catch (_) {}
+    }
+    return storySession;
+  }
+
+  function openDreamStoryChatPage(page, storySession) {
+    if (!page || !storySession) return;
+    abortDreamStreamIfRunning();
+    _activeDreamSession = storySession;
+    hydrateDreamStorySessionRole(storySession);
+
+    var layer = page.querySelector('#aiw-dream-layer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'aiw-dream-layer';
+      layer.className = 'aiw-settings-layer aiw-dream-layer';
+      page.appendChild(layer);
+    }
+    layer.hidden = false;
+
+    var storyTitle = storySession.storyTitle || '织梦故事';
+    var roleName = storySession.roleName || storySession.chatTitle || '未命名角色';
+    var ifSettingText = String(storySession.ifStorySetting || '').trim();
+    if (!Array.isArray(storySession.messages)) {
+      storySession.messages = [];
+    }
+    storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
+    storySession.longTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
+
+    function renderSingleDreamMessageInnerHtml(m) {
+      if (m.role === 'user') {
+        return escapeHtml(m.content || '');
+      }
+      if (m.error && !String(m.content || '').trim()) {
+        return '<span style="color:#ef4444;">' + escapeHtml(m.error) + '</span>';
+      }
+      var text = String(m.content || '');
+      if (m.streaming && !text) {
+        return '<span style="color:var(--aiw-hint);">正在推演剧情…</span>';
+      }
+      var html = typeof renderMarkdownHtml === 'function'
+        ? renderMarkdownHtml(text)
+        : escapeHtml(text);
+      if (m.error) {
+        html += '<div style="margin-top:6px;font-size:12px;color:#ef4444;">' + escapeHtml(m.error) + '</div>';
+      }
+      return html;
+    }
+
+    function renderLongTermMemoryCardHtml() {
+      var ltmList = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
+      var listInnerHtml = '';
+      if (ltmList.length === 0) {
+        listInnerHtml =
+          '<div style="font-size:12.5px;color:var(--aiw-hint);">暂无长期记忆，当短期记忆累计达到 10 条时将自动整合并按第 1 卷、第 2 卷…归档保存。</div>';
+      } else {
+        listInnerHtml =
+          '<div style="display:flex;flex-direction:column;gap:8px;">' +
+            ltmList.map(function(entry, idx) {
+              var volLabel = entry.volumeLabel || ('第' + (entry.volumeIndex || (idx + 1)) + '卷');
+              return (
+                '<div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.55);border:1px solid var(--aiw-border);font-size:12.5px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
+                  '<div style="font-weight:600;color:var(--aiw-pink-deep);margin-bottom:3px;">' + escapeHtml(volLabel) + '</div>' +
+                  '<div>' + escapeHtml(entry.content || '') + '</div>' +
+                '</div>'
+              );
+            }).join('') +
+          '</div>';
+      }
+      return (
+        '<div class="aiw-st-card aiw-st-pad" id="aiw-dream-ltm-card" style="margin-bottom:12px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
+            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-book-bookmark"></i> 故事长期记忆</span>' +
+            '<span class="aiw-char-meta">已归档 ' + ltmList.length + ' 卷</span>' +
+          '</div>' +
+          listInnerHtml +
+        '</div>'
+      );
+    }
+
+    function renderShortTermMemoryCardHtml() {
+      var stmList = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
+      var listInnerHtml = '';
+      if (stmList.length === 0) {
+        listInnerHtml =
+          '<div style="font-size:12.5px;color:var(--aiw-hint);">暂无短期记忆，每轮剧情对话结束后将自动生成并按 1～10 编号保留最近 10 条。</div>';
+      } else {
+        listInnerHtml =
+          '<div style="display:flex;flex-direction:column;gap:6px;">' +
+            stmList.map(function(entry, idx) {
+              var num = entry.index || (idx + 1);
+              return (
+                '<div style="font-size:12.5px;line-height:1.55;color:var(--aiw-text);word-break:break-word;">' +
+                  '<strong style="color:var(--aiw-pink-deep);margin-right:4px;">' + num + '.</strong>' +
+                  escapeHtml(entry.content || '') +
+                '</div>'
+              );
+            }).join('') +
+          '</div>';
+      }
+      return (
+        '<div class="aiw-st-card aiw-st-pad" id="aiw-dream-stm-card" style="margin-bottom:12px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
+            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-regular fa-bookmark"></i> 故事短期记忆</span>' +
+            '<span class="aiw-char-meta">' + stmList.length + ' / 10</span>' +
+          '</div>' +
+          listInnerHtml +
+        '</div>'
+      );
+    }
+
+    function renderStoryMessagesHtml() {
+      var settingCardHtml =
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">' +
+            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-wand-magic-sparkles"></i> IF 故事设定</span>' +
+            '<span class="aiw-char-meta">角色：' + escapeHtml(roleName) + '</span>' +
+          '</div>' +
+          '<div style="font-size:13.5px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
+            escapeHtml(ifSettingText || '（未填写额外背景设定，按默认平行世界展开）') +
+          '</div>' +
+        '</div>' +
+        renderLongTermMemoryCardHtml() +
+        renderShortTermMemoryCardHtml();
+
+      if (storySession.messages.length === 0) {
+        return (
+          settingCardHtml +
+          '<div class="aiw-picker-empty" id="aiw-dream-story-empty" style="margin-top:8px;">' +
+            '独立剧情空间已就绪，在下方输入消息即可开始故事互动' +
+          '</div>'
+        );
+      }
+
+      var rowsHtml = storySession.messages.map(function(m) {
+        var isUser = m.role === 'user';
+        return (
+          '<div class="aiw-msg-row ' + (isUser ? 'is-user' : 'is-assistant') + '" data-dream-msg-id="' + escapeHtml(m.id || '') + '">' +
+            '<div class="aiw-msg-bubble' + (!isUser ? ' aiw-md-body' : '') + '">' + renderSingleDreamMessageInnerHtml(m) + '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      return settingCardHtml + '<div class="aiw-message-list">' + rowsHtml + '</div>';
+    }
+
+    layer.innerHTML =
+      '<div class="aiw-st-topbar" style="border-bottom:1px solid var(--aiw-border);">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-dream-story-back-btn" title="返回织梦首页" aria-label="返回织梦首页">' +
+          '<i class="fa-solid fa-angle-left"></i>' +
+        '</button>' +
+        '<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">' +
+          '<div class="aiw-st-topbar-title" style="flex:unset;width:100%;font-size:15.5px;">' + escapeHtml(storyTitle) + '</div>' +
+          '<div style="font-size:11.5px;color:var(--aiw-hint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:2px;">角色：' + escapeHtml(roleName) + '</div>' +
+        '</div>' +
+        '<div class="aiw-st-topbar-spacer"></div>' +
+      '</div>' +
+      '<div class="aiw-main" id="aiw-dream-story-main">' +
+        renderStoryMessagesHtml() +
+      '</div>' +
+      '<div class="aiw-composer-wrap">' +
+        '<div class="aiw-composer">' +
+          '<textarea class="aiw-input" id="aiw-dream-story-input" rows="1" placeholder="输入剧情对话或行动..." aria-label="输入剧情消息"></textarea>' +
+          '<div class="aiw-composer-actions">' +
+            '<button type="button" class="aiw-send-btn" id="aiw-dream-story-send-btn" title="发送" aria-label="发送">' +
+              '<i class="fa-solid fa-arrow-up"></i>' +
+            '</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    var backBtn = layer.querySelector('#aiw-dream-story-back-btn');
+    if (backBtn) {
+      backBtn.addEventListener('click', async function() {
+        abortDreamStreamIfRunning(storySession);
+        await persistDreamStorySession(storySession);
+        openDreamWeavePage(page);
+      });
+    }
+
+    var mainEl = layer.querySelector('#aiw-dream-story-main');
+    var inputEl = layer.querySelector('#aiw-dream-story-input');
+    var sendBtn = layer.querySelector('#aiw-dream-story-send-btn');
+
+    if (mainEl && storySession.messages.length > 0) {
+      requestAnimationFrame(function() {
+        mainEl.scrollTop = mainEl.scrollHeight;
+      });
+    }
+
+    function updateStreamingDreamBubble(msgObj) {
+      if (!mainEl || !msgObj) return;
+      var rowEl = mainEl.querySelector('[data-dream-msg-id="' + msgObj.id + '"]');
+      if (!rowEl) {
+        mainEl.innerHTML = renderStoryMessagesHtml();
+        mainEl.scrollTop = mainEl.scrollHeight;
+        return;
+      }
+      var bubbleEl = rowEl.querySelector('.aiw-msg-bubble');
+      if (bubbleEl) {
+        bubbleEl.innerHTML = renderSingleDreamMessageInnerHtml(msgObj);
+      }
+      mainEl.scrollTop = mainEl.scrollHeight;
+    }
+
+    function refreshDreamMemoryCardsDom() {
+      if (!mainEl) return;
+      var existingLtmCard = mainEl.querySelector('#aiw-dream-ltm-card');
+      if (existingLtmCard) {
+        var tempLtmWrap = document.createElement('div');
+        tempLtmWrap.innerHTML = renderLongTermMemoryCardHtml();
+        var nextLtmCard = tempLtmWrap.firstElementChild;
+        if (nextLtmCard) {
+          existingLtmCard.replaceWith(nextLtmCard);
+        }
+      }
+      var existingStmCard = mainEl.querySelector('#aiw-dream-stm-card');
+      if (existingStmCard) {
+        var tempStmWrap = document.createElement('div');
+        tempStmWrap.innerHTML = renderShortTermMemoryCardHtml();
+        var nextStmCard = tempStmWrap.firstElementChild;
+        if (nextStmCard) {
+          existingStmCard.replaceWith(nextStmCard);
+        }
+      }
+    }
+
+    async function handleSendStoryMessage() {
+      if (!inputEl) return;
+      if (storySession.isStreaming) {
+        notifyToast('正在生成剧情回复，请稍候');
+        return;
+      }
+      var text = String(inputEl.value || '').trim();
+      if (!text) return;
+
+      var historyBeforeTurn = storySession.messages.slice();
+      var now = Date.now();
+      var userMsg = {
+        id: 'dream_user_' + now,
+        role: 'user',
+        content: text,
+        createdAt: now
+      };
+      var assistantMsg = {
+        id: 'dream_ai_' + (now + 1),
+        role: 'assistant',
+        content: '',
+        streaming: true,
+        error: '',
+        createdAt: now + 1
+      };
+
+      storySession.messages.push(userMsg);
+      storySession.messages.push(assistantMsg);
+
+      inputEl.value = '';
+      inputEl.style.height = 'auto';
+      if (mainEl) {
+        mainEl.innerHTML = renderStoryMessagesHtml();
+        mainEl.scrollTop = mainEl.scrollHeight;
+      }
+
+      await persistDreamStorySession(storySession);
+
+      if (!AI() || typeof AI().resolveEffectiveApiConfig !== 'function' || typeof AI().streamChatCompletion !== 'function') {
+        assistantMsg.streaming = false;
+        assistantMsg.error = 'AI 模块尚未就绪，请稍后重试。';
+        updateStreamingDreamBubble(assistantMsg);
+        await persistDreamStorySession(storySession);
+        return;
+      }
+
+      var effectiveApi = null;
+      try {
+        effectiveApi = await AI().resolveEffectiveApiConfig({
+          chatModel: storySession.modelOverride || ''
+        });
+      } catch (cfgErr) {
+        effectiveApi = null;
+      }
+
+      if (!effectiveApi || !effectiveApi.configured) {
+        assistantMsg.streaming = false;
+        assistantMsg.error = '尚未完成模型 API 配置，请先在知屿设置中心配置 API Key 与模型。';
+        updateStreamingDreamBubble(assistantMsg);
+        await persistDreamStorySession(storySession);
+        return;
+      }
+
+      await hydrateDreamStorySessionRole(storySession);
+
+      var personalization = _state.personalization || null;
+      if (!personalization && S() && typeof S().getPersonalization === 'function') {
+        try {
+          personalization = await S().getPersonalization();
+        } catch (_) {}
+      }
+
+      var projectInstructions = '';
+      if (storySession.projectId && S() && typeof S().getProject === 'function') {
+        try {
+          var projObj = await S().getProject(storySession.projectId);
+          if (projObj && projObj.instructions) {
+            projectInstructions = String(projObj.instructions).trim();
+          }
+        } catch (_) {}
+      }
+
+      var matchedWorldBookEntries = [];
+      if (storySession.preset && typeof AI().matchWorldBooksForReply === 'function') {
+        try {
+          var wbRes = await AI().matchWorldBooksForReply({
+            preset: storySession.preset,
+            messages: historyBeforeTurn,
+            userInput: text
+          });
+          if (wbRes && Array.isArray(wbRes.matchedEntries)) {
+            matchedWorldBookEntries = wbRes.matchedEntries;
+          }
+        } catch (_) {}
+      }
+
+      var promptMessages = buildDreamStoryPromptMessages(
+        storySession,
+        historyBeforeTurn,
+        text,
+        matchedWorldBookEntries,
+        personalization,
+        projectInstructions
+      );
+
+      var controller = new AbortController();
+      storySession.isStreaming = true;
+      storySession.abortController = controller;
+      if (sendBtn) sendBtn.disabled = true;
+      var turnCompletedWithReply = false;
+
+      try {
+        var res = await AI().streamChatCompletion({
+          apiConfig: effectiveApi,
+          model: effectiveApi.model,
+          temperature: effectiveApi.temperature,
+          messages: promptMessages,
+          signal: controller.signal,
+          onDelta: function(_, fullText) {
+            assistantMsg.content = fullText;
+            if (_activeDreamSession === storySession) {
+              updateStreamingDreamBubble(assistantMsg);
+            }
+          }
+        });
+        assistantMsg.streaming = false;
+        assistantMsg.content = (res && res.content) || assistantMsg.content || '';
+        if (!String(assistantMsg.content || '').trim()) {
+          assistantMsg.error = '模型未返回任何文本内容，请检查模型配置或稍后重试。';
+        } else {
+          turnCompletedWithReply = true;
+        }
+      } catch (err) {
+        assistantMsg.streaming = false;
+        if (err && err.name === 'AbortError') {
+          if (!String(assistantMsg.content || '').trim()) {
+            assistantMsg.error = '已中断生成';
+          }
+        } else {
+          var errText = (err && err.message) ? String(err.message) : '请求失败，请检查网络或 API 配置';
+          assistantMsg.error = sanitizeErrorText(errText);
+        }
+      } finally {
+        storySession.isStreaming = false;
+        storySession.abortController = null;
+        if (sendBtn) sendBtn.disabled = false;
+        await persistDreamStorySession(storySession);
+        if (_activeDreamSession === storySession) {
+          updateStreamingDreamBubble(assistantMsg);
+        }
+      }
+
+      if (turnCompletedWithReply) {
+        await generateDreamTurnShortTermMemory(storySession, text, assistantMsg.content, effectiveApi);
+        if (_activeDreamSession === storySession) {
+          refreshDreamMemoryCardsDom();
+        }
+        if (Array.isArray(storySession.shortTermMemories) && storySession.shortTermMemories.length >= 10) {
+          var archivedOk = await archiveDreamShortTermToLongTermMemory(storySession, effectiveApi);
+          if (archivedOk && _activeDreamSession === storySession) {
+            refreshDreamMemoryCardsDom();
+          }
+        }
+      }
+    }
+
+    if (inputEl) {
+      inputEl.addEventListener('input', function() {
+        inputEl.style.height = 'auto';
+        inputEl.style.height = Math.min(inputEl.scrollHeight, 116) + 'px';
+      });
+      inputEl.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          handleSendStoryMessage();
+        }
+      });
+    }
+
+    if (sendBtn) {
+      sendBtn.addEventListener('click', handleSendStoryMessage);
+    }
+
+    requestAnimationFrame(function() {
+      layer.classList.add('open');
+    });
+  }
+
+  async function openDreamWeavePage(page) {
+    if (!page) return;
+    abortDreamStreamIfRunning();
+    _activeDreamSession = null;
+
+    var layer = page.querySelector('#aiw-dream-layer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'aiw-dream-layer';
+      layer.className = 'aiw-settings-layer aiw-dream-layer';
+      page.appendChild(layer);
+    }
+    layer.hidden = false;
+
+    var savedStories = [];
+    try {
+      if (S() && typeof S().listDreamStories === 'function') {
+        savedStories = await S().listDreamStories();
+      }
+    } catch (_) {
+      savedStories = [];
+    }
+
+    var bodyHtml = '';
+    if (savedStories.length === 0) {
+      bodyHtml =
+        '<div class="aiw-dream-stage" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:24px;">' +
+          '<h1 style="font-size:24px;font-weight:700;color:var(--aiw-text);margin:0;">织梦</h1>' +
+          '<button type="button" class="aiw-st-btn-primary" id="aiw-dream-start-story-btn" style="padding:10px 24px;border-radius:999px;font-size:14px;">开启新故事</button>' +
+        '</div>';
+    } else {
+      var storiesListHtml = savedStories.map(function(story) {
+        var msgCount = Array.isArray(story.messages) ? story.messages.length : 0;
+        var lastMsg = msgCount > 0 ? story.messages[msgCount - 1] : null;
+        var previewText = (lastMsg && String(lastMsg.content || '').trim())
+          ? String(lastMsg.content).trim()
+          : (String(story.ifStorySetting || '').trim() || '点击继续剧情对话');
+        if (previewText.length > 56) {
+          previewText = previewText.slice(0, 56) + '…';
+        }
+        return (
+          '<button type="button" class="aiw-picker-item" data-dream-save-id="' + escapeHtml(story.id) + '">' +
+            '<span class="aiw-picker-icon"><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--aiw-pink-deep);"></i></span>' +
+            '<div class="aiw-picker-text">' +
+              '<div class="aiw-picker-title">' +
+                escapeHtml(story.storyTitle || '织梦故事') +
+                ' <span class="aiw-mini-badge">' + escapeHtml(story.roleName || story.chatTitle || '角色') + '</span>' +
+              '</div>' +
+              '<div class="aiw-picker-desc">' +
+                escapeHtml(previewText) + ' · 共 ' + msgCount + ' 条消息' +
+              '</div>' +
+            '</div>' +
+            '<span class="aiw-st-row-arrow"><i class="fa-solid fa-angle-right"></i></span>' +
+          '</button>'
+        );
+      }).join('');
+
+      bodyHtml =
+        '<div class="aiw-st-scroll">' +
+          '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px 16px 14px;">' +
+            '<h1 style="font-size:24px;font-weight:700;color:var(--aiw-text);margin:0;">织梦</h1>' +
+            '<button type="button" class="aiw-st-btn-primary" id="aiw-dream-start-story-btn" style="padding:10px 24px;border-radius:999px;font-size:14px;">开启新故事</button>' +
+          '</div>' +
+          '<div class="aiw-st-group-title">已有故事存档（' + savedStories.length + '）</div>' +
+          '<div class="aiw-st-card aiw-st-pad">' +
+            '<div class="aiw-picker-list">' +
+              storiesListHtml +
+            '</div>' +
+          '</div>' +
+        '</div>';
+    }
+
     layer.innerHTML =
       '<div class="aiw-st-topbar">' +
         '<button type="button" class="aiw-circle-btn" id="aiw-dream-back-btn" title="返回" aria-label="返回">' +
@@ -839,10 +1984,7 @@
         '<div class="aiw-st-topbar-title">织梦</div>' +
         '<div class="aiw-st-topbar-spacer"></div>' +
       '</div>' +
-      '<div class="aiw-dream-stage" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:24px;">' +
-        '<h1 style="font-size:24px;font-weight:700;color:var(--aiw-text);margin:0;">织梦</h1>' +
-        '<button type="button" class="aiw-st-btn-primary" id="aiw-dream-start-story-btn" style="padding:10px 24px;border-radius:999px;font-size:14px;">开启新故事</button>' +
-      '</div>';
+      bodyHtml;
 
     var backBtn = layer.querySelector('#aiw-dream-back-btn');
     if (backBtn) {
@@ -850,6 +1992,29 @@
         closeDreamWeavePage(page);
       });
     }
+
+    var startStoryBtn = layer.querySelector('#aiw-dream-start-story-btn');
+    if (startStoryBtn) {
+      startStoryBtn.addEventListener('click', function() {
+        openDreamCreateStoryPage(page);
+      });
+    }
+
+    layer.querySelectorAll('[data-dream-save-id]').forEach(function(btn) {
+      btn.addEventListener('click', async function() {
+        var sid = btn.getAttribute('data-dream-save-id') || '';
+        if (!sid) return;
+        var loaded = (S() && typeof S().getDreamStory === 'function')
+          ? await S().getDreamStory(sid)
+          : savedStories.find(function(item) { return item && item.id === sid; });
+        if (!loaded) {
+          notifyToast('未找到该故事存档');
+          return;
+        }
+        await hydrateDreamStorySessionRole(loaded);
+        openDreamStoryChatPage(page, loaded);
+      });
+    });
 
     requestAnimationFrame(function() {
       layer.classList.add('open');

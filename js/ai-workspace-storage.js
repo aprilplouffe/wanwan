@@ -38,7 +38,9 @@
     GLOBAL_DOC_PREFIX: 'aiw_global_doc:',
     GLOBAL_TAG_LIST: 'aiw_global_tag_list_v1',
     FILE_ASSET_PREFIX: 'aiw_file_asset:',
-    FILE_ASSET_HASH_INDEX: 'aiw_file_asset_hash_index'
+    FILE_ASSET_HASH_INDEX: 'aiw_file_asset_hash_index',
+    DREAM_STORY_IDS: 'aiw_dream_story_ids',
+    DREAM_STORY_PREFIX: 'aiw_dream_story:'
   };
 
   var MEMORY_STRATEGY_PRESETS = {
@@ -5292,8 +5294,245 @@
     resolveGlobalLibraryAccess: resolveGlobalLibraryAccess,
     listGlobalDocumentManifest: listGlobalDocumentManifest,
     searchGlobalDocuments: searchGlobalDocuments,
-    readGlobalDocumentSegment: readGlobalDocumentSegment
+    readGlobalDocumentSegment: readGlobalDocumentSegment,
+    listDreamStories: listDreamStories,
+    getDreamStory: getDreamStory,
+    saveDreamStory: saveDreamStory,
+    appendDreamStoryShortTermMemory: appendDreamStoryShortTermMemory,
+    normalizeDreamShortTermMemories: normalizeDreamShortTermMemories,
+    normalizeDreamLongTermMemories: normalizeDreamLongTermMemories,
+    archiveDreamStoryLongTermMemory: archiveDreamStoryLongTermMemory
   };
+
+  // ===== 织梦（Dream Weave）独立故事存档存储实现（与原聊天及记忆完全隔离） =====
+  var DREAM_SHORT_TERM_MEMORY_MAX = 10;
+
+  function generateDreamStoryId() {
+    return 'dream_story_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function normalizeDreamShortTermMemories(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    var now = Date.now();
+    var valid = [];
+    for (var i = 0; i < rawList.length; i++) {
+      var item = rawList[i];
+      var text = '';
+      var id = '';
+      var createdAt = now;
+      if (typeof item === 'string') {
+        text = item.trim();
+      } else if (item && typeof item === 'object') {
+        text = String(item.content || item.text || '').trim();
+        id = String(item.id || '').trim();
+        createdAt = Number(item.createdAt) || now;
+      }
+      if (!text) continue;
+      valid.push({
+        id: id || ('dream_stm_' + now + '_' + i),
+        content: text,
+        createdAt: createdAt
+      });
+    }
+    if (valid.length > DREAM_SHORT_TERM_MEMORY_MAX) {
+      valid = valid.slice(valid.length - DREAM_SHORT_TERM_MEMORY_MAX);
+    }
+    return valid.map(function(entry, idx) {
+      return {
+        index: idx + 1,
+        id: entry.id,
+        content: entry.content,
+        createdAt: entry.createdAt
+      };
+    });
+  }
+
+  function normalizeDreamLongTermMemories(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    var now = Date.now();
+    var valid = [];
+    for (var i = 0; i < rawList.length; i++) {
+      var item = rawList[i];
+      var text = '';
+      var id = '';
+      var createdAt = now;
+      var sourceCount = 10;
+      if (typeof item === 'string') {
+        text = item.trim();
+      } else if (item && typeof item === 'object') {
+        text = String(item.content || item.text || item.summary || '').trim();
+        id = String(item.id || '').trim();
+        createdAt = Number(item.createdAt) || now;
+        sourceCount = Number(item.sourceCount) || 10;
+      }
+      if (!text) continue;
+      valid.push({
+        id: id || ('dream_ltm_' + now + '_' + i),
+        content: text,
+        sourceCount: sourceCount,
+        createdAt: createdAt
+      });
+    }
+    return valid.map(function(entry, idx) {
+      var volNum = idx + 1;
+      return {
+        volumeIndex: volNum,
+        volumeLabel: '第' + volNum + '卷',
+        id: entry.id,
+        content: entry.content,
+        sourceCount: entry.sourceCount,
+        createdAt: entry.createdAt
+      };
+    });
+  }
+
+  function normalizeDreamStoryRecord(raw, forcedId) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var now = Date.now();
+    var id = String(forcedId || src.id || generateDreamStoryId()).trim() || generateDreamStoryId();
+    var rawMsgs = Array.isArray(src.messages) ? src.messages : [];
+    var messages = [];
+    for (var i = 0; i < rawMsgs.length; i++) {
+      var m = rawMsgs[i];
+      if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
+      messages.push({
+        id: String(m.id || ('dream_msg_' + now + '_' + i)),
+        role: m.role,
+        content: String(m.content || ''),
+        error: m.error ? String(m.error) : '',
+        createdAt: Number(m.createdAt) || now
+      });
+    }
+    var sourceChatId = String(src.sourceChatId || src.chatId || '').trim();
+    var chatTitle = String(src.chatTitle || '新对话').trim() || '新对话';
+    var roleName = String(src.roleName || chatTitle).trim() || chatTitle;
+    var ifStorySetting = String(src.ifStorySetting || '').trim();
+    var storyTitle = String(src.storyTitle || '').trim();
+    if (!storyTitle) {
+      var firstLine = ifStorySetting.split(/\r?\n/)[0].trim();
+      storyTitle = firstLine
+        ? (firstLine.length > 18 ? firstLine.slice(0, 18) + '…' : firstLine)
+        : ('平行世界 · ' + chatTitle);
+    }
+    var presetSnapshot = (src.presetSnapshot && typeof src.presetSnapshot === 'object')
+      ? deepClone(src.presetSnapshot)
+      : ((src.preset && typeof src.preset === 'object') ? deepClone(src.preset) : null);
+    var shortTermMemories = normalizeDreamShortTermMemories(src.shortTermMemories);
+    var longTermMemories = normalizeDreamLongTermMemories(src.longTermMemories);
+
+    return {
+      id: id,
+      sourceChatId: sourceChatId,
+      chatId: sourceChatId,
+      chatTitle: chatTitle,
+      roleName: roleName,
+      presetSnapshot: presetSnapshot,
+      preset: presetSnapshot,
+      projectId: String(src.projectId || '').trim(),
+      modelOverride: String(src.modelOverride || '').trim(),
+      storyTitle: storyTitle,
+      ifStorySetting: ifStorySetting,
+      messages: messages,
+      shortTermMemories: shortTermMemories,
+      longTermMemories: longTermMemories,
+      createdAt: Number(src.createdAt) || now,
+      updatedAt: Number(src.updatedAt) || now
+    };
+  }
+
+  async function listDreamStoryIds() {
+    var ids = await dbGetConfig(KEYS.DREAM_STORY_IDS);
+    if (!Array.isArray(ids)) return [];
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < ids.length; i++) {
+      var sid = String(ids[i] || '').trim();
+      if (!sid || seen[sid]) continue;
+      seen[sid] = true;
+      out.push(sid);
+    }
+    return out;
+  }
+
+  async function getDreamStory(storyId) {
+    var sid = String(storyId || '').trim();
+    if (!sid) return null;
+    var saved = await dbGetConfig(KEYS.DREAM_STORY_PREFIX + sid);
+    if (!saved || typeof saved !== 'object') return null;
+    return normalizeDreamStoryRecord(saved, sid);
+  }
+
+  async function listDreamStories() {
+    var ids = await listDreamStoryIds();
+    var list = [];
+    for (var i = 0; i < ids.length; i++) {
+      var item = await getDreamStory(ids[i]);
+      if (item) list.push(item);
+    }
+    list.sort(function(a, b) {
+      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+    });
+    return list;
+  }
+
+  async function saveDreamStory(patch) {
+    var src = patch && typeof patch === 'object' ? patch : {};
+    var sid = String(src.id || '').trim();
+    var existing = sid ? await getDreamStory(sid) : null;
+    var now = Date.now();
+    var merged = Object.assign({}, existing || {}, src, {
+      id: sid || (existing && existing.id) || generateDreamStoryId(),
+      createdAt: (existing && existing.createdAt) || Number(src.createdAt) || now,
+      updatedAt: now
+    });
+    var normalized = normalizeDreamStoryRecord(merged, merged.id);
+    await dbPutConfig(KEYS.DREAM_STORY_PREFIX + normalized.id, normalized);
+    var ids = await listDreamStoryIds();
+    if (ids.indexOf(normalized.id) === -1) {
+      ids.unshift(normalized.id);
+      await dbPutConfig(KEYS.DREAM_STORY_IDS, ids);
+    }
+    return normalized;
+  }
+
+  async function appendDreamStoryShortTermMemory(storyId, memoryContent) {
+    var sid = String(storyId || '').trim();
+    var content = String(memoryContent || '').trim();
+    if (!sid || !content) return null;
+    var existing = await getDreamStory(sid);
+    if (!existing) return null;
+    var list = Array.isArray(existing.shortTermMemories) ? existing.shortTermMemories.slice() : [];
+    list.push({
+      id: 'dream_stm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      content: content,
+      createdAt: Date.now()
+    });
+    return await saveDreamStory(Object.assign({}, existing, {
+      shortTermMemories: normalizeDreamShortTermMemories(list)
+    }));
+  }
+
+  async function archiveDreamStoryLongTermMemory(storyId, volumeContent, sourceCount) {
+    var sid = String(storyId || '').trim();
+    var content = String(volumeContent || '').trim();
+    if (!sid || !content) return null;
+    var existing = await getDreamStory(sid);
+    if (!existing) return null;
+    var ltmList = Array.isArray(existing.longTermMemories) ? existing.longTermMemories.slice() : [];
+    var nextVolIndex = ltmList.length + 1;
+    ltmList.push({
+      volumeIndex: nextVolIndex,
+      volumeLabel: '第' + nextVolIndex + '卷',
+      id: 'dream_ltm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      content: content,
+      sourceCount: Number(sourceCount) || 10,
+      createdAt: Date.now()
+    });
+    return await saveDreamStory(Object.assign({}, existing, {
+      longTermMemories: normalizeDreamLongTermMemories(ltmList),
+      shortTermMemories: []
+    }));
+  }
 
   // ===== 项目基础管理存储实现（8-A1） =====
   function generateProjectId() {
