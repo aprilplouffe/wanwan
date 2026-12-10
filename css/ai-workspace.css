@@ -8281,4 +8281,209 @@
   }
 }
 
+/* ===== 织梦聊天头像布局与界面美化头像设置 ===== */
+#aiw-dream-story-main .aiw-msg-row.is-assistant.has-dream-avatar,
+#aiw-dream-app-preview-main .aiw-msg-row.is-assistant.has-dream-avatar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 6px;
+  align-items: start;
+}
+
+#aiw-dream-story-main .aiw-msg-row.is-assistant.has-dream-avatar > .aiw-msg-avatar,
+#aiw-dream-app-preview-main .aiw-msg-row.is-assistant.has-dream-avatar > .aiw-msg-avatar {
+  grid-column: 1;
+  grid-row: 1 / span 8;
+  align-self: start;
+}
+
+#aiw-dream-story-main .aiw-msg-row.is-assistant.has-dream-avatar > :not(.aiw-msg-avatar),
+#aiw-dream-app-preview-main .aiw-msg-row.is-assistant.has-dream-avatar > :not(.aiw-msg-avatar) {
+  grid-column: 2;
+  justify-self: start;
+}
+
+#aiw-dream-story-main .aiw-msg-row.is-user.has-dream-avatar,
+#aiw-dream-app-preview-main .aiw-msg-row.is-user.has-dream-avatar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+  row-gap: 6px;
+  align-items: start;
+}
+
+#aiw-dream-story-main .aiw-msg-row.is-user.has-dream-avatar > .aiw-msg-avatar,
+#aiw-dream-app-preview-main .aiw-msg-row.is-user.has-dream-avatar > .aiw-msg-avatar {
+  grid-column: 2;
+  grid-row: 1 / span 8;
+  align-self: start;
+}
+
+#aiw-dream-story-main .aiw-msg-row.is-user.has-dream-avatar > :not(.aiw-msg-avatar),
+#aiw-dream-app-preview-main .aiw-msg-row.is-user.has-dream-avatar > :not(.aiw-msg-avatar) {
+  grid-column: 1;
+  justify-self: end;
+}
+
+#aiw-dream-story-main .aiw-msg-avatar,
+#aiw-dream-app-preview-main .aiw-msg-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(177, 155, 228, 0.16);
+  border: 1px solid rgba(177, 155, 228, 0.32);
+  color: #7c5cbf;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+  user-select: none;
+}
+
+#aiw-dream-story-main .aiw-msg-avatar.is-user-avatar,
+#aiw-dream-app-preview-main .aiw-msg-avatar.is-user-avatar {
+  background: linear-gradient(135deg, rgba(167, 139, 250, 0.22), rgba(139, 92, 246, 0.14));
+  border-color: rgba(139, 92, 246, 0.35);
+  color: #6d28d9;
+}
+
+#aiw-dream-story-main .aiw-msg-avatar.is-ai-avatar,
+#aiw-dream-app-preview-main .aiw-msg-avatar.is-ai-avatar {
+  background: linear-gradient(135deg, rgba(244, 114, 182, 0.18), rgba(167, 139, 250, 0.18));
+  border-color: rgba(177, 155, 228, 0.38);
+  color: #7e22ce;
+}
+
+#aiw-dream-story-main .aiw-msg-avatar-img,
+#aiw-dream-app-preview-main .aiw-msg-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+#aiw-dream-story-main .aiw-msg-avatar-placeholder,
+#aiw-dream-app-preview-main .aiw-msg-avatar-placeholder {
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 界面美化 → 聊天头像配置卡片 */
+.aiw-dream-avatar-config-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+
+.aiw-dream-avatar-card {
+  border: 1px solid var(--aiw-border, rgba(148, 163, 184, 0.22));
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--aiw-surface-2, rgba(248, 250, 252, 0.72));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aiw-dream-avatar-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.aiw-dream-avatar-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, rgba(177, 155, 228, 0.22), rgba(139, 92, 246, 0.12));
+  border: 1px solid rgba(177, 155, 228, 0.38);
+  color: #6d28d9;
+  font-size: 16px;
+}
+
+.aiw-dream-avatar-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.aiw-dream-avatar-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.aiw-dream-avatar-role-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.aiw-dream-avatar-role-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aiw-text, #1e293b);
+}
+
+.aiw-dream-avatar-source-badge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(177, 155, 228, 0.16);
+  color: var(--aiw-accent, #7c5cbf);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.aiw-dream-avatar-name {
+  font-size: 11.5px;
+  color: var(--aiw-hint, #64748b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aiw-dream-avatar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aiw-dream-avatar-url-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aiw-dream-avatar-url-row .aiw-field-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  padding: 6px 9px;
+}
+
+@media (max-width: 640px) {
+  .aiw-dream-avatar-config-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 

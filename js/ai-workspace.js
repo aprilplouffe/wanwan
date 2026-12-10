@@ -942,6 +942,41 @@
       fontName = '';
       fontFamily = '';
     }
+    var showAvatars = src.showAvatars === true;
+    var rawUserAvatarSourceType = String(src.userAvatarSourceType || '').trim().toLowerCase();
+    var userAvatarSourceType = (rawUserAvatarSourceType === 'upload' || rawUserAvatarSourceType === 'url') ? rawUserAvatarSourceType : '';
+    var userAvatarAssetId = String(src.userAvatarAssetId || '').trim();
+    var userAvatarUrl = String(src.userAvatarUrl || '').trim();
+    var userAvatarName = String(src.userAvatarName || '').trim();
+    if (!userAvatarSourceType) {
+      if (userAvatarAssetId) userAvatarSourceType = 'upload';
+      else if (userAvatarUrl) userAvatarSourceType = 'url';
+    }
+    if (userAvatarSourceType === 'upload' && !userAvatarAssetId) {
+      userAvatarSourceType = '';
+      userAvatarName = '';
+    } else if (userAvatarSourceType === 'url' && !userAvatarUrl) {
+      userAvatarSourceType = '';
+      userAvatarName = '';
+    }
+
+    var rawAiAvatarSourceType = String(src.aiAvatarSourceType || '').trim().toLowerCase();
+    var aiAvatarSourceType = (rawAiAvatarSourceType === 'upload' || rawAiAvatarSourceType === 'url') ? rawAiAvatarSourceType : '';
+    var aiAvatarAssetId = String(src.aiAvatarAssetId || '').trim();
+    var aiAvatarUrl = String(src.aiAvatarUrl || '').trim();
+    var aiAvatarName = String(src.aiAvatarName || '').trim();
+    if (!aiAvatarSourceType) {
+      if (aiAvatarAssetId) aiAvatarSourceType = 'upload';
+      else if (aiAvatarUrl) aiAvatarSourceType = 'url';
+    }
+    if (aiAvatarSourceType === 'upload' && !aiAvatarAssetId) {
+      aiAvatarSourceType = '';
+      aiAvatarName = '';
+    } else if (aiAvatarSourceType === 'url' && !aiAvatarUrl) {
+      aiAvatarSourceType = '';
+      aiAvatarName = '';
+    }
+
     return {
       themeId: String(src.themeId || 'default').trim(),
       themeName: String(src.themeName || '默认主题').trim(),
@@ -966,12 +1001,273 @@
       bubbleRadius: String(src.bubbleRadius || '14px').trim(),
       avatarShape: String(src.avatarShape || 'circle').trim(),
       avatarSize: String(src.avatarSize || '36px').trim(),
+      showAvatars: showAvatars,
+      userAvatarSourceType: userAvatarSourceType,
+      userAvatarAssetId: userAvatarAssetId,
+      userAvatarUrl: userAvatarUrl,
+      userAvatarName: userAvatarName,
+      aiAvatarSourceType: aiAvatarSourceType,
+      aiAvatarAssetId: aiAvatarAssetId,
+      aiAvatarUrl: aiAvatarUrl,
+      aiAvatarName: aiAvatarName,
       messageSpacing: String(src.messageSpacing || '14px').trim(),
       layoutMode: String(src.layoutMode || 'standard').trim(),
       showStatusBar: src.showStatusBar !== false,
       showInfoCard: src.showInfoCard !== false,
-      customCss: String(src.customCss || '').trim()
+      customCss: sanitizeDreamCustomCssText(src.customCss)
     };
+  }
+
+  function sanitizeDreamCustomCssText(rawCss) {
+    if (rawCss === undefined || rawCss === null) return '';
+    var str = String(rawCss);
+    if (!str.trim() || str.trim() === 'undefined' || str.trim() === 'null' || str.trim() === '[object Object]') {
+      return '';
+    }
+    str = str
+      .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+      .replace(/<\/?(?:script|style|iframe|object|embed|svg|img|html|body|head|link|meta)[^>]*>/gi, '')
+      .replace(/@import\s+[^;]+;?/gi, '')
+      .replace(/expression\s*\([^)]*\)/gi, '')
+      .replace(/(?:javascript|vbscript)\s*:/gi, '')
+      .replace(/data\s*:\s*text\/html[^;)"']*/gi, '');
+    return str.trim();
+  }
+
+  var DREAM_CHAT_SCOPE_STORY_ROOT = '#aiw-dream-layer#aiw-dream-layer #aiw-dream-story-main';
+  var DREAM_CHAT_SCOPE_PREVIEW_ROOT = '#aiw-dream-layer#aiw-dream-layer #aiw-dream-app-preview-main';
+
+  function splitTopLevelCssList(input, delimiterChar) {
+    var s = String(input || '');
+    var items = [];
+    var current = '';
+    var parenDepth = 0;
+    var bracketDepth = 0;
+    var quoteChar = '';
+    for (var i = 0; i < s.length; i++) {
+      var ch = s[i];
+      var prev = i > 0 ? s[i - 1] : '';
+      if (quoteChar) {
+        current += ch;
+        if (ch === quoteChar && prev !== '\\') {
+          quoteChar = '';
+        }
+        continue;
+      }
+      if (ch === '"' || ch === '\'') {
+        quoteChar = ch;
+        current += ch;
+        continue;
+      }
+      if (ch === '(') {
+        parenDepth++;
+        current += ch;
+        continue;
+      }
+      if (ch === ')' && parenDepth > 0) {
+        parenDepth--;
+        current += ch;
+        continue;
+      }
+      if (ch === '[') {
+        bracketDepth++;
+        current += ch;
+        continue;
+      }
+      if (ch === ']' && bracketDepth > 0) {
+        bracketDepth--;
+        current += ch;
+        continue;
+      }
+      if (ch === delimiterChar && parenDepth === 0 && bracketDepth === 0) {
+        items.push(current);
+        current = '';
+        continue;
+      }
+      current += ch;
+    }
+    if (current.trim()) {
+      items.push(current);
+    }
+    return items;
+  }
+
+  function scopeSingleDreamCustomCssSelector(rawSelector) {
+    var sel = String(rawSelector || '').replace(/\s+/g, ' ').trim();
+    if (!sel) return '';
+
+    // 剥离用户或预设主题中已写的 #aiw-dream-layer / .aiw-dream-layer 前缀，统一重映射到真实聊天区与实时预览区
+    var stripped = sel.replace(/^(?:(?:#aiw-dream-layer|\.aiw-dream-layer)+(?:\s+|(?=[>+~]))*)+/i, '').trim();
+
+    if (
+      !stripped ||
+      /^(?::root|html|body|:scope|&|#aiw-dream-story-main|#aiw-dream-app-preview-main|\.aiw-dream-chat-scope|\.aiw-main)$/i.test(stripped)
+    ) {
+      return DREAM_CHAT_SCOPE_STORY_ROOT + ', ' + DREAM_CHAT_SCOPE_PREVIEW_ROOT;
+    }
+
+    var containerPrefixMatch = stripped.match(/^(?:#aiw-dream-story-main|#aiw-dream-app-preview-main|\.aiw-dream-chat-scope|\.aiw-main)([\s\S]*)$/i);
+    if (containerPrefixMatch) {
+      var rest = containerPrefixMatch[1] || '';
+      if (!rest.trim()) {
+        return DREAM_CHAT_SCOPE_STORY_ROOT + ', ' + DREAM_CHAT_SCOPE_PREVIEW_ROOT;
+      }
+      if (/^[:.\[]/.test(rest)) {
+        return DREAM_CHAT_SCOPE_STORY_ROOT + rest + ', ' + DREAM_CHAT_SCOPE_PREVIEW_ROOT + rest;
+      }
+      var cleanRest = rest.trim();
+      return DREAM_CHAT_SCOPE_STORY_ROOT + ' ' + cleanRest + ', ' + DREAM_CHAT_SCOPE_PREVIEW_ROOT + ' ' + cleanRest;
+    }
+
+    return DREAM_CHAT_SCOPE_STORY_ROOT + ' ' + stripped + ', ' + DREAM_CHAT_SCOPE_PREVIEW_ROOT + ' ' + stripped;
+  }
+
+  function normalizeDreamCustomCssDeclarations(rawDecls) {
+    var parts = splitTopLevelCssList(rawDecls, ';');
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var decl = parts[i].trim();
+      if (!decl) continue;
+      var colonIdx = decl.indexOf(':');
+      if (colonIdx <= 0) continue;
+      var prop = decl.slice(0, colonIdx).trim();
+      var val = decl.slice(colonIdx + 1).trim();
+      if (!prop || !val) continue;
+      if (!/!important\s*$/i.test(val)) {
+        val = val + ' !important';
+      }
+      out.push(prop + ': ' + val + ';');
+    }
+    return out.join(' ');
+  }
+
+  function scopeDreamCustomCssRulesBlock(cssText) {
+    var src = String(cssText || '');
+    var n = src.length;
+    var i = 0;
+    var outRules = [];
+
+    while (i < n) {
+      while (i < n && /\s/.test(src[i])) i++;
+      if (i >= n) break;
+
+      var headerStart = i;
+      var quoteChar = '';
+      var parenDepth = 0;
+      while (i < n) {
+        var ch = src[i];
+        var prev = i > 0 ? src[i - 1] : '';
+        if (quoteChar) {
+          if (ch === quoteChar && prev !== '\\') quoteChar = '';
+          i++;
+          continue;
+        }
+        if (ch === '"' || ch === '\'') {
+          quoteChar = ch;
+          i++;
+          continue;
+        }
+        if (ch === '(') {
+          parenDepth++;
+          i++;
+          continue;
+        }
+        if (ch === ')' && parenDepth > 0) {
+          parenDepth--;
+          i++;
+          continue;
+        }
+        if (ch === '{' && parenDepth === 0) {
+          break;
+        }
+        if (ch === ';' && parenDepth === 0) {
+          break;
+        }
+        i++;
+      }
+
+      if (i < n && src[i] === ';') {
+        // 跳过孤立的分号或顶层无块语句
+        i++;
+        continue;
+      }
+
+      var header = src.slice(headerStart, i).trim();
+      if (i >= n || src[i] !== '{') {
+        break;
+      }
+
+      // 读取匹配的大括号块内容（兼容用户正在输入尚未闭合末尾 '}' 的实时预览场景）
+      i++; // skip '{'
+      var bodyStart = i;
+      var braceDepth = 1;
+      quoteChar = '';
+      while (i < n && braceDepth > 0) {
+        var bch = src[i];
+        var bprev = i > 0 ? src[i - 1] : '';
+        if (quoteChar) {
+          if (bch === quoteChar && bprev !== '\\') quoteChar = '';
+          i++;
+          continue;
+        }
+        if (bch === '"' || bch === '\'') {
+          quoteChar = bch;
+          i++;
+          continue;
+        }
+        if (bch === '{') {
+          braceDepth++;
+        } else if (bch === '}') {
+          braceDepth--;
+          if (braceDepth === 0) break;
+        }
+        i++;
+      }
+
+      var body = src.slice(bodyStart, i).trim();
+      if (i < n && src[i] === '}') {
+        i++;
+      }
+
+      if (!header || !body) continue;
+
+      if (header.charAt(0) === '@') {
+        if (/^@(?:media|supports|container)\b/i.test(header)) {
+          var nestedScoped = scopeDreamCustomCssRulesBlock(body);
+          if (nestedScoped) {
+            outRules.push(header + ' {\n' + nestedScoped + '\n}');
+          }
+        } else if (/^@(?:-webkit-)?keyframes\b/i.test(header) || /^@font-face\b/i.test(header)) {
+          outRules.push(header + ' {\n' + body + '\n}');
+        }
+        continue;
+      }
+
+      var rawSelectors = splitTopLevelCssList(header, ',');
+      var scopedSelectors = [];
+      for (var sIdx = 0; sIdx < rawSelectors.length; sIdx++) {
+        var scopedSel = scopeSingleDreamCustomCssSelector(rawSelectors[sIdx]);
+        if (scopedSel) {
+          scopedSelectors.push(scopedSel);
+        }
+      }
+      if (!scopedSelectors.length) continue;
+
+      var normalizedDecls = normalizeDreamCustomCssDeclarations(body);
+      if (!normalizedDecls) continue;
+
+      outRules.push(scopedSelectors.join(',\n') + ' {\n  ' + normalizedDecls + '\n}');
+    }
+
+    return outRules.join('\n');
+  }
+
+  function buildScopedDreamCustomCss(rawCss) {
+    var clean = sanitizeDreamCustomCssText(rawCss);
+    if (!clean) return '';
+    var withoutComments = clean.replace(/\/\*[\s\S]*?\*\//g, '').trim();
+    if (!withoutComments) return '';
+    return scopeDreamCustomCssRulesBlock(withoutComments);
   }
 
   var DREAM_THEME_PRESETS = [
@@ -994,6 +1290,7 @@
       bubbleRadius: '14px',
       avatarShape: 'circle',
       avatarSize: '36px',
+      showAvatars: false,
       messageSpacing: '14px',
       layoutMode: 'standard',
       showStatusBar: true,
@@ -1019,6 +1316,7 @@
       bubbleRadius: '16px',
       avatarShape: 'rounded',
       avatarSize: '40px',
+      showAvatars: false,
       messageSpacing: '16px',
       layoutMode: 'standard',
       showStatusBar: true,
@@ -1044,6 +1342,7 @@
       bubbleRadius: '10px',
       avatarShape: 'square',
       avatarSize: '34px',
+      showAvatars: false,
       messageSpacing: '12px',
       layoutMode: 'standard',
       showStatusBar: true,
@@ -1069,6 +1368,7 @@
       bubbleRadius: '18px',
       avatarShape: 'circle',
       avatarSize: '38px',
+      showAvatars: false,
       messageSpacing: '14px',
       layoutMode: 'standard',
       showStatusBar: true,
@@ -1079,6 +1379,149 @@
 
   var _dreamFontRuntimeCache = {};
   var _dreamFontLoadingPromises = {};
+  var _dreamAvatarRuntimeCache = {};
+  var _dreamAvatarLoadingPromises = {};
+
+  function verifyDreamAvatarImageLoad(srcUrl) {
+    return new Promise(function(resolve, reject) {
+      var s = String(srcUrl || '').trim();
+      if (!s) {
+        reject(new Error('图片地址为空'));
+        return;
+      }
+      var img = new Image();
+      img.onload = function() {
+        resolve(s);
+      };
+      img.onerror = function() {
+        reject(new Error('图片加载失败，请检查图片文件或 URL 是否可正常访问'));
+      };
+      img.src = s;
+    });
+  }
+
+  function ensureDreamAvatarAssetLoaded(avatarAssetId, layerEl, appCfg) {
+    var aid = String(avatarAssetId || '').trim();
+    if (!aid) return Promise.resolve(null);
+    if (_dreamAvatarRuntimeCache[aid] && _dreamAvatarRuntimeCache[aid].dataUrl) {
+      return Promise.resolve(_dreamAvatarRuntimeCache[aid]);
+    }
+    if (_dreamAvatarLoadingPromises[aid]) {
+      return _dreamAvatarLoadingPromises[aid];
+    }
+    if (!S() || typeof S().getDreamAvatarAsset !== 'function') {
+      return Promise.resolve(null);
+    }
+    _dreamAvatarLoadingPromises[aid] = S().getDreamAvatarAsset(aid).then(function(asset) {
+      delete _dreamAvatarLoadingPromises[aid];
+      if (!asset || !asset.dataUrl) return null;
+      var entry = {
+        id: aid,
+        role: asset.role || 'user',
+        fileName: asset.fileName || '自定义头像',
+        mimeType: asset.mimeType || 'image/png',
+        dataUrl: asset.dataUrl
+      };
+      _dreamAvatarRuntimeCache[aid] = entry;
+      if (layerEl && layerEl.isConnected) {
+        if (typeof layerEl._syncDreamAvatarSettingThumbs === 'function') {
+          try {
+            layerEl._syncDreamAvatarSettingThumbs();
+          } catch (_) {}
+        }
+        applyDreamAppearanceStyles(layerEl, layerEl._latestDreamAppearanceConfig || appCfg);
+      }
+      return entry;
+    }).catch(function(err) {
+      delete _dreamAvatarLoadingPromises[aid];
+      console.warn('[DreamAvatar] load persisted avatar failed:', aid, err);
+      return null;
+    });
+    return _dreamAvatarLoadingPromises[aid];
+  }
+
+  function resolveDreamAvatarImageSrc(cfg, role, layerEl) {
+    if (!cfg) return '';
+    var isUser = role === 'user';
+    var sourceType = isUser ? cfg.userAvatarSourceType : cfg.aiAvatarSourceType;
+    var assetId = isUser ? cfg.userAvatarAssetId : cfg.aiAvatarAssetId;
+    var url = isUser ? cfg.userAvatarUrl : cfg.aiAvatarUrl;
+
+    if (sourceType === 'upload' && assetId) {
+      var cached = _dreamAvatarRuntimeCache[assetId];
+      if (cached && cached.dataUrl) {
+        return cached.dataUrl;
+      }
+      ensureDreamAvatarAssetLoaded(assetId, layerEl, cfg);
+      return '';
+    }
+    if (sourceType === 'url' && url) {
+      return url;
+    }
+    return '';
+  }
+
+  function renderDreamAvatarInnerElement(containerEl, imgSrc, isUser) {
+    if (!containerEl) return;
+    var defaultIconClass = isUser ? 'fa-solid fa-user' : 'fa-solid fa-wand-magic-sparkles';
+    var stateKey = (isUser ? 'user:' : 'ai:') + (imgSrc || '__placeholder__');
+    if (containerEl.getAttribute('data-avatar-render-key') === stateKey) {
+      return;
+    }
+    containerEl.setAttribute('data-avatar-render-key', stateKey);
+    containerEl.innerHTML = '';
+
+    if (imgSrc) {
+      var imgEl = document.createElement('img');
+      imgEl.className = 'aiw-msg-avatar-img';
+      imgEl.alt = isUser ? '用户头像' : 'AI 头像';
+      imgEl.src = imgSrc;
+      imgEl.onerror = function() {
+        containerEl.innerHTML = '<span class="aiw-msg-avatar-placeholder"><i class="' + defaultIconClass + '"></i></span>';
+      };
+      containerEl.appendChild(imgEl);
+    } else {
+      containerEl.innerHTML = '<span class="aiw-msg-avatar-placeholder"><i class="' + defaultIconClass + '"></i></span>';
+    }
+  }
+
+  function syncDreamChatRowAvatarsDom(layerEl, cfg) {
+    if (!layerEl) return;
+    var rows = layerEl.querySelectorAll(
+      '#aiw-dream-story-main .aiw-msg-row.is-user, ' +
+      '#aiw-dream-story-main .aiw-msg-row.is-assistant, ' +
+      '#aiw-dream-app-preview-main .aiw-msg-row.is-user, ' +
+      '#aiw-dream-app-preview-main .aiw-msg-row.is-assistant'
+    );
+    var showAvatars = !!(cfg && cfg.showAvatars);
+    if (!showAvatars) {
+      rows.forEach(function(rowEl) {
+        rowEl.classList.remove('has-dream-avatar');
+        var existingAvatar = rowEl.querySelector(':scope > .aiw-msg-avatar');
+        if (existingAvatar) {
+          existingAvatar.remove();
+        }
+      });
+      return;
+    }
+
+    var userImgSrc = resolveDreamAvatarImageSrc(cfg, 'user', layerEl);
+    var aiImgSrc = resolveDreamAvatarImageSrc(cfg, 'assistant', layerEl);
+
+    rows.forEach(function(rowEl) {
+      var isUser = rowEl.classList.contains('is-user');
+      rowEl.classList.add('has-dream-avatar');
+      var avatarEl = rowEl.querySelector(':scope > .aiw-msg-avatar');
+      if (!avatarEl) {
+        avatarEl = document.createElement('div');
+        rowEl.insertBefore(avatarEl, rowEl.firstElementChild);
+      } else if (rowEl.firstElementChild !== avatarEl) {
+        rowEl.insertBefore(avatarEl, rowEl.firstElementChild);
+      }
+      avatarEl.className = 'aiw-msg-avatar ' + (isUser ? 'is-user-avatar' : 'is-ai-avatar');
+      renderDreamAvatarInnerElement(avatarEl, isUser ? userImgSrc : aiImgSrc, isUser);
+    });
+  }
 
   function computeDreamFontUrlHash(str) {
     var s = String(str || '');
@@ -1137,7 +1580,7 @@
         resolve(String(reader.result || ''));
       };
       reader.onerror = function() {
-        reject(new Error('读取字体文件失败'));
+        reject(new Error('读取文件失败'));
       };
       reader.readAsDataURL(file);
     });
@@ -1190,7 +1633,7 @@
         await registerBrowserFontFace(famName, asset.dataUrl, entry.format);
       } catch (_) {}
       if (layerEl && layerEl.isConnected) {
-        applyDreamAppearanceStyles(layerEl, appCfg);
+        applyDreamAppearanceStyles(layerEl, layerEl._latestDreamAppearanceConfig || appCfg);
       }
       return entry;
     }).catch(function(err) {
@@ -1204,15 +1647,26 @@
   function applyDreamAppearanceStyles(layerEl, appCfg) {
     if (!layerEl) return;
     var styleId = 'aiw-dream-dynamic-theme-style';
+    var customStyleId = 'aiw-dream-custom-css-style';
     var storyMainEl = layerEl.querySelector('#aiw-dream-story-main');
     var previewMainEl = layerEl.querySelector('#aiw-dream-app-preview-main');
     if (!storyMainEl && !previewMainEl) {
       var staleStyle = layerEl.querySelector('#' + styleId);
       if (staleStyle) staleStyle.remove();
+      var staleCustomStyle = layerEl.querySelector('#' + customStyleId);
+      if (staleCustomStyle) staleCustomStyle.remove();
       return;
     }
 
+    if (storyMainEl) storyMainEl.classList.add('aiw-dream-chat-scope');
+    if (previewMainEl) previewMainEl.classList.add('aiw-dream-chat-scope');
+
     var cfg = normalizeLocalDreamAppearanceConfig(appCfg);
+    layerEl._latestDreamAppearanceConfig = cfg;
+
+    // 同步聊天预览与真实聊天区域中的消息头像 DOM（隐藏时移除头像且不留空白占位，显示时用户右侧、AI 左侧）
+    syncDreamChatRowAvatarsDom(layerEl, cfg);
+
     var styleEl = layerEl.querySelector('#' + styleId);
     if (!styleEl) {
       styleEl = document.createElement('style');
@@ -1291,11 +1745,15 @@
       allMsgBubbleEls.forEach(function(bubbleEl) {
         bubbleEl.style.fontFamily = effectiveFontFamily;
         var mdEl = bubbleEl.querySelector('.aiw-md');
-        if (mdEl) mdEl.style.fontFamily = effectiveFontFamily;
+        if (mdEl) mdEl.style.fontFamily = 'inherit';
       });
       cssRules.push(
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble { font-family: ' + effectiveFontFamily + ' !important; }'
+      );
+      cssRules.push(
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md, ' +
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-p, ' +
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list, ' +
@@ -1305,8 +1763,6 @@
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h2, ' +
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h3, ' +
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h4, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md, ' +
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-p, ' +
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list, ' +
@@ -1315,7 +1771,7 @@
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h1, ' +
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h2, ' +
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h3, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h4 { font-family: ' + effectiveFontFamily + ' !important; }'
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h4 { font-family: inherit !important; }'
       );
     } else {
       allMsgBubbleEls.forEach(function(bubbleEl) {
@@ -1328,23 +1784,25 @@
       allMsgBubbleEls.forEach(function(bubbleEl) {
         bubbleEl.style.fontSize = cfg.fontSize;
         var mdEl = bubbleEl.querySelector('.aiw-md');
-        if (mdEl) mdEl.style.fontSize = cfg.fontSize;
+        if (mdEl) mdEl.style.fontSize = 'inherit';
       });
       cssRules.push(
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble { font-size: ' + cfg.fontSize + ' !important; }'
+      );
+      cssRules.push(
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md, ' +
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-p, ' +
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list, ' +
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list li, ' +
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-quote, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md, ' +
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-p, ' +
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list, ' +
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list li, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-quote { font-size: ' + cfg.fontSize + ' !important; }'
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-quote { font-size: inherit !important; }'
       );
     } else {
       allMsgBubbleEls.forEach(function(bubbleEl) {
@@ -1377,8 +1835,12 @@
         bubbleEl.style.color = userTextColorVal;
       });
       cssRules.push(
-        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble *, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble * { color: ' + userTextColorVal + ' !important; }'
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble { color: ' + userTextColorVal + ' !important; }'
+      );
+      cssRules.push(
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble *, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble * { color: inherit !important; }'
       );
     } else {
       userBubbleEls.forEach(function(bubbleEl) {
@@ -1408,16 +1870,18 @@
       aiBubbleEls.forEach(function(bubbleEl) {
         bubbleEl.style.color = aiTextColorVal;
         var mdEl = bubbleEl.querySelector('.aiw-md');
-        if (mdEl) mdEl.style.color = aiTextColorVal;
+        if (mdEl) mdEl.style.color = 'inherit';
       });
       var aiTextExclusions = ':not(.aiw-code-block):not(.aiw-code-head):not(.aiw-code-lang):not(.aiw-code-copy-btn):not(button):not(i.fa-solid):not(i.fa-regular):not(i.fa-brands)';
       cssRules.push(
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble { color: ' + aiTextColorVal + ' !important; }'
+      );
+      cssRules.push(
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md, ' +
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble ' + aiTextExclusions + ', ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble ' + aiTextExclusions + ' { color: ' + aiTextColorVal + ' !important; }'
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble ' + aiTextExclusions + ' { color: inherit !important; }'
       );
     } else {
       aiBubbleEls.forEach(function(bubbleEl) {
@@ -1451,11 +1915,30 @@
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-message-list { gap: ' + cfg.messageSpacing + ' !important; }'
       );
     }
-    if (cfg.customCss) {
-      cssRules.push('/* Custom Scoped CSS */\n' + cfg.customCss);
-    }
+
+    // 确保织梦聊天区气泡内部的 .aiw-md 容器继承气泡自身的颜色、字号与字体，使针对 .aiw-msg-bubble 的自定义 CSS 能同步作用于 Markdown 正文
+    cssRules.push(
+      '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-bubble .aiw-md, ' +
+      '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-bubble .aiw-md { color: inherit; font-size: inherit; font-family: inherit; }'
+    );
 
     styleEl.textContent = cssRules.join('\n');
+
+    var scopedCustomCss = buildScopedDreamCustomCss(cfg.customCss);
+    var customStyleEl = layerEl.querySelector('#' + customStyleId);
+    if (scopedCustomCss) {
+      if (!customStyleEl) {
+        customStyleEl = document.createElement('style');
+        customStyleEl.id = customStyleId;
+      }
+      // 始终确保自定义 CSS <style> 标签位于基础美化 <style> 标签之后，且挂载在不会被消息区 innerHTML 刷新的 #aiw-dream-layer 根节点下
+      if (customStyleEl.parentNode !== layerEl || layerEl.lastElementChild !== customStyleEl) {
+        layerEl.appendChild(customStyleEl);
+      }
+      customStyleEl.textContent = '/* Scoped Dream Custom CSS Sandbox */\n' + scopedCustomCss;
+    } else if (customStyleEl) {
+      customStyleEl.remove();
+    }
   }
 
   function normalizeLocalDreamShortTermMemories(rawList) {
@@ -1831,6 +2314,8 @@
         modelOverride: storySession.modelOverride || '',
         storyTitle: storySession.storyTitle || '',
         ifStorySetting: storySession.ifStorySetting || '',
+        replyLengthConfig: normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig),
+        appearanceConfig: normalizeLocalDreamAppearanceConfig(storySession.appearanceConfig),
         messages: cleanMsgs,
         shortTermMemories: cleanStm,
         longTermMemories: normalizedNextLtm,
@@ -1969,6 +2454,8 @@
         modelOverride: storySession.modelOverride || '',
         storyTitle: storySession.storyTitle || '',
         ifStorySetting: storySession.ifStorySetting || '',
+        replyLengthConfig: normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig),
+        appearanceConfig: normalizeLocalDreamAppearanceConfig(storySession.appearanceConfig),
         messages: cleanMsgs,
         shortTermMemories: [],
         longTermMemories: normalizedNextLtm,
@@ -3223,7 +3710,7 @@
             '</div>' +
             '<span class="aiw-mini-badge" id="aiw-dream-app-preview-bg-badge">' + escapeHtml(curApp.backgroundColor ? ('背景：' + curApp.backgroundColor) : '默认背景') + '</span>' +
           '</div>' +
-          '<div class="aiw-main" id="aiw-dream-app-preview-main" style="flex:unset;height:auto;max-height:220px;overflow-y:auto;padding:14px 16px;transition:background-color 0.15s ease;' + initialPreviewBgStyle + '">' +
+          '<div class="aiw-main aiw-dream-chat-scope" id="aiw-dream-app-preview-main" style="flex:unset;height:auto;max-height:220px;overflow-y:auto;padding:14px 16px;transition:background-color 0.15s ease;' + initialPreviewBgStyle + '">' +
             '<div class="aiw-message-list">' +
               '<div class="aiw-msg-row is-assistant">' +
                 '<div class="aiw-msg-bubble aiw-md-body"' + (function() {
@@ -3406,8 +3893,90 @@
                 '<span class="aiw-dream-app-section-icon"><i class="fa-solid fa-sliders"></i></span>' +
                 '<div class="aiw-dream-app-section-titles">' +
                   '<div class="aiw-dream-app-section-title">头像与显示</div>' +
-                  '<div class="aiw-dream-app-section-desc">设置气泡圆角、头像外观尺寸与界面信息栏显示开关</div>' +
+                  '<div class="aiw-dream-app-section-desc">设置聊天头像显示开关、用户与 AI 头像图片、气泡圆角与界面信息栏</div>' +
                 '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="aiw-dream-toggle-grid" style="margin-bottom:12px;">' +
+              '<label class="aiw-dream-toggle-item" for="aiw-dream-app-show-avatars">' +
+                '<span class="aiw-dream-toggle-label"><i class="fa-regular fa-circle-user"></i> 显示聊天头像（用户右侧 / AI 左侧）</span>' +
+                '<input type="checkbox" id="aiw-dream-app-show-avatars"' + (curApp.showAvatars ? ' checked' : '') + '>' +
+              '</label>' +
+              '<label class="aiw-dream-toggle-item" for="aiw-dream-app-show-status">' +
+                '<span class="aiw-dream-toggle-label"><i class="fa-regular fa-window-maximize"></i> 显示顶部状态栏</span>' +
+                '<input type="checkbox" id="aiw-dream-app-show-status"' + (curApp.showStatusBar ? ' checked' : '') + '>' +
+              '</label>' +
+              '<label class="aiw-dream-toggle-item" for="aiw-dream-app-show-info">' +
+                '<span class="aiw-dream-toggle-label"><i class="fa-regular fa-id-card"></i> 显示角色信息卡</span>' +
+                '<input type="checkbox" id="aiw-dream-app-show-info"' + (curApp.showInfoCard ? ' checked' : '') + '>' +
+              '</label>' +
+            '</div>' +
+            '<div class="aiw-dream-avatar-config-grid">' +
+              /* 用户头像（右侧） */
+              '<div class="aiw-dream-avatar-card">' +
+                '<div class="aiw-dream-avatar-card-head">' +
+                  '<div class="aiw-dream-avatar-thumb" id="aiw-dream-app-user-avatar-thumb">' +
+                    '<i class="fa-solid fa-user"></i>' +
+                  '</div>' +
+                  '<div class="aiw-dream-avatar-meta">' +
+                    '<div class="aiw-dream-avatar-role-line">' +
+                      '<span class="aiw-dream-avatar-role-title">用户头像（右侧）</span>' +
+                      '<span class="aiw-dream-avatar-source-badge" id="aiw-dream-app-user-avatar-badge">' +
+                        escapeHtml(curApp.userAvatarSourceType === 'upload' ? '本地上传' : (curApp.userAvatarSourceType === 'url' ? 'URL 导入' : '默认占位')) +
+                      '</span>' +
+                    '</div>' +
+                    '<div class="aiw-dream-avatar-name" id="aiw-dream-app-user-avatar-name">' +
+                      escapeHtml((curApp.userAvatarSourceType && curApp.userAvatarName) ? curApp.userAvatarName : '未设置（使用默认占位头像）') +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="aiw-dream-avatar-actions">' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-user-avatar-upload-btn">' +
+                    '<i class="fa-solid fa-upload"></i> <span id="aiw-dream-app-user-avatar-upload-label">' + (curApp.userAvatarSourceType ? '更换本地图片' : '上传本地图片') + '</span>' +
+                  '</button>' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-user-avatar-clear-btn">' +
+                    '<i class="fa-solid fa-trash-can"></i> 移除图片' +
+                  '</button>' +
+                  '<input type="file" id="aiw-dream-app-user-avatar-file" accept="image/*" hidden>' +
+                '</div>' +
+                '<div class="aiw-dream-avatar-url-row">' +
+                  '<input type="text" class="aiw-field-input" id="aiw-dream-app-user-avatar-url" value="' + escapeHtml(curApp.userAvatarSourceType === 'url' ? curApp.userAvatarUrl : '') + '" placeholder="粘贴用户头像图片 URL">' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-user-avatar-url-btn">URL 导入</button>' +
+                '</div>' +
+                '<div class="aiw-dream-font-feedback" id="aiw-dream-app-user-avatar-feedback" hidden></div>' +
+              '</div>' +
+              /* AI 头像（左侧） */
+              '<div class="aiw-dream-avatar-card">' +
+                '<div class="aiw-dream-avatar-card-head">' +
+                  '<div class="aiw-dream-avatar-thumb" id="aiw-dream-app-ai-avatar-thumb">' +
+                    '<i class="fa-solid fa-wand-magic-sparkles"></i>' +
+                  '</div>' +
+                  '<div class="aiw-dream-avatar-meta">' +
+                    '<div class="aiw-dream-avatar-role-line">' +
+                      '<span class="aiw-dream-avatar-role-title">AI 头像（左侧）</span>' +
+                      '<span class="aiw-dream-avatar-source-badge" id="aiw-dream-app-ai-avatar-badge">' +
+                        escapeHtml(curApp.aiAvatarSourceType === 'upload' ? '本地上传' : (curApp.aiAvatarSourceType === 'url' ? 'URL 导入' : '默认占位')) +
+                      '</span>' +
+                    '</div>' +
+                    '<div class="aiw-dream-avatar-name" id="aiw-dream-app-ai-avatar-name">' +
+                      escapeHtml((curApp.aiAvatarSourceType && curApp.aiAvatarName) ? curApp.aiAvatarName : '未设置（使用默认占位头像）') +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="aiw-dream-avatar-actions">' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-ai-avatar-upload-btn">' +
+                    '<i class="fa-solid fa-upload"></i> <span id="aiw-dream-app-ai-avatar-upload-label">' + (curApp.aiAvatarSourceType ? '更换本地图片' : '上传本地图片') + '</span>' +
+                  '</button>' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-ai-avatar-clear-btn">' +
+                    '<i class="fa-solid fa-trash-can"></i> 移除图片' +
+                  '</button>' +
+                  '<input type="file" id="aiw-dream-app-ai-avatar-file" accept="image/*" hidden>' +
+                '</div>' +
+                '<div class="aiw-dream-avatar-url-row">' +
+                  '<input type="text" class="aiw-field-input" id="aiw-dream-app-ai-avatar-url" value="' + escapeHtml(curApp.aiAvatarSourceType === 'url' ? curApp.aiAvatarUrl : '') + '" placeholder="粘贴 AI 头像图片 URL">' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-ai-avatar-url-btn">URL 导入</button>' +
+                '</div>' +
+                '<div class="aiw-dream-font-feedback" id="aiw-dream-app-ai-avatar-feedback" hidden></div>' +
               '</div>' +
             '</div>' +
             '<div class="aiw-dream-app-grid-3">' +
@@ -3427,16 +3996,6 @@
                 '<label class="aiw-field-label" for="aiw-dream-app-avatar-size">头像尺寸</label>' +
                 '<input type="text" class="aiw-field-input" id="aiw-dream-app-avatar-size" value="' + escapeHtml(curApp.avatarSize) + '" placeholder="36px">' +
               '</div>' +
-            '</div>' +
-            '<div class="aiw-dream-toggle-grid">' +
-              '<label class="aiw-dream-toggle-item" for="aiw-dream-app-show-status">' +
-                '<span class="aiw-dream-toggle-label"><i class="fa-regular fa-window-maximize"></i> 显示顶部状态栏</span>' +
-                '<input type="checkbox" id="aiw-dream-app-show-status"' + (curApp.showStatusBar ? ' checked' : '') + '>' +
-              '</label>' +
-              '<label class="aiw-dream-toggle-item" for="aiw-dream-app-show-info">' +
-                '<span class="aiw-dream-toggle-label"><i class="fa-regular fa-id-card"></i> 显示角色信息卡</span>' +
-                '<input type="checkbox" id="aiw-dream-app-show-info"' + (curApp.showInfoCard ? ' checked' : '') + '>' +
-              '</label>' +
             '</div>' +
           '</div>' +
 
@@ -3691,6 +4250,27 @@
       var bubbleRadiusInput = layer.querySelector('#aiw-dream-app-bubble-radius');
       var avatarShapeSel = layer.querySelector('#aiw-dream-app-avatar-shape');
       var avatarSizeInput = layer.querySelector('#aiw-dream-app-avatar-size');
+      var showAvatarsChk = layer.querySelector('#aiw-dream-app-show-avatars');
+      var userAvatarThumbEl = layer.querySelector('#aiw-dream-app-user-avatar-thumb');
+      var userAvatarBadgeEl = layer.querySelector('#aiw-dream-app-user-avatar-badge');
+      var userAvatarNameEl = layer.querySelector('#aiw-dream-app-user-avatar-name');
+      var userAvatarUploadBtn = layer.querySelector('#aiw-dream-app-user-avatar-upload-btn');
+      var userAvatarUploadLabel = layer.querySelector('#aiw-dream-app-user-avatar-upload-label');
+      var userAvatarClearBtn = layer.querySelector('#aiw-dream-app-user-avatar-clear-btn');
+      var userAvatarFileInput = layer.querySelector('#aiw-dream-app-user-avatar-file');
+      var userAvatarUrlInput = layer.querySelector('#aiw-dream-app-user-avatar-url');
+      var userAvatarUrlBtn = layer.querySelector('#aiw-dream-app-user-avatar-url-btn');
+      var userAvatarFeedbackEl = layer.querySelector('#aiw-dream-app-user-avatar-feedback');
+      var aiAvatarThumbEl = layer.querySelector('#aiw-dream-app-ai-avatar-thumb');
+      var aiAvatarBadgeEl = layer.querySelector('#aiw-dream-app-ai-avatar-badge');
+      var aiAvatarNameEl = layer.querySelector('#aiw-dream-app-ai-avatar-name');
+      var aiAvatarUploadBtn = layer.querySelector('#aiw-dream-app-ai-avatar-upload-btn');
+      var aiAvatarUploadLabel = layer.querySelector('#aiw-dream-app-ai-avatar-upload-label');
+      var aiAvatarClearBtn = layer.querySelector('#aiw-dream-app-ai-avatar-clear-btn');
+      var aiAvatarFileInput = layer.querySelector('#aiw-dream-app-ai-avatar-file');
+      var aiAvatarUrlInput = layer.querySelector('#aiw-dream-app-ai-avatar-url');
+      var aiAvatarUrlBtn = layer.querySelector('#aiw-dream-app-ai-avatar-url-btn');
+      var aiAvatarFeedbackEl = layer.querySelector('#aiw-dream-app-ai-avatar-feedback');
       var msgSpacingInput = layer.querySelector('#aiw-dream-app-msg-spacing');
       var showStatusChk = layer.querySelector('#aiw-dream-app-show-status');
       var showInfoChk = layer.querySelector('#aiw-dream-app-show-info');
@@ -3708,6 +4288,9 @@
       var currentThemeId = initialNormApp.themeId || 'default';
       var committedFontAssetId = initialNormApp.fontAssetId || '';
       var uncommittedFontAssetIds = [];
+      var committedUserAvatarAssetId = initialNormApp.userAvatarAssetId || '';
+      var committedAiAvatarAssetId = initialNormApp.aiAvatarAssetId || '';
+      var uncommittedAvatarAssetIds = [];
 
       var formFontState = {
         fontSourceType: initialNormApp.fontSourceType || '',
@@ -3717,6 +4300,138 @@
         fontFormat: initialNormApp.fontFormat || '',
         fontFamily: initialNormApp.fontFamily || ''
       };
+
+      var formAvatarState = {
+        userAvatarSourceType: initialNormApp.userAvatarSourceType || '',
+        userAvatarAssetId: initialNormApp.userAvatarAssetId || '',
+        userAvatarUrl: initialNormApp.userAvatarUrl || '',
+        userAvatarName: initialNormApp.userAvatarName || '',
+        aiAvatarSourceType: initialNormApp.aiAvatarSourceType || '',
+        aiAvatarAssetId: initialNormApp.aiAvatarAssetId || '',
+        aiAvatarUrl: initialNormApp.aiAvatarUrl || '',
+        aiAvatarName: initialNormApp.aiAvatarName || ''
+      };
+
+      function setAvatarFeedbackMessage(role, type, text) {
+        var el = role === 'user' ? userAvatarFeedbackEl : aiAvatarFeedbackEl;
+        if (!el) return;
+        if (!text) {
+          el.hidden = true;
+          el.textContent = '';
+          el.className = 'aiw-dream-font-feedback';
+          return;
+        }
+        el.hidden = false;
+        el.className = 'aiw-dream-font-feedback is-' + (type || 'info');
+        el.textContent = text;
+      }
+
+      function renderSettingAvatarThumb(thumbEl, sourceType, assetId, url, isUser) {
+        if (!thumbEl) return;
+        var defaultIcon = isUser ? 'fa-solid fa-user' : 'fa-solid fa-wand-magic-sparkles';
+        var imgSrc = '';
+        if (sourceType === 'upload' && assetId) {
+          var cached = _dreamAvatarRuntimeCache[assetId];
+          if (cached && cached.dataUrl) {
+            imgSrc = cached.dataUrl;
+          } else {
+            ensureDreamAvatarAssetLoaded(assetId, layer, getFormAppearanceConfig());
+          }
+        } else if (sourceType === 'url' && url) {
+          imgSrc = url;
+        }
+        if (imgSrc) {
+          thumbEl.innerHTML = '';
+          var img = document.createElement('img');
+          img.alt = isUser ? '用户头像预览' : 'AI 头像预览';
+          img.src = imgSrc;
+          img.onerror = function() {
+            thumbEl.innerHTML = '<i class="' + defaultIcon + '"></i>';
+          };
+          thumbEl.appendChild(img);
+        } else {
+          thumbEl.innerHTML = '<i class="' + defaultIcon + '"></i>';
+        }
+      }
+
+      function syncAvatarManagementUI() {
+        var hasUserAvatar = !!(formAvatarState.userAvatarSourceType === 'upload' && formAvatarState.userAvatarAssetId) ||
+          !!(formAvatarState.userAvatarSourceType === 'url' && formAvatarState.userAvatarUrl);
+        if (userAvatarBadgeEl) {
+          userAvatarBadgeEl.textContent = formAvatarState.userAvatarSourceType === 'upload'
+            ? '本地上传'
+            : (formAvatarState.userAvatarSourceType === 'url' ? 'URL 导入' : '默认占位');
+        }
+        if (userAvatarNameEl) {
+          userAvatarNameEl.textContent = hasUserAvatar
+            ? (formAvatarState.userAvatarName || '自定义用户头像')
+            : '未设置（使用默认占位头像）';
+        }
+        if (userAvatarUploadLabel) {
+          userAvatarUploadLabel.textContent = hasUserAvatar ? '更换本地图片' : '上传本地图片';
+        }
+        if (userAvatarUrlInput && formAvatarState.userAvatarSourceType !== 'url') {
+          userAvatarUrlInput.value = formAvatarState.userAvatarUrl || '';
+        }
+        renderSettingAvatarThumb(
+          userAvatarThumbEl,
+          formAvatarState.userAvatarSourceType,
+          formAvatarState.userAvatarAssetId,
+          formAvatarState.userAvatarUrl,
+          true
+        );
+
+        var hasAiAvatar = !!(formAvatarState.aiAvatarSourceType === 'upload' && formAvatarState.aiAvatarAssetId) ||
+          !!(formAvatarState.aiAvatarSourceType === 'url' && formAvatarState.aiAvatarUrl);
+        if (aiAvatarBadgeEl) {
+          aiAvatarBadgeEl.textContent = formAvatarState.aiAvatarSourceType === 'upload'
+            ? '本地上传'
+            : (formAvatarState.aiAvatarSourceType === 'url' ? 'URL 导入' : '默认占位');
+        }
+        if (aiAvatarNameEl) {
+          aiAvatarNameEl.textContent = hasAiAvatar
+            ? (formAvatarState.aiAvatarName || '自定义 AI 头像')
+            : '未设置（使用默认占位头像）';
+        }
+        if (aiAvatarUploadLabel) {
+          aiAvatarUploadLabel.textContent = hasAiAvatar ? '更换本地图片' : '上传本地图片';
+        }
+        if (aiAvatarUrlInput && formAvatarState.aiAvatarSourceType !== 'url') {
+          aiAvatarUrlInput.value = formAvatarState.aiAvatarUrl || '';
+        }
+        renderSettingAvatarThumb(
+          aiAvatarThumbEl,
+          formAvatarState.aiAvatarSourceType,
+          formAvatarState.aiAvatarAssetId,
+          formAvatarState.aiAvatarUrl,
+          false
+        );
+      }
+
+      layer._syncDreamAvatarSettingThumbs = syncAvatarManagementUI;
+
+      async function cleanupDiscardedTempAvatarAssets(keepAssetIds) {
+        if (!S() || typeof S().deleteDreamAvatarAsset !== 'function') return;
+        var keepSet = {};
+        if (Array.isArray(keepAssetIds)) {
+          keepAssetIds.forEach(function(id) {
+            if (id) keepSet[id] = true;
+          });
+        }
+        var nextList = [];
+        for (var i = 0; i < uncommittedAvatarAssetIds.length; i++) {
+          var aid = uncommittedAvatarAssetIds[i];
+          if (!aid || keepSet[aid] || aid === committedUserAvatarAssetId || aid === committedAiAvatarAssetId) {
+            if (aid && keepSet[aid]) nextList.push(aid);
+            continue;
+          }
+          delete _dreamAvatarRuntimeCache[aid];
+          try {
+            await S().deleteDreamAvatarAsset(aid);
+          } catch (_) {}
+        }
+        uncommittedAvatarAssetIds = nextList;
+      }
 
       function setFontFeedbackMessage(type, text) {
         if (!fontFeedbackEl) return;
@@ -3837,6 +4552,15 @@
           bubbleRadius: bubbleRadiusInput ? bubbleRadiusInput.value : '14px',
           avatarShape: avatarShapeSel ? avatarShapeSel.value : 'circle',
           avatarSize: avatarSizeInput ? avatarSizeInput.value : '36px',
+          showAvatars: showAvatarsChk ? showAvatarsChk.checked : false,
+          userAvatarSourceType: formAvatarState.userAvatarSourceType || '',
+          userAvatarAssetId: formAvatarState.userAvatarAssetId || '',
+          userAvatarUrl: formAvatarState.userAvatarUrl || '',
+          userAvatarName: formAvatarState.userAvatarName || '',
+          aiAvatarSourceType: formAvatarState.aiAvatarSourceType || '',
+          aiAvatarAssetId: formAvatarState.aiAvatarAssetId || '',
+          aiAvatarUrl: formAvatarState.aiAvatarUrl || '',
+          aiAvatarName: formAvatarState.aiAvatarName || '',
           messageSpacing: msgSpacingInput ? msgSpacingInput.value : '14px',
           layoutMode: 'standard',
           showStatusBar: showStatusChk ? showStatusChk.checked : true,
@@ -3862,6 +4586,20 @@
         };
         if (fontUrlInput) fontUrlInput.value = norm.fontUrl || '';
         syncFontManagementUI();
+        formAvatarState = {
+          userAvatarSourceType: norm.userAvatarSourceType || '',
+          userAvatarAssetId: norm.userAvatarAssetId || '',
+          userAvatarUrl: norm.userAvatarUrl || '',
+          userAvatarName: norm.userAvatarName || '',
+          aiAvatarSourceType: norm.aiAvatarSourceType || '',
+          aiAvatarAssetId: norm.aiAvatarAssetId || '',
+          aiAvatarUrl: norm.aiAvatarUrl || '',
+          aiAvatarName: norm.aiAvatarName || ''
+        };
+        if (showAvatarsChk) showAvatarsChk.checked = !!norm.showAvatars;
+        if (userAvatarUrlInput) userAvatarUrlInput.value = norm.userAvatarSourceType === 'url' ? (norm.userAvatarUrl || '') : '';
+        if (aiAvatarUrlInput) aiAvatarUrlInput.value = norm.aiAvatarSourceType === 'url' ? (norm.aiAvatarUrl || '') : '';
+        syncAvatarManagementUI();
         if (fontSizeSel) {
           var targetFs = norm.fontSize || '';
           if (targetFs && !fontSizeSel.querySelector('option[value="' + targetFs.replace(/"/g, '\\"') + '"]')) {
@@ -3888,8 +4626,216 @@
 
       // 进入界面美化设置页时，立即将当前故事已保存的 appearanceConfig 同步到上方聊天预览区域与色块
       syncFontManagementUI();
+      syncAvatarManagementUI();
       syncColorSwatchesAndPresetCards();
       syncAppearancePreviewStyles(storySession.appearanceConfig);
+
+      // 绑定用户头像与 AI 头像的本地上传、URL 导入、更换与移除逻辑
+      function bindRoleAvatarControls(role) {
+        var isUser = role === 'user';
+        var roleLabel = isUser ? '用户头像' : 'AI 头像';
+        var uploadBtnEl = isUser ? userAvatarUploadBtn : aiAvatarUploadBtn;
+        var fileInputEl = isUser ? userAvatarFileInput : aiAvatarFileInput;
+        var clearBtnEl = isUser ? userAvatarClearBtn : aiAvatarClearBtn;
+        var urlInputEl = isUser ? userAvatarUrlInput : aiAvatarUrlInput;
+        var urlBtnEl = isUser ? userAvatarUrlBtn : aiAvatarUrlBtn;
+
+        if (uploadBtnEl && fileInputEl) {
+          uploadBtnEl.addEventListener('click', function() {
+            fileInputEl.click();
+          });
+
+          fileInputEl.addEventListener('change', async function() {
+            var file = fileInputEl.files && fileInputEl.files[0];
+            fileInputEl.value = '';
+            if (!file) return;
+
+            var rawName = String(file.name || '').trim() || (roleLabel + '.png');
+            var mime = String(file.type || '').toLowerCase();
+            if (mime && mime.indexOf('image/') !== 0 && !/\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(rawName)) {
+              var typeErr = '请选择有效的图片文件（支持 PNG、JPG、WEBP、GIF、SVG 等）。';
+              setAvatarFeedbackMessage(role, 'error', typeErr);
+              notifyToast(typeErr);
+              return;
+            }
+
+            setAvatarFeedbackMessage(role, 'loading', '正在读取并验证本地' + roleLabel + '图片...');
+            try {
+              var dataUrl = await readFileAsDataUrl(file);
+              await verifyDreamAvatarImageLoad(dataUrl);
+
+              var savedAsset;
+              if (S() && typeof S().saveDreamAvatarAsset === 'function') {
+                savedAsset = await S().saveDreamAvatarAsset({
+                  storyId: storySession.id,
+                  role: isUser ? 'user' : 'assistant',
+                  fileName: rawName,
+                  mimeType: mime || 'image/png',
+                  size: file.size || dataUrl.length,
+                  dataUrl: dataUrl
+                });
+              } else {
+                var fallbackId = 'dream_avatar_' + role + '_' + Date.now();
+                savedAsset = {
+                  id: fallbackId,
+                  storyId: storySession.id,
+                  role: isUser ? 'user' : 'assistant',
+                  fileName: rawName,
+                  mimeType: mime || 'image/png',
+                  size: file.size || dataUrl.length,
+                  dataUrl: dataUrl
+                };
+              }
+
+              _dreamAvatarRuntimeCache[savedAsset.id] = {
+                id: savedAsset.id,
+                role: isUser ? 'user' : 'assistant',
+                fileName: rawName,
+                mimeType: mime || 'image/png',
+                dataUrl: dataUrl
+              };
+              uncommittedAvatarAssetIds.push(savedAsset.id);
+
+              if (isUser) {
+                formAvatarState.userAvatarSourceType = 'upload';
+                formAvatarState.userAvatarAssetId = savedAsset.id;
+                formAvatarState.userAvatarUrl = '';
+                formAvatarState.userAvatarName = rawName;
+              } else {
+                formAvatarState.aiAvatarSourceType = 'upload';
+                formAvatarState.aiAvatarAssetId = savedAsset.id;
+                formAvatarState.aiAvatarUrl = '';
+                formAvatarState.aiAvatarName = rawName;
+              }
+
+              await cleanupDiscardedTempAvatarAssets([
+                formAvatarState.userAvatarAssetId,
+                formAvatarState.aiAvatarAssetId
+              ]);
+
+              syncAvatarManagementUI();
+              syncAppearancePreviewStyles(getFormAppearanceConfig());
+              var tipSuffix = (showAvatarsChk && !showAvatarsChk.checked)
+                ? '（当前「显示聊天头像」开关为关闭状态，开启后即可在预览中看到头像）'
+                : '，已在上方预览生效，点击底部保存后应用到故事。';
+              setAvatarFeedbackMessage(role, 'success', '已上传' + roleLabel + '「' + rawName + '」' + tipSuffix);
+              notifyToast('已上传' + roleLabel + '「' + rawName + '」');
+            } catch (uploadErr) {
+              var errMsg = String((uploadErr && uploadErr.message) || (roleLabel + '图片读取失败'));
+              setAvatarFeedbackMessage(role, 'error', errMsg);
+              notifyToast(errMsg);
+            }
+          });
+        }
+
+        if (urlBtnEl && urlInputEl) {
+          urlBtnEl.addEventListener('click', async function() {
+            var rawUrl = String(urlInputEl.value || '').trim();
+            if (!rawUrl) {
+              var emptyErr = '请先输入' + roleLabel + '的图片 URL 地址。';
+              setAvatarFeedbackMessage(role, 'error', emptyErr);
+              notifyToast(emptyErr);
+              return;
+            }
+
+            var urlObj;
+            try {
+              urlObj = new URL(rawUrl);
+            } catch (_) {
+              var syntaxErr = 'URL 格式无效，请输入完整的 http:// 或 https:// 图片链接。';
+              setAvatarFeedbackMessage(role, 'error', syntaxErr);
+              notifyToast(syntaxErr);
+              return;
+            }
+
+            if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') {
+              var protoErr = '仅支持 http:// 或 https:// 协议的远程图片 URL。';
+              setAvatarFeedbackMessage(role, 'error', protoErr);
+              notifyToast(protoErr);
+              return;
+            }
+
+            urlBtnEl.disabled = true;
+            setAvatarFeedbackMessage(role, 'loading', '正在验证远程' + roleLabel + '图片链接...');
+            try {
+              await verifyDreamAvatarImageLoad(rawUrl);
+              var pathname = urlObj.pathname || '';
+              var rawFileName = decodeURIComponent((pathname.split('/').pop() || '').trim());
+              var displayAvatarName = rawFileName || (urlObj.hostname + ' 远程图片');
+
+              if (isUser) {
+                formAvatarState.userAvatarSourceType = 'url';
+                formAvatarState.userAvatarAssetId = '';
+                formAvatarState.userAvatarUrl = rawUrl;
+                formAvatarState.userAvatarName = displayAvatarName;
+              } else {
+                formAvatarState.aiAvatarSourceType = 'url';
+                formAvatarState.aiAvatarAssetId = '';
+                formAvatarState.aiAvatarUrl = rawUrl;
+                formAvatarState.aiAvatarName = displayAvatarName;
+              }
+
+              await cleanupDiscardedTempAvatarAssets([
+                formAvatarState.userAvatarAssetId,
+                formAvatarState.aiAvatarAssetId
+              ]);
+
+              syncAvatarManagementUI();
+              syncAppearancePreviewStyles(getFormAppearanceConfig());
+              var urlTipSuffix = (showAvatarsChk && !showAvatarsChk.checked)
+                ? '（当前「显示聊天头像」开关为关闭状态，开启后即可在预览中看到头像）'
+                : '，已在上方预览生效，点击底部保存后应用到故事。';
+              setAvatarFeedbackMessage(role, 'success', '已通过 URL 导入' + roleLabel + '「' + displayAvatarName + '」' + urlTipSuffix);
+              notifyToast('已导入' + roleLabel);
+            } catch (urlErr) {
+              var urlErrMsg = String((urlErr && urlErr.message) || ('远程' + roleLabel + '加载失败'));
+              setAvatarFeedbackMessage(role, 'error', urlErrMsg);
+              notifyToast(urlErrMsg);
+            } finally {
+              urlBtnEl.disabled = false;
+            }
+          });
+        }
+
+        if (clearBtnEl) {
+          clearBtnEl.addEventListener('click', async function() {
+            var hadAvatar = isUser
+              ? !!(formAvatarState.userAvatarSourceType || formAvatarState.userAvatarAssetId || formAvatarState.userAvatarUrl)
+              : !!(formAvatarState.aiAvatarSourceType || formAvatarState.aiAvatarAssetId || formAvatarState.aiAvatarUrl);
+
+            if (isUser) {
+              formAvatarState.userAvatarSourceType = '';
+              formAvatarState.userAvatarAssetId = '';
+              formAvatarState.userAvatarUrl = '';
+              formAvatarState.userAvatarName = '';
+            } else {
+              formAvatarState.aiAvatarSourceType = '';
+              formAvatarState.aiAvatarAssetId = '';
+              formAvatarState.aiAvatarUrl = '';
+              formAvatarState.aiAvatarName = '';
+            }
+            if (urlInputEl) urlInputEl.value = '';
+
+            await cleanupDiscardedTempAvatarAssets([
+              formAvatarState.userAvatarAssetId,
+              formAvatarState.aiAvatarAssetId
+            ]);
+
+            syncAvatarManagementUI();
+            syncAppearancePreviewStyles(getFormAppearanceConfig());
+            if (hadAvatar) {
+              setAvatarFeedbackMessage(role, 'success', '已移除' + roleLabel + '图片，已恢复默认占位头像，点击底部保存后生效。');
+              notifyToast('已移除' + roleLabel + '图片');
+            } else {
+              setAvatarFeedbackMessage(role, '', '');
+              notifyToast('当前' + roleLabel + '已是默认占位头像');
+            }
+          });
+        }
+      }
+
+      bindRoleAvatarControls('user');
+      bindRoleAvatarControls('ai');
 
       // 一、上传本地字体文件
       if (fontUploadBtn && fontFileInput) {
@@ -4124,9 +5070,20 @@
         pickerEl.addEventListener('change', handleColorPick);
       });
 
-      // 修改「聊天背景色」或其他外观输入框时，上方聊天预览区域与色块立即实时更新，无需点击保存
+      // 修改「显示聊天头像」或其他外观输入框时，上方聊天预览区域与色块立即实时更新，无需点击保存
       layer.querySelectorAll('input, select, textarea').forEach(function(el) {
-        if (el === fileInput || el === fontFileInput || el === fontUrlInput || el.hasAttribute('data-dream-color-picker-for')) return;
+        if (
+          el === fileInput ||
+          el === fontFileInput ||
+          el === fontUrlInput ||
+          el === userAvatarFileInput ||
+          el === userAvatarUrlInput ||
+          el === aiAvatarFileInput ||
+          el === aiAvatarUrlInput ||
+          el.hasAttribute('data-dream-color-picker-for')
+        ) {
+          return;
+        }
         var handleLivePreviewUpdate = function() {
           syncColorSwatchesAndPresetCards();
           syncAppearancePreviewStyles(getFormAppearanceConfig());
@@ -4141,9 +5098,11 @@
           var matchedPreset = DREAM_THEME_PRESETS.find(function(p) { return p.id === themeId; });
           if (matchedPreset) {
             currentThemeId = matchedPreset.id;
-            // 切换预设主题时保留当前故事已导入的自定义字体（除非用户主动点击移除字体）
-            var preservedFont = Object.assign({}, formFontState);
-            populateFormAppearanceConfig(Object.assign({}, matchedPreset, preservedFont));
+            // 切换预设主题时保留当前故事已导入的自定义字体与聊天头像配置（除非用户主动移除）
+            var preservedFontAndAvatars = Object.assign({}, formFontState, formAvatarState, {
+              showAvatars: showAvatarsChk ? showAvatarsChk.checked : false
+            });
+            populateFormAppearanceConfig(Object.assign({}, matchedPreset, preservedFontAndAvatars));
             syncAppearancePreviewStyles(getFormAppearanceConfig());
             notifyToast('已预览预设主题「' + matchedPreset.name + '」，点击保存后应用到故事');
           }
@@ -4156,9 +5115,14 @@
           storySession.appearanceConfig = finalCfg;
           await persistDreamStorySession(storySession);
           committedFontAssetId = finalCfg.fontAssetId || '';
+          committedUserAvatarAssetId = finalCfg.userAvatarAssetId || '';
+          committedAiAvatarAssetId = finalCfg.aiAvatarAssetId || '';
           await cleanupDiscardedTempFontAssets(committedFontAssetId);
+          await cleanupDiscardedTempAvatarAssets([committedUserAvatarAssetId, committedAiAvatarAssetId]);
           syncAppearancePreviewStyles(storySession.appearanceConfig);
           setFontFeedbackMessage('', '');
+          setAvatarFeedbackMessage('user', '', '');
+          setAvatarFeedbackMessage('ai', '', '');
           notifyToast('已成功保存当前故事美化方案');
         });
       }
@@ -4168,8 +5132,11 @@
           var defCfg = DREAM_THEME_PRESETS[0];
           currentThemeId = defCfg.id;
           await cleanupDiscardedTempFontAssets('');
+          await cleanupDiscardedTempAvatarAssets([]);
           populateFormAppearanceConfig(defCfg);
           setFontFeedbackMessage('', '');
+          setAvatarFeedbackMessage('user', '', '');
+          setAvatarFeedbackMessage('ai', '', '');
           syncAppearancePreviewStyles(getFormAppearanceConfig());
           notifyToast('已恢复默认美化预览，点击保存后生效');
         });
@@ -4473,7 +5440,7 @@
           '<i class="fa-solid fa-gear"></i>' +
         '</button>' +
       '</div>' +
-      '<div class="aiw-main" id="aiw-dream-story-main">' +
+      '<div class="aiw-main aiw-dream-chat-scope" id="aiw-dream-story-main">' +
         renderStoryMessagesHtml() +
       '</div>' +
       '<div class="aiw-composer-wrap aiw-dream-chat-composer">' +
