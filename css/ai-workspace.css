@@ -8165,3 +8165,120 @@
   }
 }
 
+/* ===== 织梦 → 界面美化：自定义正文字体导入与管理 ===== */
+.aiw-dream-font-panel {
+  background: var(--aiw-surface, #f8fafc);
+  border: 1px solid var(--aiw-border, #f1e4ec);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.aiw-dream-font-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed var(--aiw-border, #e2e8f0);
+  flex-wrap: wrap;
+}
+
+.aiw-dream-font-status-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.aiw-dream-font-status-label {
+  font-size: 12px;
+  color: var(--aiw-hint, #64748b);
+  flex-shrink: 0;
+}
+
+.aiw-dream-font-current-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aiw-text, #1e293b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+.aiw-dream-font-source-badge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--aiw-pink-soft, #fdf2f8);
+  color: var(--aiw-pink-deep, #db2777);
+  border: 1px solid rgba(219, 39, 119, 0.2);
+  flex-shrink: 0;
+}
+
+.aiw-dream-font-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aiw-dream-font-url-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.aiw-dream-font-url-row .aiw-field-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+
+.aiw-dream-font-hint {
+  font-size: 11.5px;
+  color: var(--aiw-hint, #64748b);
+  margin-top: 6px;
+  line-height: 1.45;
+}
+
+.aiw-dream-font-feedback {
+  font-size: 12px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  line-height: 1.4;
+}
+
+.aiw-dream-font-feedback.is-error {
+  background: rgba(239, 68, 68, 0.08);
+  color: #dc2626;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+}
+
+.aiw-dream-font-feedback.is-success {
+  background: rgba(16, 185, 129, 0.08);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.aiw-dream-font-feedback.is-loading {
+  background: rgba(59, 130, 246, 0.08);
+  color: #2563eb;
+  border: 1px solid rgba(59, 130, 246, 0.2);
+}
+
+@media (max-width: 560px) {
+  .aiw-dream-font-url-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+

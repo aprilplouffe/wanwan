@@ -903,14 +903,58 @@
     var userTextColor = String((src.userTextColor !== undefined ? src.userTextColor : src.bubbleColorUser) || '').trim();
     var aiBubbleColor = String((src.aiBubbleColor !== undefined ? src.aiBubbleColor : (src.bubbleBgAssistant !== undefined ? src.bubbleBgAssistant : src.bubbleBgAsst)) || '').trim();
     var aiTextColor = String((src.aiTextColor !== undefined ? src.aiTextColor : (src.bubbleColorAssistant !== undefined ? src.bubbleColorAssistant : src.bubbleColorAsst)) || '').trim();
+    var rawFontSize = src.fontSize !== undefined && src.fontSize !== null ? String(src.fontSize).trim() : '';
+    var fontSize = '';
+    if (rawFontSize) {
+      if (/^\d+(\.\d+)?$/.test(rawFontSize)) {
+        var numFs = Math.max(12, Math.min(24, parseFloat(rawFontSize)));
+        fontSize = numFs + 'px';
+      } else {
+        var pxMatch = rawFontSize.match(/^(\d+(?:\.\d+)?)px$/i);
+        if (pxMatch) {
+          var pxVal = Math.max(12, Math.min(24, parseFloat(pxMatch[1])));
+          fontSize = pxVal + 'px';
+        } else if (/^\d+(\.\d+)?(rem|em|%)$/i.test(rawFontSize)) {
+          fontSize = rawFontSize;
+        }
+      }
+    }
+    var rawFontSourceType = String(src.fontSourceType || '').trim().toLowerCase();
+    var fontSourceType = (rawFontSourceType === 'upload' || rawFontSourceType === 'url') ? rawFontSourceType : '';
+    var fontName = String(src.fontName || '').trim();
+    var fontAssetId = String(src.fontAssetId || '').trim();
+    var fontUrl = String(src.fontUrl || '').trim();
+    var fontFormat = String(src.fontFormat || '').trim().toLowerCase();
+    if (['truetype', 'opentype', 'woff', 'woff2'].indexOf(fontFormat) === -1) {
+      fontFormat = '';
+    }
+    var fontFamily = String(src.fontFamily || '').trim();
+    if (!fontSourceType) {
+      if (fontAssetId) fontSourceType = 'upload';
+      else if (fontUrl) fontSourceType = 'url';
+    }
+    if (fontSourceType === 'upload' && !fontAssetId) {
+      fontSourceType = '';
+      fontName = '';
+      fontFamily = '';
+    } else if (fontSourceType === 'url' && !fontUrl) {
+      fontSourceType = '';
+      fontName = '';
+      fontFamily = '';
+    }
     return {
       themeId: String(src.themeId || 'default').trim(),
       themeName: String(src.themeName || '默认主题').trim(),
       backgroundColor: String(src.backgroundColor || '').trim(),
       backgroundImage: String(src.backgroundImage || '').trim(),
       bgOpacity: src.bgOpacity != null ? Number(src.bgOpacity) : 1,
-      fontFamily: String(src.fontFamily || '').trim(),
-      fontSize: String(src.fontSize || '15px').trim(),
+      fontSourceType: fontSourceType,
+      fontName: fontName,
+      fontAssetId: fontAssetId,
+      fontUrl: fontUrl,
+      fontFormat: fontFormat,
+      fontFamily: fontFamily,
+      fontSize: fontSize,
       userBubbleColor: userBubbleColor,
       bubbleBgUser: userBubbleColor,
       userTextColor: userTextColor,
@@ -938,7 +982,7 @@
       backgroundImage: '',
       bgOpacity: 1,
       fontFamily: 'system-ui, sans-serif',
-      fontSize: '15px',
+      fontSize: '',
       userBubbleColor: '',
       bubbleBgUser: '',
       userTextColor: '',
@@ -1033,6 +1077,130 @@
     }
   ];
 
+  var _dreamFontRuntimeCache = {};
+  var _dreamFontLoadingPromises = {};
+
+  function computeDreamFontUrlHash(str) {
+    var s = String(str || '');
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+  }
+
+  function getDreamUrlFontFamilyName(url) {
+    return 'AiwDreamUrlFont_' + computeDreamFontUrlHash(url);
+  }
+
+  function detectDreamFontFormatFromMeta(nameOrPath, arrayBuffer) {
+    var magicFormat = null;
+    if (arrayBuffer && arrayBuffer.byteLength >= 4) {
+      var view = new DataView(arrayBuffer);
+      var sig = view.getUint32(0, false);
+      if (sig === 0x774F4632) {
+        magicFormat = { format: 'woff2', mimeType: 'font/woff2', ext: 'woff2' };
+      } else if (sig === 0x774F4646) {
+        magicFormat = { format: 'woff', mimeType: 'font/woff', ext: 'woff' };
+      } else if (sig === 0x4F54544F) {
+        magicFormat = { format: 'opentype', mimeType: 'font/otf', ext: 'otf' };
+      } else if (sig === 0x00010000 || sig === 0x74727565) {
+        magicFormat = { format: 'truetype', mimeType: 'font/ttf', ext: 'ttf' };
+      }
+    }
+    if (arrayBuffer && !magicFormat) {
+      return null;
+    }
+    if (magicFormat) return magicFormat;
+
+    var cleanPath = String(nameOrPath || '').split('?')[0].split('#')[0].trim().toLowerCase();
+    if (/\.woff2$/i.test(cleanPath)) {
+      return { format: 'woff2', mimeType: 'font/woff2', ext: 'woff2' };
+    }
+    if (/\.woff$/i.test(cleanPath)) {
+      return { format: 'woff', mimeType: 'font/woff', ext: 'woff' };
+    }
+    if (/\.otf$/i.test(cleanPath)) {
+      return { format: 'opentype', mimeType: 'font/otf', ext: 'otf' };
+    }
+    if (/\.ttf$/i.test(cleanPath)) {
+      return { format: 'truetype', mimeType: 'font/ttf', ext: 'ttf' };
+    }
+    return null;
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise(function(resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function() {
+        resolve(String(reader.result || ''));
+      };
+      reader.onerror = function() {
+        reject(new Error('读取字体文件失败'));
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function registerBrowserFontFace(familyName, sourceUrlOrBuffer, formatHint) {
+    if (typeof global.FontFace !== 'function') {
+      return null;
+    }
+    var face;
+    if (typeof sourceUrlOrBuffer === 'string') {
+      var safeUrl = sourceUrlOrBuffer.replace(/"/g, '\\"');
+      var srcDescriptor = 'url("' + safeUrl + '")' + (formatHint ? (' format("' + formatHint + '")') : '');
+      face = new global.FontFace(familyName, srcDescriptor);
+    } else {
+      face = new global.FontFace(familyName, sourceUrlOrBuffer);
+    }
+    var loaded = await face.load();
+    if (document.fonts && typeof document.fonts.add === 'function') {
+      document.fonts.add(loaded);
+    }
+    return loaded;
+  }
+
+  function ensureDreamFontAssetLoaded(fontAssetId, layerEl, appCfg) {
+    var fid = String(fontAssetId || '').trim();
+    if (!fid) return Promise.resolve(null);
+    if (_dreamFontRuntimeCache[fid] && _dreamFontRuntimeCache[fid].dataUrl) {
+      return Promise.resolve(_dreamFontRuntimeCache[fid]);
+    }
+    if (_dreamFontLoadingPromises[fid]) {
+      return _dreamFontLoadingPromises[fid];
+    }
+    if (!S() || typeof S().getDreamFontAsset !== 'function') {
+      return Promise.resolve(null);
+    }
+    _dreamFontLoadingPromises[fid] = S().getDreamFontAsset(fid).then(async function(asset) {
+      delete _dreamFontLoadingPromises[fid];
+      if (!asset || !asset.dataUrl) return null;
+      var famName = asset.familyName || ('AiwDreamFont_' + fid.replace(/[^a-zA-Z0-9_-]/g, '_'));
+      var entry = {
+        id: fid,
+        fontName: asset.fontName || '自定义字体',
+        familyName: famName,
+        format: asset.format || 'truetype',
+        dataUrl: asset.dataUrl
+      };
+      _dreamFontRuntimeCache[fid] = entry;
+      try {
+        await registerBrowserFontFace(famName, asset.dataUrl, entry.format);
+      } catch (_) {}
+      if (layerEl && layerEl.isConnected) {
+        applyDreamAppearanceStyles(layerEl, appCfg);
+      }
+      return entry;
+    }).catch(function(err) {
+      delete _dreamFontLoadingPromises[fid];
+      console.warn('[DreamFont] load persisted font failed:', fid, err);
+      return null;
+    });
+    return _dreamFontLoadingPromises[fid];
+  }
+
   function applyDreamAppearanceStyles(layerEl, appCfg) {
     if (!layerEl) return;
     var styleId = 'aiw-dream-dynamic-theme-style';
@@ -1077,17 +1245,113 @@
       );
     }
 
-    if (cfg.fontFamily) {
+    var allMsgBubbleEls = layerEl.querySelectorAll(
+      '#aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
+      '#aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
+      '#aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
+      '#aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble'
+    );
+
+    var effectiveFontFamily = '';
+    if (cfg.fontSourceType === 'upload' && cfg.fontAssetId) {
+      var cachedFont = _dreamFontRuntimeCache[cfg.fontAssetId];
+      if (cachedFont && cachedFont.dataUrl) {
+        var uploadFam = cachedFont.familyName || ('AiwDreamFont_' + cfg.fontAssetId.replace(/[^a-zA-Z0-9_-]/g, '_'));
+        var uploadFmt = cachedFont.format || cfg.fontFormat || 'truetype';
+        cssRules.push(
+          '@font-face {' +
+            'font-family: "' + uploadFam.replace(/"/g, '\\"') + '";' +
+            'src: url("' + cachedFont.dataUrl.replace(/"/g, '\\"') + '") format("' + uploadFmt + '");' +
+            'font-display: swap;' +
+          '}'
+        );
+        effectiveFontFamily = '"' + uploadFam.replace(/"/g, '\\"') + '", system-ui, sans-serif';
+      } else {
+        ensureDreamFontAssetLoaded(cfg.fontAssetId, layerEl, cfg);
+        if (cfg.fontFamily) {
+          effectiveFontFamily = cfg.fontFamily;
+        }
+      }
+    } else if (cfg.fontSourceType === 'url' && cfg.fontUrl) {
+      var urlFam = getDreamUrlFontFamilyName(cfg.fontUrl);
+      var urlFmt = cfg.fontFormat || 'truetype';
       cssRules.push(
-        '#aiw-dream-layer #aiw-dream-story-main, #aiw-dream-layer #aiw-dream-story-main *, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main, #aiw-dream-layer #aiw-dream-app-preview-main * { font-family: ' + cfg.fontFamily + ' !important; }'
+        '@font-face {' +
+          'font-family: "' + urlFam + '";' +
+          'src: url("' + cfg.fontUrl.replace(/"/g, '\\"') + '")' + (cfg.fontFormat ? (' format("' + urlFmt + '")') : '') + ';' +
+          'font-display: swap;' +
+        '}'
       );
+      effectiveFontFamily = '"' + urlFam + '", system-ui, sans-serif';
+    } else if (cfg.fontFamily && cfg.fontFamily !== 'system-ui, sans-serif') {
+      effectiveFontFamily = cfg.fontFamily;
+    }
+
+    if (effectiveFontFamily) {
+      allMsgBubbleEls.forEach(function(bubbleEl) {
+        bubbleEl.style.fontFamily = effectiveFontFamily;
+        var mdEl = bubbleEl.querySelector('.aiw-md');
+        if (mdEl) mdEl.style.fontFamily = effectiveFontFamily;
+      });
+      cssRules.push(
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-p, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list li, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-quote, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h1, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h2, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h3, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h4, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-p, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list li, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-quote, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h1, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h2, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h3, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-h4 { font-family: ' + effectiveFontFamily + ' !important; }'
+      );
+    } else {
+      allMsgBubbleEls.forEach(function(bubbleEl) {
+        bubbleEl.style.fontFamily = '';
+        var mdEl = bubbleEl.querySelector('.aiw-md');
+        if (mdEl) mdEl.style.fontFamily = '';
+      });
     }
     if (cfg.fontSize) {
+      allMsgBubbleEls.forEach(function(bubbleEl) {
+        bubbleEl.style.fontSize = cfg.fontSize;
+        var mdEl = bubbleEl.querySelector('.aiw-md');
+        if (mdEl) mdEl.style.fontSize = cfg.fontSize;
+      });
       cssRules.push(
-        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-story-main .aiw-md, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-app-preview-main .aiw-md { font-size: ' + cfg.fontSize + ' !important; }'
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-p, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list li, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-quote, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-p, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-list li, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md-quote { font-size: ' + cfg.fontSize + ' !important; }'
       );
+    } else {
+      allMsgBubbleEls.forEach(function(bubbleEl) {
+        bubbleEl.style.fontSize = '';
+        var mdEl = bubbleEl.querySelector('.aiw-md');
+        if (mdEl) mdEl.style.fontSize = '';
+      });
     }
     var userBubbleColorVal = cfg.userBubbleColor || cfg.bubbleBgUser || '';
     var userBubbleEls = layerEl.querySelectorAll(
@@ -2966,6 +3230,7 @@
                   var parts = [];
                   if (curApp.aiBubbleColor || curApp.bubbleBgAssistant) parts.push('background-color:' + escapeHtml(curApp.aiBubbleColor || curApp.bubbleBgAssistant) + ';');
                   if (curApp.aiTextColor || curApp.bubbleColorAssistant) parts.push('color:' + escapeHtml(curApp.aiTextColor || curApp.bubbleColorAssistant) + ';');
+                  if (curApp.fontSize) parts.push('font-size:' + escapeHtml(curApp.fontSize) + ';');
                   return parts.length ? (' style="' + parts.join('') + '"') : '';
                 })() + '>夜色渐深，窗外的风轻轻拂过檐角。' + escapeHtml(roleName) + '抬眼望向你，目光在微光中格外清晰：「已经准备好了吗？我们的故事才刚刚开始。」</div>' +
               '</div>' +
@@ -2974,6 +3239,7 @@
                   var parts = [];
                   if (curApp.userBubbleColor || curApp.bubbleBgUser) parts.push('background-color:' + escapeHtml(curApp.userBubbleColor || curApp.bubbleBgUser) + ';');
                   if (curApp.userTextColor || curApp.bubbleColorUser) parts.push('color:' + escapeHtml(curApp.userTextColor || curApp.bubbleColorUser) + ';');
+                  if (curApp.fontSize) parts.push('font-size:' + escapeHtml(curApp.fontSize) + ';');
                   return parts.length ? (' style="' + parts.join('') + '"') : '';
                 })() + '>嗯，我已经准备好了，继续往前走吧。</div>' +
               '</div>' +
@@ -3075,22 +3341,55 @@
                 '<span class="aiw-dream-app-section-icon"><i class="fa-solid fa-font"></i></span>' +
                 '<div class="aiw-dream-app-section-titles">' +
                   '<div class="aiw-dream-app-section-title">字体与排版</div>' +
-                  '<div class="aiw-dream-app-section-desc">调整剧情正文字体系列、阅读字号与消息段落间距</div>' +
+                  '<div class="aiw-dream-app-section-desc">导入自定义正文字体（本地文件或 URL），调整阅读字号与消息间距</div>' +
                 '</div>' +
               '</div>' +
             '</div>' +
-            '<div class="aiw-dream-app-grid-3">' +
-              '<div class="aiw-dream-app-field">' +
-                '<label class="aiw-field-label" for="aiw-dream-app-font">正文字体系列</label>' +
-                '<input type="text" class="aiw-field-input" id="aiw-dream-app-font" value="' + escapeHtml(curApp.fontFamily) + '" placeholder="system-ui, sans-serif 或 Georgia">' +
+            '<div class="aiw-dream-font-panel">' +
+              '<div class="aiw-dream-font-status-bar">' +
+                '<div class="aiw-dream-font-status-left">' +
+                  '<span class="aiw-dream-font-status-label">当前正文字体：</span>' +
+                  '<span class="aiw-dream-font-current-name" id="aiw-dream-app-font-current-name">' + escapeHtml(curApp.fontName || (curApp.fontSourceType ? '自定义字体' : '默认系统字体')) + '</span>' +
+                  '<span class="aiw-dream-font-source-badge" id="aiw-dream-app-font-source-badge">' + escapeHtml(curApp.fontSourceType === 'upload' ? '本地上传' : (curApp.fontSourceType === 'url' ? 'URL 导入' : '默认')) + '</span>' +
+                '</div>' +
+                '<div class="aiw-dream-font-status-actions">' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-font-upload-btn"><i class="fa-solid fa-upload"></i> <span id="aiw-dream-app-font-upload-label">' + (curApp.fontSourceType ? '更换字体文件' : '上传字体文件') + '</span></button>' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-font-clear-btn"><i class="fa-solid fa-rotate-left"></i> 移除 / 恢复默认字体</button>' +
+                  '<input type="file" id="aiw-dream-app-font-file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" hidden>' +
+                  '<input type="hidden" id="aiw-dream-app-font" value="' + escapeHtml(curApp.fontFamily) + '">' +
+                '</div>' +
               '</div>' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-app-font-url">通过 URL 导入远程字体</label>' +
+                '<div class="aiw-dream-font-url-row">' +
+                  '<input type="url" class="aiw-field-input" id="aiw-dream-app-font-url" value="' + escapeHtml(curApp.fontUrl || '') + '" placeholder="粘贴字体文件直链地址（支持 .ttf / .otf / .woff / .woff2）">' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-font-url-btn" style="flex-shrink:0;"><i class="fa-solid fa-link"></i> 导入 URL 字体</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="aiw-dream-font-hint">支持 TTF、OTF、WOFF、WOFF2 格式；导入后立即在上方预览生效，点击底部保存后持久绑定到当前故事存档。</div>' +
+              '<div class="aiw-dream-font-feedback" id="aiw-dream-app-font-feedback" hidden></div>' +
+            '</div>' +
+            '<div class="aiw-dream-app-grid-2">' +
               '<div class="aiw-dream-app-field">' +
                 '<label class="aiw-field-label" for="aiw-dream-app-fontsize">正文字号</label>' +
                 '<select class="aiw-field-input" id="aiw-dream-app-fontsize">' +
-                  '<option value="13.5px"' + (curApp.fontSize === '13.5px' ? ' selected' : '') + '>小（13.5px）</option>' +
-                  '<option value="15px"' + (curApp.fontSize === '15px' ? ' selected' : '') + '>标准（15px）</option>' +
-                  '<option value="15.5px"' + (curApp.fontSize === '15.5px' ? ' selected' : '') + '>舒适（15.5px）</option>' +
-                  '<option value="16.5px"' + (curApp.fontSize === '16.5px' ? ' selected' : '') + '>大（16.5px）</option>' +
+                  '<option value=""' + (!curApp.fontSize ? ' selected' : '') + '>默认字号</option>' +
+                  '<option value="12px"' + (curApp.fontSize === '12px' ? ' selected' : '') + '>12px（极小）</option>' +
+                  '<option value="13px"' + (curApp.fontSize === '13px' ? ' selected' : '') + '>13px（较小）</option>' +
+                  '<option value="13.5px"' + (curApp.fontSize === '13.5px' ? ' selected' : '') + '>13.5px（小）</option>' +
+                  '<option value="14px"' + (curApp.fontSize === '14px' ? ' selected' : '') + '>14px（紧凑）</option>' +
+                  '<option value="15px"' + (curApp.fontSize === '15px' ? ' selected' : '') + '>15px（标准）</option>' +
+                  '<option value="15.5px"' + (curApp.fontSize === '15.5px' ? ' selected' : '') + '>15.5px（舒适）</option>' +
+                  '<option value="16px"' + (curApp.fontSize === '16px' ? ' selected' : '') + '>16px（适中）</option>' +
+                  '<option value="16.5px"' + (curApp.fontSize === '16.5px' ? ' selected' : '') + '>16.5px（偏大）</option>' +
+                  '<option value="17px"' + (curApp.fontSize === '17px' ? ' selected' : '') + '>17px（大）</option>' +
+                  '<option value="18px"' + (curApp.fontSize === '18px' ? ' selected' : '') + '>18px（较大）</option>' +
+                  '<option value="19px"' + (curApp.fontSize === '19px' ? ' selected' : '') + '>19px</option>' +
+                  '<option value="20px"' + (curApp.fontSize === '20px' ? ' selected' : '') + '>20px（特大）</option>' +
+                  '<option value="21px"' + (curApp.fontSize === '21px' ? ' selected' : '') + '>21px</option>' +
+                  '<option value="22px"' + (curApp.fontSize === '22px' ? ' selected' : '') + '>22px（超大）</option>' +
+                  '<option value="23px"' + (curApp.fontSize === '23px' ? ' selected' : '') + '>23px</option>' +
+                  '<option value="24px"' + (curApp.fontSize === '24px' ? ' selected' : '') + '>24px（最大）</option>' +
                 '</select>' +
               '</div>' +
               '<div class="aiw-dream-app-field">' +
@@ -3375,6 +3674,15 @@
       var bgImgInput = layer.querySelector('#aiw-dream-app-bg-img');
       var bgOpInput = layer.querySelector('#aiw-dream-app-bg-op');
       var fontInput = layer.querySelector('#aiw-dream-app-font');
+      var fontUploadBtn = layer.querySelector('#aiw-dream-app-font-upload-btn');
+      var fontUploadLabel = layer.querySelector('#aiw-dream-app-font-upload-label');
+      var fontClearBtn = layer.querySelector('#aiw-dream-app-font-clear-btn');
+      var fontFileInput = layer.querySelector('#aiw-dream-app-font-file');
+      var fontUrlInput = layer.querySelector('#aiw-dream-app-font-url');
+      var fontUrlBtn = layer.querySelector('#aiw-dream-app-font-url-btn');
+      var fontCurrentNameEl = layer.querySelector('#aiw-dream-app-font-current-name');
+      var fontSourceBadgeEl = layer.querySelector('#aiw-dream-app-font-source-badge');
+      var fontFeedbackEl = layer.querySelector('#aiw-dream-app-font-feedback');
       var fontSizeSel = layer.querySelector('#aiw-dream-app-fontsize');
       var bubbleBgUserInput = layer.querySelector('#aiw-dream-app-bubble-bg-user');
       var bubbleColUserInput = layer.querySelector('#aiw-dream-app-bubble-col-user');
@@ -3396,7 +3704,73 @@
       var colorPickers = layer.querySelectorAll('[data-dream-color-picker-for]');
 
       var previewBgBadgeEl = layer.querySelector('#aiw-dream-app-preview-bg-badge');
-      var currentThemeId = (storySession.appearanceConfig && storySession.appearanceConfig.themeId) || 'default';
+      var initialNormApp = normalizeLocalDreamAppearanceConfig(storySession.appearanceConfig);
+      var currentThemeId = initialNormApp.themeId || 'default';
+      var committedFontAssetId = initialNormApp.fontAssetId || '';
+      var uncommittedFontAssetIds = [];
+
+      var formFontState = {
+        fontSourceType: initialNormApp.fontSourceType || '',
+        fontName: initialNormApp.fontName || '',
+        fontAssetId: initialNormApp.fontAssetId || '',
+        fontUrl: initialNormApp.fontUrl || '',
+        fontFormat: initialNormApp.fontFormat || '',
+        fontFamily: initialNormApp.fontFamily || ''
+      };
+
+      function setFontFeedbackMessage(type, text) {
+        if (!fontFeedbackEl) return;
+        if (!text) {
+          fontFeedbackEl.hidden = true;
+          fontFeedbackEl.textContent = '';
+          fontFeedbackEl.className = 'aiw-dream-font-feedback';
+          return;
+        }
+        fontFeedbackEl.hidden = false;
+        fontFeedbackEl.className = 'aiw-dream-font-feedback is-' + (type || 'info');
+        fontFeedbackEl.textContent = text;
+      }
+
+      function syncFontManagementUI() {
+        var hasCustomFont = !!(formFontState.fontSourceType === 'upload' && formFontState.fontAssetId) ||
+          !!(formFontState.fontSourceType === 'url' && formFontState.fontUrl);
+        if (fontCurrentNameEl) {
+          fontCurrentNameEl.textContent = hasCustomFont
+            ? (formFontState.fontName || '自定义字体')
+            : '默认系统字体';
+        }
+        if (fontSourceBadgeEl) {
+          fontSourceBadgeEl.textContent = formFontState.fontSourceType === 'upload'
+            ? '本地上传'
+            : (formFontState.fontSourceType === 'url' ? 'URL 导入' : '默认');
+        }
+        if (fontUploadLabel) {
+          fontUploadLabel.textContent = hasCustomFont ? '更换字体文件' : '上传字体文件';
+        }
+        if (fontInput) {
+          fontInput.value = formFontState.fontFamily || '';
+        }
+        if (fontUrlInput && formFontState.fontSourceType !== 'url') {
+          fontUrlInput.value = formFontState.fontUrl || '';
+        }
+      }
+
+      async function cleanupDiscardedTempFontAssets(keepAssetId) {
+        if (!S() || typeof S().deleteDreamFontAsset !== 'function') return;
+        var nextList = [];
+        for (var i = 0; i < uncommittedFontAssetIds.length; i++) {
+          var fid = uncommittedFontAssetIds[i];
+          if (!fid || fid === keepAssetId || fid === committedFontAssetId) {
+            if (fid && fid === keepAssetId) nextList.push(fid);
+            continue;
+          }
+          delete _dreamFontRuntimeCache[fid];
+          try {
+            await S().deleteDreamFontAsset(fid);
+          } catch (_) {}
+        }
+        uncommittedFontAssetIds = nextList;
+      }
 
       function parseHexForNativeInput(rawVal, fallbackHex) {
         var s = String(rawVal || '').trim();
@@ -3445,8 +3819,13 @@
           backgroundColor: bgColorInput ? bgColorInput.value : '',
           backgroundImage: bgImgInput ? bgImgInput.value : '',
           bgOpacity: bgOpInput ? Number(bgOpInput.value) : 1,
-          fontFamily: fontInput ? fontInput.value : '',
-          fontSize: fontSizeSel ? fontSizeSel.value : '15px',
+          fontSourceType: formFontState.fontSourceType || '',
+          fontName: formFontState.fontName || '',
+          fontAssetId: formFontState.fontAssetId || '',
+          fontUrl: formFontState.fontUrl || '',
+          fontFormat: formFontState.fontFormat || '',
+          fontFamily: formFontState.fontFamily || '',
+          fontSize: fontSizeSel ? fontSizeSel.value : '',
           userBubbleColor: userBubbleVal,
           bubbleBgUser: userBubbleVal,
           userTextColor: userTextColVal,
@@ -3473,8 +3852,26 @@
         if (bgColorInput) bgColorInput.value = norm.backgroundColor;
         if (bgImgInput) bgImgInput.value = norm.backgroundImage;
         if (bgOpInput) bgOpInput.value = norm.bgOpacity;
-        if (fontInput) fontInput.value = norm.fontFamily;
-        if (fontSizeSel) fontSizeSel.value = norm.fontSize;
+        formFontState = {
+          fontSourceType: norm.fontSourceType || '',
+          fontName: norm.fontName || '',
+          fontAssetId: norm.fontAssetId || '',
+          fontUrl: norm.fontUrl || '',
+          fontFormat: norm.fontFormat || '',
+          fontFamily: norm.fontFamily || ''
+        };
+        if (fontUrlInput) fontUrlInput.value = norm.fontUrl || '';
+        syncFontManagementUI();
+        if (fontSizeSel) {
+          var targetFs = norm.fontSize || '';
+          if (targetFs && !fontSizeSel.querySelector('option[value="' + targetFs.replace(/"/g, '\\"') + '"]')) {
+            var dynOpt = document.createElement('option');
+            dynOpt.value = targetFs;
+            dynOpt.textContent = targetFs;
+            fontSizeSel.appendChild(dynOpt);
+          }
+          fontSizeSel.value = targetFs;
+        }
         if (bubbleBgUserInput) bubbleBgUserInput.value = norm.userBubbleColor || norm.bubbleBgUser || '';
         if (bubbleColUserInput) bubbleColUserInput.value = norm.userTextColor || norm.bubbleColorUser || '';
         if (bubbleBgAsstInput) bubbleBgAsstInput.value = norm.aiBubbleColor || norm.bubbleBgAssistant || '';
@@ -3490,8 +3887,227 @@
       }
 
       // 进入界面美化设置页时，立即将当前故事已保存的 appearanceConfig 同步到上方聊天预览区域与色块
+      syncFontManagementUI();
       syncColorSwatchesAndPresetCards();
       syncAppearancePreviewStyles(storySession.appearanceConfig);
+
+      // 一、上传本地字体文件
+      if (fontUploadBtn && fontFileInput) {
+        fontUploadBtn.addEventListener('click', function() {
+          fontFileInput.click();
+        });
+
+        fontFileInput.addEventListener('change', async function() {
+          var file = fontFileInput.files && fontFileInput.files[0];
+          fontFileInput.value = '';
+          if (!file) return;
+
+          var rawName = String(file.name || '').trim();
+          if (!/\.(ttf|otf|woff|woff2)$/i.test(rawName)) {
+            var extErr = '不支持的字体格式：请选择 TTF、OTF、WOFF 或 WOFF2 格式的字体文件。';
+            setFontFeedbackMessage('error', extErr);
+            notifyToast(extErr);
+            return;
+          }
+
+          setFontFeedbackMessage('loading', '正在读取并验证本地字体文件「' + rawName + '」...');
+          try {
+            var arrayBuffer = await file.arrayBuffer();
+            var formatInfo = detectDreamFontFormatFromMeta(rawName, arrayBuffer);
+            if (!formatInfo) {
+              throw new Error('文件头签名校验失败：该文件不是有效的 TTF、OTF、WOFF 或 WOFF2 字体文件。');
+            }
+
+            var familyName = 'AiwDreamFont_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+            try {
+              await registerBrowserFontFace(familyName, arrayBuffer, formatInfo.format);
+            } catch (parseErr) {
+              throw new Error('字体文件解析失败：请确认字体文件未损坏且格式受浏览器支持。');
+            }
+
+            var dataUrl = await readFileAsDataUrl(file);
+            if (!dataUrl) {
+              throw new Error('字体文件转换持久化数据失败。');
+            }
+
+            var savedAsset;
+            if (S() && typeof S().saveDreamFontAsset === 'function') {
+              savedAsset = await S().saveDreamFontAsset({
+                storyId: storySession.id,
+                fontName: rawName,
+                familyName: familyName,
+                format: formatInfo.format,
+                mimeType: formatInfo.mimeType,
+                size: file.size,
+                dataUrl: dataUrl
+              });
+            } else {
+              var fallbackId = 'dream_font_' + Date.now();
+              savedAsset = {
+                id: fallbackId,
+                storyId: storySession.id,
+                fontName: rawName,
+                familyName: familyName,
+                format: formatInfo.format,
+                mimeType: formatInfo.mimeType,
+                size: file.size,
+                dataUrl: dataUrl
+              };
+            }
+
+            _dreamFontRuntimeCache[savedAsset.id] = {
+              id: savedAsset.id,
+              fontName: rawName,
+              familyName: familyName,
+              format: formatInfo.format,
+              dataUrl: dataUrl
+            };
+            uncommittedFontAssetIds.push(savedAsset.id);
+            await cleanupDiscardedTempFontAssets(savedAsset.id);
+
+            formFontState = {
+              fontSourceType: 'upload',
+              fontName: rawName,
+              fontAssetId: savedAsset.id,
+              fontUrl: '',
+              fontFormat: formatInfo.format,
+              fontFamily: '"' + familyName + '", system-ui, sans-serif'
+            };
+
+            syncFontManagementUI();
+            syncAppearancePreviewStyles(getFormAppearanceConfig());
+            setFontFeedbackMessage('success', '已成功导入本地字体「' + rawName + '」（' + formatInfo.ext.toUpperCase() + '），已在上方预览生效，点击底部保存后应用到当前故事。');
+            notifyToast('已导入字体「' + rawName + '」');
+          } catch (uploadErr) {
+            var errMsg = String((uploadErr && uploadErr.message) || '字体文件读取失败');
+            setFontFeedbackMessage('error', errMsg);
+            notifyToast(errMsg);
+          }
+        });
+      }
+
+      // 二、通过 URL 导入远程字体
+      if (fontUrlBtn && fontUrlInput) {
+        fontUrlBtn.addEventListener('click', async function() {
+          var rawUrl = String(fontUrlInput.value || '').trim();
+          if (!rawUrl) {
+            var emptyErr = '请先输入字体文件的直接访问 URL 地址。';
+            setFontFeedbackMessage('error', emptyErr);
+            notifyToast(emptyErr);
+            return;
+          }
+
+          var urlObj;
+          try {
+            urlObj = new URL(rawUrl);
+          } catch (_) {
+            var syntaxErr = 'URL 格式无效，请输入完整的 http:// 或 https:// 字体文件直链。';
+            setFontFeedbackMessage('error', syntaxErr);
+            notifyToast(syntaxErr);
+            return;
+          }
+
+          if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') {
+            var protoErr = '仅支持 http:// 或 https:// 协议的远程字体 URL。';
+            setFontFeedbackMessage('error', protoErr);
+            notifyToast(protoErr);
+            return;
+          }
+
+          var pathname = urlObj.pathname || '';
+          var pathExtMatch = pathname.match(/\.([a-zA-Z0-9]+)$/);
+          if (pathExtMatch && !/^(ttf|otf|woff|woff2)$/i.test(pathExtMatch[1])) {
+            var unsupportedUrlExtErr = '不支持的字体格式（.' + pathExtMatch[1] + '）：仅支持 TTF、OTF、WOFF、WOFF2 字体直链。';
+            setFontFeedbackMessage('error', unsupportedUrlExtErr);
+            notifyToast(unsupportedUrlExtErr);
+            return;
+          }
+
+          fontUrlBtn.disabled = true;
+          setFontFeedbackMessage('loading', '正在检查字体 URL 可访问性、跨域权限与文件格式...');
+
+          try {
+            var response;
+            try {
+              response = await fetch(rawUrl, { method: 'GET', mode: 'cors' });
+            } catch (networkOrCorsErr) {
+              throw new Error('加载失败：该字体 URL 无法访问或存在跨域（CORS）限制，浏览器无法加载该远程字体。');
+            }
+
+            if (!response.ok) {
+              throw new Error('加载失败：远程服务器返回 HTTP ' + response.status + '，请检查字体链接是否有效。');
+            }
+
+            var buffer = await response.arrayBuffer();
+            if (!buffer || buffer.byteLength < 4) {
+              throw new Error('加载失败：远程地址返回的文件内容为空或无效。');
+            }
+
+            var detectedInfo = detectDreamFontFormatFromMeta(pathname, buffer);
+            if (!detectedInfo) {
+              throw new Error('加载失败：该 URL 返回的内容不是受支持的 TTF、OTF、WOFF 或 WOFF2 字体文件。');
+            }
+
+            var urlFamilyName = getDreamUrlFontFamilyName(rawUrl);
+            try {
+              await registerBrowserFontFace(urlFamilyName, rawUrl, detectedInfo.format);
+            } catch (fontLoadErr) {
+              throw new Error('加载失败：CSS @font-face 无法解析或渲染该远程字体，请检查文件是否完整或存在跨域限制。');
+            }
+
+            await cleanupDiscardedTempFontAssets('');
+
+            var rawFileName = decodeURIComponent((pathname.split('/').pop() || '').trim());
+            var displayUrlFontName = rawFileName || (urlObj.hostname + ' 远程字体');
+
+            formFontState = {
+              fontSourceType: 'url',
+              fontName: displayUrlFontName,
+              fontAssetId: '',
+              fontUrl: rawUrl,
+              fontFormat: detectedInfo.format,
+              fontFamily: '"' + urlFamilyName + '", system-ui, sans-serif'
+            };
+
+            syncFontManagementUI();
+            syncAppearancePreviewStyles(getFormAppearanceConfig());
+            setFontFeedbackMessage('success', '已成功验证并导入远程字体「' + displayUrlFontName + '」（' + detectedInfo.ext.toUpperCase() + '），已在上方预览生效，点击底部保存后应用到当前故事。');
+            notifyToast('已导入远程字体「' + displayUrlFontName + '」');
+          } catch (urlImportErr) {
+            var urlErrMsg = String((urlImportErr && urlImportErr.message) || '远程字体导入失败');
+            setFontFeedbackMessage('error', urlErrMsg);
+            notifyToast(urlErrMsg);
+          } finally {
+            fontUrlBtn.disabled = false;
+          }
+        });
+      }
+
+      // 四、移除字体 / 恢复默认字体
+      if (fontClearBtn) {
+        fontClearBtn.addEventListener('click', async function() {
+          var hadCustomFont = !!(formFontState.fontSourceType || formFontState.fontAssetId || formFontState.fontUrl || formFontState.fontFamily);
+          await cleanupDiscardedTempFontAssets('');
+          formFontState = {
+            fontSourceType: '',
+            fontName: '',
+            fontAssetId: '',
+            fontUrl: '',
+            fontFormat: '',
+            fontFamily: ''
+          };
+          if (fontUrlInput) fontUrlInput.value = '';
+          syncFontManagementUI();
+          syncAppearancePreviewStyles(getFormAppearanceConfig());
+          if (hadCustomFont) {
+            setFontFeedbackMessage('success', '已移除自定义字体并恢复默认系统字体，点击底部保存后永久生效。');
+            notifyToast('已恢复默认系统字体预览');
+          } else {
+            setFontFeedbackMessage('', '');
+            notifyToast('当前已是默认系统字体');
+          }
+        });
+      }
 
       // 颜色选择器与对应的文本输入框双向同步，并立即刷新上方聊天预览
       colorPickers.forEach(function(pickerEl) {
@@ -3510,7 +4126,7 @@
 
       // 修改「聊天背景色」或其他外观输入框时，上方聊天预览区域与色块立即实时更新，无需点击保存
       layer.querySelectorAll('input, select, textarea').forEach(function(el) {
-        if (el === fileInput || el.hasAttribute('data-dream-color-picker-for')) return;
+        if (el === fileInput || el === fontFileInput || el === fontUrlInput || el.hasAttribute('data-dream-color-picker-for')) return;
         var handleLivePreviewUpdate = function() {
           syncColorSwatchesAndPresetCards();
           syncAppearancePreviewStyles(getFormAppearanceConfig());
@@ -3525,7 +4141,9 @@
           var matchedPreset = DREAM_THEME_PRESETS.find(function(p) { return p.id === themeId; });
           if (matchedPreset) {
             currentThemeId = matchedPreset.id;
-            populateFormAppearanceConfig(matchedPreset);
+            // 切换预设主题时保留当前故事已导入的自定义字体（除非用户主动点击移除字体）
+            var preservedFont = Object.assign({}, formFontState);
+            populateFormAppearanceConfig(Object.assign({}, matchedPreset, preservedFont));
             syncAppearancePreviewStyles(getFormAppearanceConfig());
             notifyToast('已预览预设主题「' + matchedPreset.name + '」，点击保存后应用到故事');
           }
@@ -3537,16 +4155,21 @@
           var finalCfg = getFormAppearanceConfig();
           storySession.appearanceConfig = finalCfg;
           await persistDreamStorySession(storySession);
+          committedFontAssetId = finalCfg.fontAssetId || '';
+          await cleanupDiscardedTempFontAssets(committedFontAssetId);
           syncAppearancePreviewStyles(storySession.appearanceConfig);
+          setFontFeedbackMessage('', '');
           notifyToast('已成功保存当前故事美化方案');
         });
       }
 
       if (resetBtn) {
-        resetBtn.addEventListener('click', function() {
+        resetBtn.addEventListener('click', async function() {
           var defCfg = DREAM_THEME_PRESETS[0];
           currentThemeId = defCfg.id;
+          await cleanupDiscardedTempFontAssets('');
           populateFormAppearanceConfig(defCfg);
+          setFontFeedbackMessage('', '');
           syncAppearancePreviewStyles(getFormAppearanceConfig());
           notifyToast('已恢复默认美化预览，点击保存后生效');
         });
@@ -3720,6 +4343,7 @@
       var savedUserTextCol = activeAppCfg.userTextColor || activeAppCfg.bubbleColorUser || '';
       var savedAiBubbleBg = activeAppCfg.aiBubbleColor || activeAppCfg.bubbleBgAssistant || '';
       var savedAiTextCol = activeAppCfg.aiTextColor || activeAppCfg.bubbleColorAssistant || '';
+      var savedFontSize = activeAppCfg.fontSize || '';
       if (m.role === 'user') {
         var quoteHtml = '';
         if (m.quote && m.quote.content) {
@@ -3742,6 +4366,7 @@
         var userBubbleStyleParts = [];
         if (savedUserBubbleBg) userBubbleStyleParts.push('background-color:' + escapeHtml(savedUserBubbleBg) + ';');
         if (savedUserTextCol) userBubbleStyleParts.push('color:' + escapeHtml(savedUserTextCol) + ';');
+        if (savedFontSize) userBubbleStyleParts.push('font-size:' + escapeHtml(savedFontSize) + ';');
         var userBubbleStyleAttr = userBubbleStyleParts.length ? (' style="' + userBubbleStyleParts.join('') + '"') : '';
         return (
           '<div class="aiw-msg-row is-user" data-dream-msg-id="' + escapeHtml(msgId) + '">' +
@@ -3804,6 +4429,7 @@
       var aiBubbleStyleParts = [];
       if (savedAiBubbleBg) aiBubbleStyleParts.push('background-color:' + escapeHtml(savedAiBubbleBg) + ';');
       if (savedAiTextCol) aiBubbleStyleParts.push('color:' + escapeHtml(savedAiTextCol) + ';');
+      if (savedFontSize) aiBubbleStyleParts.push('font-size:' + escapeHtml(savedFontSize) + ';');
       var aiBubbleStyleAttr = aiBubbleStyleParts.length ? (' style="' + aiBubbleStyleParts.join('') + '"') : '';
       return (
         '<div class="aiw-msg-row is-assistant" data-dream-msg-id="' + escapeHtml(msgId) + '">' +

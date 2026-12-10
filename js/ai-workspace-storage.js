@@ -41,7 +41,9 @@
     FILE_ASSET_HASH_INDEX: 'aiw_file_asset_hash_index',
     DREAM_STORY_IDS: 'aiw_dream_story_ids',
     DREAM_STORY_PREFIX: 'aiw_dream_story:',
-    DREAM_STORY_COUNTER: 'aiw_dream_story_counter_v1'
+    DREAM_STORY_COUNTER: 'aiw_dream_story_counter_v1',
+    DREAM_FONT_ASSET_PREFIX: 'aiw_dream_font_asset:',
+    DREAM_FONT_INDEX: 'aiw_dream_font_index_v1'
   };
 
   var MEMORY_STRATEGY_PRESETS = {
@@ -5312,7 +5314,11 @@
     archiveDreamStoryPermanentMemory: archiveDreamStoryPermanentMemory,
     normalizeLocalDreamAppearanceConfig: normalizeLocalDreamAppearanceConfig,
     exportDreamThemePackage: exportDreamThemePackage,
-    validateDreamThemeImportPayload: validateDreamThemeImportPayload
+    validateDreamThemeImportPayload: validateDreamThemeImportPayload,
+    saveDreamFontAsset: saveDreamFontAsset,
+    getDreamFontAsset: getDreamFontAsset,
+    deleteDreamFontAsset: deleteDreamFontAsset,
+    deleteDreamFontAssetsByStoryId: deleteDreamFontAssetsByStoryId
   };
 
   // ===== 织梦（Dream Weave）独立故事存档存储实现（与原聊天及记忆完全隔离） =====
@@ -5712,6 +5718,17 @@
       updatedAt: now
     });
     var normalized = normalizeDreamStoryRecord(merged, merged.id);
+    var oldFontAssetId = existing && existing.appearanceConfig && existing.appearanceConfig.fontAssetId
+      ? String(existing.appearanceConfig.fontAssetId).trim()
+      : '';
+    var newFontAssetId = normalized.appearanceConfig && normalized.appearanceConfig.fontAssetId
+      ? String(normalized.appearanceConfig.fontAssetId).trim()
+      : '';
+    if (oldFontAssetId && oldFontAssetId !== newFontAssetId) {
+      try {
+        await deleteDreamFontAsset(oldFontAssetId);
+      } catch (_) {}
+    }
     await dbPutConfig(KEYS.DREAM_STORY_PREFIX + normalized.id, normalized);
     var ids = await listDreamStoryIds();
     if (ids.indexOf(normalized.id) === -1) {
@@ -5721,9 +5738,184 @@
     return normalized;
   }
 
+  var _dreamFontMemoryFallback = {};
+
+  function generateDreamFontAssetId(storyId) {
+    var cleanSid = String(storyId || 'story').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'story';
+    return 'dream_font_' + cleanSid + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  async function saveDreamFontAsset(params) {
+    var p = params && typeof params === 'object' ? params : {};
+    var storyId = String(p.storyId || '').trim();
+    var fontId = String(p.id || '').trim() || generateDreamFontAssetId(storyId);
+    var fontName = cleanDreamAppearanceString(p.fontName || p.originalName, '自定义字体');
+    var format = cleanDreamAppearanceString(p.format, 'truetype').toLowerCase();
+    if (['truetype', 'opentype', 'woff', 'woff2'].indexOf(format) === -1) {
+      format = 'truetype';
+    }
+    var mimeType = cleanDreamAppearanceString(p.mimeType, 'font/ttf');
+    var dataUrl = String(p.dataUrl || '').trim();
+    var familyName = cleanDreamAppearanceString(p.familyName, 'AiwDreamFont_' + fontId);
+    var now = Date.now();
+
+    var assetRecord = {
+      id: fontId,
+      storyId: storyId,
+      fontName: fontName,
+      familyName: familyName,
+      format: format,
+      mimeType: mimeType,
+      size: Number(p.size) || dataUrl.length,
+      dataUrl: dataUrl,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    _dreamFontMemoryFallback[fontId] = assetRecord;
+
+    // 直接写入 IndexedDB (db.config)，不写入 localStorage 的全局 CACHE_STORAGE_KEY，防止大字体文件超出 localStorage 5MB 限制或拖慢每轮对话读写
+    var dbRef = await waitForConfigDB(1200);
+    if (dbRef && dbRef.config) {
+      var key = KEYS.DREAM_FONT_ASSET_PREFIX + fontId;
+      var op = function() {
+        return dbRef.config.put({ key: key, value: assetRecord });
+      };
+      if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+        await global.runWanWanDBIdempotentWrite(op);
+      } else {
+        await op();
+      }
+    } else if (global.localStorage) {
+      try {
+        global.localStorage.setItem(KEYS.DREAM_FONT_ASSET_PREFIX + fontId, JSON.stringify(assetRecord));
+      } catch (_) {}
+    }
+
+    var fontIndex = (await dbGetConfig(KEYS.DREAM_FONT_INDEX)) || {};
+    if (typeof fontIndex !== 'object' || Array.isArray(fontIndex)) {
+      fontIndex = {};
+    }
+    fontIndex[fontId] = {
+      id: fontId,
+      storyId: storyId,
+      fontName: fontName,
+      familyName: familyName,
+      format: format,
+      mimeType: mimeType,
+      size: assetRecord.size,
+      createdAt: now
+    };
+    await dbPutConfig(KEYS.DREAM_FONT_INDEX, fontIndex);
+
+    return assetRecord;
+  }
+
+  async function getDreamFontAsset(fontAssetId) {
+    var fid = String(fontAssetId || '').trim();
+    if (!fid) return null;
+    if (_dreamFontMemoryFallback[fid] && _dreamFontMemoryFallback[fid].dataUrl) {
+      return _dreamFontMemoryFallback[fid];
+    }
+    var dbRef = await waitForConfigDB(1000);
+    if (dbRef && dbRef.config) {
+      try {
+        var key = KEYS.DREAM_FONT_ASSET_PREFIX + fid;
+        var op = function() { return dbRef.config.get(key); };
+        var row = typeof global.runWanWanDBRead === 'function'
+          ? await global.runWanWanDBRead(op)
+          : await op();
+        if (row && row.value && row.value.dataUrl) {
+          _dreamFontMemoryFallback[fid] = row.value;
+          return row.value;
+        }
+      } catch (err) {
+        console.warn('[AiWorkspaceStorage] getDreamFontAsset error:', fid, err);
+      }
+    }
+    if (global.localStorage) {
+      try {
+        var raw = global.localStorage.getItem(KEYS.DREAM_FONT_ASSET_PREFIX + fid);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && parsed.dataUrl) {
+            _dreamFontMemoryFallback[fid] = parsed;
+            return parsed;
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  async function deleteDreamFontAsset(fontAssetId) {
+    var fid = String(fontAssetId || '').trim();
+    if (!fid) return false;
+    delete _dreamFontMemoryFallback[fid];
+    var dbRef = await waitForConfigDB(1000);
+    if (dbRef && dbRef.config) {
+      try {
+        var key = KEYS.DREAM_FONT_ASSET_PREFIX + fid;
+        var op = function() { return dbRef.config.delete(key); };
+        if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+          await global.runWanWanDBIdempotentWrite(op);
+        } else {
+          await op();
+        }
+      } catch (_) {}
+    }
+    if (global.localStorage) {
+      try {
+        global.localStorage.removeItem(KEYS.DREAM_FONT_ASSET_PREFIX + fid);
+      } catch (_) {}
+    }
+    try {
+      var fontIndex = await dbGetConfig(KEYS.DREAM_FONT_INDEX);
+      if (fontIndex && typeof fontIndex === 'object' && fontIndex[fid]) {
+        delete fontIndex[fid];
+        await dbPutConfig(KEYS.DREAM_FONT_INDEX, fontIndex);
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  async function deleteDreamFontAssetsByStoryId(storyId, extraFontAssetId) {
+    var sid = String(storyId || '').trim();
+    var toDelete = {};
+    if (extraFontAssetId) {
+      toDelete[String(extraFontAssetId).trim()] = true;
+    }
+    try {
+      var fontIndex = await dbGetConfig(KEYS.DREAM_FONT_INDEX);
+      if (fontIndex && typeof fontIndex === 'object') {
+        Object.keys(fontIndex).forEach(function(fid) {
+          var item = fontIndex[fid];
+          if (item && sid && String(item.storyId || '').trim() === sid) {
+            toDelete[fid] = true;
+          }
+        });
+      }
+    } catch (_) {}
+    var idsToRemove = Object.keys(toDelete).filter(Boolean);
+    for (var i = 0; i < idsToRemove.length; i++) {
+      await deleteDreamFontAsset(idsToRemove[i]);
+    }
+    return idsToRemove.length;
+  }
+
   async function deleteDreamStory(storyId) {
     var sid = String(storyId || '').trim();
     if (!sid) return false;
+    var existing = null;
+    try {
+      existing = await getDreamStory(sid);
+    } catch (_) {}
+    var linkedFontAssetId = existing && existing.appearanceConfig && existing.appearanceConfig.fontAssetId
+      ? String(existing.appearanceConfig.fontAssetId).trim()
+      : '';
+    try {
+      await deleteDreamFontAssetsByStoryId(sid, linkedFontAssetId);
+    } catch (_) {}
     var ids = await listDreamStoryIds();
     var nextIds = ids.filter(function(item) {
       return item !== sid;
@@ -5754,9 +5946,22 @@
       bgDisplayMode = 'cover';
     }
 
-    var fontSize = cleanDreamAppearanceString(src.fontSize, '15px');
-    if (!/^\d+(\.\d+)?(px|rem|em|%)$/i.test(fontSize)) {
-      fontSize = '15px';
+    var rawFontSize = src.fontSize !== undefined && src.fontSize !== null ? String(src.fontSize).trim() : '';
+    var fontSize = '';
+    if (rawFontSize) {
+      var cleanFs = cleanDreamAppearanceString(rawFontSize, '');
+      if (/^\d+(\.\d+)?$/.test(cleanFs)) {
+        var numFs = Math.max(12, Math.min(24, parseFloat(cleanFs)));
+        fontSize = numFs + 'px';
+      } else {
+        var pxMatch = cleanFs.match(/^(\d+(?:\.\d+)?)px$/i);
+        if (pxMatch) {
+          var pxVal = Math.max(12, Math.min(24, parseFloat(pxMatch[1])));
+          fontSize = pxVal + 'px';
+        } else if (/^\d+(\.\d+)?(rem|em|%)$/i.test(cleanFs)) {
+          fontSize = cleanFs;
+        }
+      }
     }
 
     var fontWeight = cleanDreamAppearanceString(src.fontWeight, '400');
@@ -5832,6 +6037,33 @@
     }
     var cleanAiTextColor = cleanDreamAppearanceString(rawAiTextCol, '');
 
+    var rawFontSourceType = cleanDreamAppearanceString(src.fontSourceType, '').toLowerCase();
+    var fontSourceType = (rawFontSourceType === 'upload' || rawFontSourceType === 'url') ? rawFontSourceType : '';
+    var fontName = cleanDreamAppearanceString(src.fontName, '');
+    var fontAssetId = cleanDreamAppearanceString(src.fontAssetId, '');
+    var fontUrl = cleanDreamAppearanceString(src.fontUrl, '');
+    var fontFormat = cleanDreamAppearanceString(src.fontFormat, '').toLowerCase();
+    if (['truetype', 'opentype', 'woff', 'woff2'].indexOf(fontFormat) === -1) {
+      fontFormat = '';
+    }
+    var fontFamily = cleanDreamAppearanceString(src.fontFamily, '');
+    if (!fontSourceType) {
+      if (fontAssetId) {
+        fontSourceType = 'upload';
+      } else if (fontUrl) {
+        fontSourceType = 'url';
+      }
+    }
+    if (fontSourceType === 'upload' && !fontAssetId) {
+      fontSourceType = '';
+      fontName = '';
+      fontFamily = '';
+    } else if (fontSourceType === 'url' && !fontUrl) {
+      fontSourceType = '';
+      fontName = '';
+      fontFamily = '';
+    }
+
     return {
       themeId: cleanDreamAppearanceString(src.themeId || src.id, 'default'),
       themeName: cleanDreamAppearanceString(src.themeName || src.name, '默认主题'),
@@ -5840,7 +6072,12 @@
       bgOpacity: bgOpacity,
       bgDisplayMode: bgDisplayMode,
       textColor: cleanDreamAppearanceString(src.textColor, ''),
-      fontFamily: cleanDreamAppearanceString(src.fontFamily, ''),
+      fontSourceType: fontSourceType,
+      fontName: fontName,
+      fontAssetId: fontAssetId,
+      fontUrl: fontUrl,
+      fontFormat: fontFormat,
+      fontFamily: fontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       lineHeight: lineHeight,
