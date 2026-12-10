@@ -5309,7 +5309,10 @@
     normalizeDreamPermanentMemories: normalizeDreamPermanentMemories,
     normalizeDreamReplyLengthConfig: normalizeDreamReplyLengthConfig,
     archiveDreamStoryLongTermMemory: archiveDreamStoryLongTermMemory,
-    archiveDreamStoryPermanentMemory: archiveDreamStoryPermanentMemory
+    archiveDreamStoryPermanentMemory: archiveDreamStoryPermanentMemory,
+    normalizeLocalDreamAppearanceConfig: normalizeLocalDreamAppearanceConfig,
+    exportDreamThemePackage: exportDreamThemePackage,
+    validateDreamThemeImportPayload: validateDreamThemeImportPayload
   };
 
   // ===== 织梦（Dream Weave）独立故事存档存储实现（与原聊天及记忆完全隔离） =====
@@ -5600,7 +5603,7 @@
 
     var promptConfig = (src.promptConfig && typeof src.promptConfig === 'object') ? deepClone(src.promptConfig) : null;
     var writingStyleConfig = (src.writingStyleConfig && typeof src.writingStyleConfig === 'object') ? deepClone(src.writingStyleConfig) : null;
-    var appearanceConfig = (src.appearanceConfig && typeof src.appearanceConfig === 'object') ? deepClone(src.appearanceConfig) : null;
+    var appearanceConfig = normalizeLocalDreamAppearanceConfig(src.appearanceConfig);
 
     return {
       id: id,
@@ -5728,6 +5731,82 @@
     await dbDeleteConfig(KEYS.DREAM_STORY_PREFIX + sid);
     await dbPutConfig(KEYS.DREAM_STORY_IDS, nextIds);
     return true;
+  }
+
+  function normalizeLocalDreamAppearanceConfig(raw) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      themeId: String(src.themeId || 'default').trim(),
+      themeName: String(src.themeName || '默认主题').trim(),
+      backgroundColor: String(src.backgroundColor || '').trim(),
+      backgroundImage: String(src.backgroundImage || '').trim(),
+      bgOpacity: src.bgOpacity != null ? Number(src.bgOpacity) : 1,
+      fontFamily: String(src.fontFamily || '').trim(),
+      fontSize: String(src.fontSize || '15px').trim(),
+      bubbleBgUser: String(src.bubbleBgUser || '').trim(),
+      bubbleColorUser: String(src.bubbleColorUser || '').trim(),
+      bubbleBgAssistant: String(src.bubbleBgAssistant || '').trim(),
+      bubbleColorAssistant: String(src.bubbleColorAssistant || '').trim(),
+      bubbleRadius: String(src.bubbleRadius || '14px').trim(),
+      avatarShape: String(src.avatarShape || 'circle').trim(),
+      avatarSize: String(src.avatarSize || '36px').trim(),
+      messageSpacing: String(src.messageSpacing || '14px').trim(),
+      layoutMode: String(src.layoutMode || 'standard').trim(),
+      showStatusBar: src.showStatusBar !== false,
+      showInfoCard: src.showInfoCard !== false,
+      customCss: String(src.customCss || '').trim()
+    };
+  }
+
+  function exportDreamThemePackage(appearanceOrStory) {
+    var src = appearanceOrStory && typeof appearanceOrStory === 'object' ? appearanceOrStory : {};
+    var appCfg = src.appearanceConfig || (src.themeId ? src : {});
+    var normalized = normalizeLocalDreamAppearanceConfig(appCfg);
+    var exportedAt = Date.now();
+    return {
+      exportType: 'wanwan_dream_weave_theme',
+      exportVersion: 1,
+      exportedAt: exportedAt,
+      exportedAtISO: new Date(exportedAt).toISOString(),
+      themeName: normalized.themeName || '织梦美化方案',
+      appearanceConfig: normalized
+    };
+  }
+
+  function validateDreamThemeImportPayload(rawInput) {
+    var parsed = null;
+    if (typeof rawInput === 'string') {
+      var trimmed = rawInput.trim();
+      if (!trimmed) {
+        return { ok: false, error: '美化包文件内容为空，请选择有效的织梦美化包 JSON 文件。' };
+      }
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (_) {
+        return { ok: false, error: '文件格式错误：无法解析 JSON 内容。' };
+      }
+    } else if (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) {
+      parsed = rawInput;
+    } else {
+      return { ok: false, error: '文件格式错误：不是有效的 JSON 对象结构。' };
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: '文件格式错误：根结构必须是美化包 JSON 对象。' };
+    }
+
+    if (parsed.exportType && parsed.exportType !== 'wanwan_dream_weave_theme' && parsed.exportType !== 'wanwan-dream-weave-theme') {
+      return { ok: false, error: '文件格式错误：该文件不是织梦美化包导出文件（exportType 不匹配）。' };
+    }
+
+    var appCfgRaw = parsed.appearanceConfig || parsed;
+    var normalizedCfg = normalizeLocalDreamAppearanceConfig(appCfgRaw);
+
+    return {
+      ok: true,
+      themeName: String(parsed.themeName || normalizedCfg.themeName || '导入美化方案').trim(),
+      appearanceConfig: normalizedCfg
+    };
   }
 
   async function exportDreamStoryData(storyOrId) {
