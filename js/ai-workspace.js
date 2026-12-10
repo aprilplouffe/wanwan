@@ -2881,14 +2881,68 @@
       var previewStoryNumStr = formatDreamStoryNumber(storySession.storyNumber);
       var initialPreviewBgStyle = curApp.backgroundColor ? ('background-color:' + escapeHtml(curApp.backgroundColor) + ';') : '';
 
+      var resolveHexForColorPicker = function(rawVal, fallbackHex) {
+        var s = String(rawVal || '').trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toLowerCase();
+        if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+          return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toLowerCase();
+        }
+        return fallbackHex || '#ffffff';
+      };
+
+      var renderDreamColorControlHtml = function(inputId, rawVal, placeholderText, fallbackHex) {
+        var cleanVal = String(rawVal || '').trim();
+        var fillStyle = cleanVal ? ('background-color:' + escapeHtml(cleanVal) + ';') : 'background-color:transparent;';
+        var pickerHex = resolveHexForColorPicker(cleanVal, fallbackHex);
+        return (
+          '<div class="aiw-dream-color-control">' +
+            '<label class="aiw-dream-color-swatch" title="点击选择颜色">' +
+              '<span class="aiw-dream-color-swatch-fill" data-dream-color-swatch-for="' + escapeHtml(inputId) + '" style="' + fillStyle + '"></span>' +
+              '<input type="color" class="aiw-dream-color-native" data-dream-color-picker-for="' + escapeHtml(inputId) + '" data-dream-color-fallback="' + escapeHtml(fallbackHex || '#ffffff') + '" value="' + escapeHtml(pickerHex) + '" aria-label="选择颜色">' +
+            '</label>' +
+            '<input type="text" class="aiw-field-input" id="' + escapeHtml(inputId) + '" value="' + escapeHtml(cleanVal) + '" placeholder="' + escapeHtml(placeholderText) + '">' +
+          '</div>'
+        );
+      };
+
+      var presetMetaMap = {
+        default: { desc: '明亮清新 · 默认样式', swatches: ['#f8fafc', '#f472b6', '#ffffff'] },
+        classic_tavern: { desc: '深邃羊皮纸 · 衬线沉浸', swatches: ['#1e1b29', '#342f49', '#2a253b'] },
+        midnight_minimal: { desc: '纯粹暗夜 · 极简低噪', swatches: ['#121214', '#27272a', '#18181b'] },
+        cherry_blossom: { desc: '柔粉夜色 · 浪漫微光', swatches: ['#1f1924', '#4a2e45', '#352132'] }
+      };
+
       var presetsHtml = DREAM_THEME_PRESETS.map(function(p) {
         var isCurrent = curApp.themeId === p.id;
+        var meta = presetMetaMap[p.id] || {
+          desc: '内置视觉主题',
+          swatches: [
+            p.backgroundColor || '#f8fafc',
+            p.userBubbleColor || p.bubbleBgUser || '#f472b6',
+            p.aiBubbleColor || p.bubbleBgAssistant || '#ffffff'
+          ]
+        };
+        var dotsHtml = meta.swatches.map(function(c) {
+          return '<span class="aiw-dream-theme-swatch-dot" style="background:' + escapeHtml(c) + ';"></span>';
+        }).join('');
         return (
-          '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-dream-preset-theme="' + escapeHtml(p.id) + '" style="flex:1;min-width:110px;' + (isCurrent ? 'border-color:var(--aiw-pink-deep);background:var(--aiw-pink-soft);color:var(--aiw-pink-deep);font-weight:600;' : '') + '">' +
-            '<i class="fa-solid fa-wand-magic-sparkles"></i> ' + escapeHtml(p.name) +
+          '<button type="button" class="aiw-dream-theme-card' + (isCurrent ? ' is-active' : '') + '" data-dream-preset-theme="' + escapeHtml(p.id) + '">' +
+            '<div class="aiw-dream-theme-card-left">' +
+              '<span class="aiw-dream-theme-swatches">' + dotsHtml + '</span>' +
+              '<div class="aiw-dream-theme-info">' +
+                '<div class="aiw-dream-theme-name">' + escapeHtml(p.name) + '</div>' +
+                '<div class="aiw-dream-theme-meta">' + escapeHtml(meta.desc) + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<span class="aiw-dream-theme-check"><i class="fa-solid fa-check"></i></span>' +
           '</button>'
         );
       }).join('');
+
+      var curUserBgVal = curApp.userBubbleColor || curApp.bubbleBgUser || '';
+      var curUserColVal = curApp.userTextColor || curApp.bubbleColorUser || '';
+      var curAiBgVal = curApp.aiBubbleColor || curApp.bubbleBgAssistant || '';
+      var curAiColVal = curApp.aiTextColor || curApp.bubbleColorAssistant || '';
 
       bodyContentHtml =
         '<div class="aiw-st-group-title">聊天实时预览</div>' +
@@ -2927,99 +2981,166 @@
           '</div>' +
         '</div>' +
 
-        '<div class="aiw-st-group-title">主题预设快速应用</div>' +
-        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
-          '<div style="font-size:13px;font-weight:600;color:var(--aiw-text);margin-bottom:8px;">一键切换内置视觉主题</div>' +
-          '<div style="display:flex;flex-wrap:wrap;gap:8px;">' + presetsHtml + '</div>' +
-        '</div>' +
-
         '<div class="aiw-st-group-title">基础美化设置（独立保存在当前故事）</div>' +
-        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">美化方案名称</label>' +
+        '<div class="aiw-dream-app-sections">' +
+
+          /* 1. 主题方案 */
+          '<div class="aiw-dream-app-section-card">' +
+            '<div class="aiw-dream-app-section-head">' +
+              '<div class="aiw-dream-app-section-head-main">' +
+                '<span class="aiw-dream-app-section-icon"><i class="fa-solid fa-palette"></i></span>' +
+                '<div class="aiw-dream-app-section-titles">' +
+                  '<div class="aiw-dream-app-section-title">主题方案</div>' +
+                  '<div class="aiw-dream-app-section-desc">一键切换内置视觉主题，或自定义当前故事专属方案名称</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="aiw-dream-theme-grid">' + presetsHtml + '</div>' +
+            '<div class="aiw-dream-app-field">' +
+              '<label class="aiw-field-label" for="aiw-dream-app-name">当前主题方案名称</label>' +
               '<input type="text" class="aiw-field-input" id="aiw-dream-app-name" value="' + escapeHtml(curApp.themeName) + '" placeholder="例如：专属酒馆主题">' +
             '</div>' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">聊天背景色</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bg-color" value="' + escapeHtml(curApp.backgroundColor) + '" placeholder="例如：#1e1b29 或 transparent">' +
+          '</div>' +
+
+          /* 2. 聊天背景 */
+          '<div class="aiw-dream-app-section-card">' +
+            '<div class="aiw-dream-app-section-head">' +
+              '<div class="aiw-dream-app-section-head-main">' +
+                '<span class="aiw-dream-app-section-icon"><i class="fa-regular fa-image"></i></span>' +
+                '<div class="aiw-dream-app-section-titles">' +
+                  '<div class="aiw-dream-app-section-title">聊天背景</div>' +
+                  '<div class="aiw-dream-app-section-desc">定制织梦剧情区域的背景底色、背景壁纸与透明度</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="aiw-dream-app-field">' +
+              '<label class="aiw-field-label" for="aiw-dream-app-bg-color">聊天背景色</label>' +
+              renderDreamColorControlHtml('aiw-dream-app-bg-color', curApp.backgroundColor, '例如：#1e1b29 或 transparent', '#1e1b29') +
+            '</div>' +
+            '<div class="aiw-dream-app-grid-bg">' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-app-bg-img">背景图片 URL</label>' +
+                '<input type="text" class="aiw-field-input" id="aiw-dream-app-bg-img" value="' + escapeHtml(curApp.backgroundImage) + '" placeholder="https://... (支持图片链接)">' +
+              '</div>' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-app-bg-op">背景图透明度 (0~1)</label>' +
+                '<input type="number" class="aiw-field-input" id="aiw-dream-app-bg-op" min="0" max="1" step="0.05" value="' + escapeHtml(String(curApp.bgOpacity)) + '">' +
+              '</div>' +
             '</div>' +
           '</div>' +
-          '<div style="display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:12px;">' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">背景图片 URL</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bg-img" value="' + escapeHtml(curApp.backgroundImage) + '" placeholder="https://... (支持图片链接)">' +
+
+          /* 3. 消息气泡 */
+          '<div class="aiw-dream-app-section-card">' +
+            '<div class="aiw-dream-app-section-head">' +
+              '<div class="aiw-dream-app-section-head-main">' +
+                '<span class="aiw-dream-app-section-icon"><i class="fa-regular fa-comments"></i></span>' +
+                '<div class="aiw-dream-app-section-titles">' +
+                  '<div class="aiw-dream-app-section-title">消息气泡</div>' +
+                  '<div class="aiw-dream-app-section-desc">分别设置用户与 AI 角色消息气泡的背景色及文字颜色</div>' +
+                '</div>' +
+              '</div>' +
             '</div>' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">背景图透明度 (0~1)</label>' +
-              '<input type="number" class="aiw-field-input" id="aiw-dream-app-bg-op" min="0" max="1" step="0.05" value="' + escapeHtml(String(curApp.bgOpacity)) + '">' +
+            '<div class="aiw-dream-bubble-group">' +
+              '<div class="aiw-dream-bubble-group-title"><i class="fa-solid fa-user"></i> 用户消息气泡</div>' +
+              '<div class="aiw-dream-app-grid-2">' +
+                '<div class="aiw-dream-app-field">' +
+                  '<label class="aiw-field-label" for="aiw-dream-app-bubble-bg-user">用户气泡背景色</label>' +
+                  renderDreamColorControlHtml('aiw-dream-app-bubble-bg-user', curUserBgVal, '例如：#342f49', '#342f49') +
+                '</div>' +
+                '<div class="aiw-dream-app-field">' +
+                  '<label class="aiw-field-label" for="aiw-dream-app-bubble-col-user">用户气泡文字颜色</label>' +
+                  renderDreamColorControlHtml('aiw-dream-app-bubble-col-user', curUserColVal, '例如：#ffffff', '#ffffff') +
+                '</div>' +
+              '</div>' +
             '</div>' +
-          '</div>' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">正文字体系列</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-font" value="' + escapeHtml(curApp.fontFamily) + '" placeholder="system-ui, sans-serif 或 Georgia">' +
-            '</div>' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">正文字号</label>' +
-              '<select class="aiw-field-input" id="aiw-dream-app-fontsize">' +
-                '<option value="13.5px"' + (curApp.fontSize === '13.5px' ? ' selected' : '') + '>小（13.5px）</option>' +
-                '<option value="15px"' + (curApp.fontSize === '15px' ? ' selected' : '') + '>标准（15px）</option>' +
-                '<option value="15.5px"' + (curApp.fontSize === '15.5px' ? ' selected' : '') + '>舒适（15.5px）</option>' +
-                '<option value="16.5px"' + (curApp.fontSize === '16.5px' ? ' selected' : '') + '>大（16.5px）</option>' +
-              '</select>' +
-            '</div>' +
-          '</div>' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">用户气泡背景色</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-bg-user" value="' + escapeHtml(curApp.userBubbleColor || curApp.bubbleBgUser || '') + '" placeholder="例如：#342f49">' +
-            '</div>' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">用户气泡文字色</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-col-user" value="' + escapeHtml(curApp.userTextColor || curApp.bubbleColorUser || '') + '" placeholder="例如：#ffffff">' +
-            '</div>' +
-          '</div>' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">AI 气泡背景色</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-bg-asst" value="' + escapeHtml(curApp.aiBubbleColor || curApp.bubbleBgAssistant || '') + '" placeholder="例如：#2a253b">' +
-            '</div>' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">AI 气泡文字色</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-col-asst" value="' + escapeHtml(curApp.aiTextColor || curApp.bubbleColorAssistant || '') + '" placeholder="例如：#e2d8f8">' +
+            '<div class="aiw-dream-bubble-group">' +
+              '<div class="aiw-dream-bubble-group-title"><i class="fa-solid fa-wand-magic-sparkles"></i> AI 角色消息气泡</div>' +
+              '<div class="aiw-dream-app-grid-2">' +
+                '<div class="aiw-dream-app-field">' +
+                  '<label class="aiw-field-label" for="aiw-dream-app-bubble-bg-asst">AI 气泡背景色</label>' +
+                  renderDreamColorControlHtml('aiw-dream-app-bubble-bg-asst', curAiBgVal, '例如：#2a253b', '#2a253b') +
+                '</div>' +
+                '<div class="aiw-dream-app-field">' +
+                  '<label class="aiw-field-label" for="aiw-dream-app-bubble-col-asst">AI 气泡文字颜色</label>' +
+                  renderDreamColorControlHtml('aiw-dream-app-bubble-col-asst', curAiColVal, '例如：#e2d8f8', '#e2d8f8') +
+                '</div>' +
+              '</div>' +
             '</div>' +
           '</div>' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px;">' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">气泡圆角</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-radius" value="' + escapeHtml(curApp.bubbleRadius) + '" placeholder="14px">' +
+
+          /* 4. 字体与排版 */
+          '<div class="aiw-dream-app-section-card">' +
+            '<div class="aiw-dream-app-section-head">' +
+              '<div class="aiw-dream-app-section-head-main">' +
+                '<span class="aiw-dream-app-section-icon"><i class="fa-solid fa-font"></i></span>' +
+                '<div class="aiw-dream-app-section-titles">' +
+                  '<div class="aiw-dream-app-section-title">字体与排版</div>' +
+                  '<div class="aiw-dream-app-section-desc">调整剧情正文字体系列、阅读字号与消息段落间距</div>' +
+                '</div>' +
+              '</div>' +
             '</div>' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">头像形状</label>' +
-              '<select class="aiw-field-input" id="aiw-dream-app-avatar-shape">' +
-                '<option value="circle"' + (curApp.avatarShape === 'circle' ? ' selected' : '') + '>圆形</option>' +
-                '<option value="rounded"' + (curApp.avatarShape === 'rounded' ? ' selected' : '') + '>圆角矩形</option>' +
-                '<option value="square"' + (curApp.avatarShape === 'square' ? ' selected' : '') + '>方形</option>' +
-              '</select>' +
-            '</div>' +
-            '<div>' +
-              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">头像尺寸</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-avatar-size" value="' + escapeHtml(curApp.avatarSize) + '" placeholder="36px">' +
+            '<div class="aiw-dream-app-grid-3">' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-app-font">正文字体系列</label>' +
+                '<input type="text" class="aiw-field-input" id="aiw-dream-app-font" value="' + escapeHtml(curApp.fontFamily) + '" placeholder="system-ui, sans-serif 或 Georgia">' +
+              '</div>' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-app-fontsize">正文字号</label>' +
+                '<select class="aiw-field-input" id="aiw-dream-app-fontsize">' +
+                  '<option value="13.5px"' + (curApp.fontSize === '13.5px' ? ' selected' : '') + '>小（13.5px）</option>' +
+                  '<option value="15px"' + (curApp.fontSize === '15px' ? ' selected' : '') + '>标准（15px）</option>' +
+                  '<option value="15.5px"' + (curApp.fontSize === '15.5px' ? ' selected' : '') + '>舒适（15.5px）</option>' +
+                  '<option value="16.5px"' + (curApp.fontSize === '16.5px' ? ' selected' : '') + '>大（16.5px）</option>' +
+                '</select>' +
+              '</div>' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-app-msg-spacing">消息间距</label>' +
+                '<input type="text" class="aiw-field-input" id="aiw-dream-app-msg-spacing" value="' + escapeHtml(curApp.messageSpacing) + '" placeholder="14px">' +
+              '</div>' +
             '</div>' +
           '</div>' +
-          '<div style="margin-bottom:12px;">' +
-            '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">消息间距</label>' +
-            '<input type="text" class="aiw-field-input" id="aiw-dream-app-msg-spacing" value="' + escapeHtml(curApp.messageSpacing) + '" placeholder="14px">' +
+
+          /* 5. 头像与显示 */
+          '<div class="aiw-dream-app-section-card">' +
+            '<div class="aiw-dream-app-section-head">' +
+              '<div class="aiw-dream-app-section-head-main">' +
+                '<span class="aiw-dream-app-section-icon"><i class="fa-solid fa-sliders"></i></span>' +
+                '<div class="aiw-dream-app-section-titles">' +
+                  '<div class="aiw-dream-app-section-title">头像与显示</div>' +
+                  '<div class="aiw-dream-app-section-desc">设置气泡圆角、头像外观尺寸与界面信息栏显示开关</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="aiw-dream-app-grid-3">' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-app-bubble-radius">气泡圆角</label>' +
+                '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-radius" value="' + escapeHtml(curApp.bubbleRadius) + '" placeholder="14px">' +
+              '</div>' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-app-avatar-shape">头像形状</label>' +
+                '<select class="aiw-field-input" id="aiw-dream-app-avatar-shape">' +
+                  '<option value="circle"' + (curApp.avatarShape === 'circle' ? ' selected' : '') + '>圆形</option>' +
+                  '<option value="rounded"' + (curApp.avatarShape === 'rounded' ? ' selected' : '') + '>圆角矩形</option>' +
+                  '<option value="square"' + (curApp.avatarShape === 'square' ? ' selected' : '') + '>方形</option>' +
+                '</select>' +
+              '</div>' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-app-avatar-size">头像尺寸</label>' +
+                '<input type="text" class="aiw-field-input" id="aiw-dream-app-avatar-size" value="' + escapeHtml(curApp.avatarSize) + '" placeholder="36px">' +
+              '</div>' +
+            '</div>' +
+            '<div class="aiw-dream-toggle-grid">' +
+              '<label class="aiw-dream-toggle-item" for="aiw-dream-app-show-status">' +
+                '<span class="aiw-dream-toggle-label"><i class="fa-regular fa-window-maximize"></i> 显示顶部状态栏</span>' +
+                '<input type="checkbox" id="aiw-dream-app-show-status"' + (curApp.showStatusBar ? ' checked' : '') + '>' +
+              '</label>' +
+              '<label class="aiw-dream-toggle-item" for="aiw-dream-app-show-info">' +
+                '<span class="aiw-dream-toggle-label"><i class="fa-regular fa-id-card"></i> 显示角色信息卡</span>' +
+                '<input type="checkbox" id="aiw-dream-app-show-info"' + (curApp.showInfoCard ? ' checked' : '') + '>' +
+              '</label>' +
+            '</div>' +
           '</div>' +
-          '<div style="display:flex;gap:20px;align-items:center;">' +
-            '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--aiw-text);cursor:pointer;">' +
-              '<input type="checkbox" id="aiw-dream-app-show-status"' + (curApp.showStatusBar ? ' checked' : '') + '> 显示顶部状态栏' +
-            '</label>' +
-            '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--aiw-text);cursor:pointer;">' +
-              '<input type="checkbox" id="aiw-dream-app-show-info"' + (curApp.showInfoCard ? ' checked' : '') + '> 显示角色信息卡' +
-            '</label>' +
-          '</div>' +
+
         '</div>' +
 
         '<div class="aiw-st-group-title">高级美化（自定义 CSS 沙箱）</div>' +
@@ -3272,9 +3393,38 @@
       var fileInput = layer.querySelector('#aiw-dream-app-file-input');
       var resetBtn = layer.querySelector('#aiw-dream-app-reset-btn');
       var presetBtns = layer.querySelectorAll('[data-dream-preset-theme]');
+      var colorPickers = layer.querySelectorAll('[data-dream-color-picker-for]');
 
       var previewBgBadgeEl = layer.querySelector('#aiw-dream-app-preview-bg-badge');
       var currentThemeId = (storySession.appearanceConfig && storySession.appearanceConfig.themeId) || 'default';
+
+      function parseHexForNativeInput(rawVal, fallbackHex) {
+        var s = String(rawVal || '').trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toLowerCase();
+        if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+          return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toLowerCase();
+        }
+        return fallbackHex || '#ffffff';
+      }
+
+      function syncColorSwatchesAndPresetCards() {
+        colorPickers.forEach(function(pickerEl) {
+          var targetId = pickerEl.getAttribute('data-dream-color-picker-for');
+          var fallbackHex = pickerEl.getAttribute('data-dream-color-fallback') || '#ffffff';
+          var textEl = targetId ? layer.querySelector('#' + targetId) : null;
+          var swatchFillEl = targetId ? layer.querySelector('[data-dream-color-swatch-for="' + targetId + '"]') : null;
+          var val = textEl ? String(textEl.value || '').trim() : '';
+          if (swatchFillEl) {
+            swatchFillEl.style.backgroundColor = '';
+            swatchFillEl.style.backgroundColor = val || 'transparent';
+          }
+          pickerEl.value = parseHexForNativeInput(val, fallbackHex);
+        });
+        presetBtns.forEach(function(btn) {
+          var tId = btn.getAttribute('data-dream-preset-theme');
+          btn.classList.toggle('is-active', tId === currentThemeId);
+        });
+      }
 
       function syncAppearancePreviewStyles(cfgToApply) {
         var normCfg = normalizeLocalDreamAppearanceConfig(cfgToApply);
@@ -3336,15 +3486,33 @@
         if (showStatusChk) showStatusChk.checked = norm.showStatusBar;
         if (showInfoChk) showInfoChk.checked = norm.showInfoCard;
         if (customCssArea) customCssArea.value = norm.customCss;
+        syncColorSwatchesAndPresetCards();
       }
 
-      // 进入界面美化设置页时，立即将当前故事已保存的 appearanceConfig 同步到上方聊天预览区域
+      // 进入界面美化设置页时，立即将当前故事已保存的 appearanceConfig 同步到上方聊天预览区域与色块
+      syncColorSwatchesAndPresetCards();
       syncAppearancePreviewStyles(storySession.appearanceConfig);
 
-      // 修改「聊天背景色」或其他外观输入框时，上方聊天预览区域立即实时更新，无需点击保存
+      // 颜色选择器与对应的文本输入框双向同步，并立即刷新上方聊天预览
+      colorPickers.forEach(function(pickerEl) {
+        var handleColorPick = function() {
+          var targetId = pickerEl.getAttribute('data-dream-color-picker-for');
+          var textEl = targetId ? layer.querySelector('#' + targetId) : null;
+          if (textEl) {
+            textEl.value = pickerEl.value;
+          }
+          syncColorSwatchesAndPresetCards();
+          syncAppearancePreviewStyles(getFormAppearanceConfig());
+        };
+        pickerEl.addEventListener('input', handleColorPick);
+        pickerEl.addEventListener('change', handleColorPick);
+      });
+
+      // 修改「聊天背景色」或其他外观输入框时，上方聊天预览区域与色块立即实时更新，无需点击保存
       layer.querySelectorAll('input, select, textarea').forEach(function(el) {
-        if (el === fileInput) return;
+        if (el === fileInput || el.hasAttribute('data-dream-color-picker-for')) return;
         var handleLivePreviewUpdate = function() {
+          syncColorSwatchesAndPresetCards();
           syncAppearancePreviewStyles(getFormAppearanceConfig());
         };
         el.addEventListener('input', handleLivePreviewUpdate);
