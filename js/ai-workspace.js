@@ -1011,8 +1011,16 @@
 
   function applyDreamAppearanceStyles(layerEl, appCfg) {
     if (!layerEl) return;
-    var cfg = normalizeLocalDreamAppearanceConfig(appCfg);
     var styleId = 'aiw-dream-dynamic-theme-style';
+    var storyMainEl = layerEl.querySelector('#aiw-dream-story-main');
+    var previewMainEl = layerEl.querySelector('#aiw-dream-app-preview-main');
+    if (!storyMainEl && !previewMainEl) {
+      var staleStyle = layerEl.querySelector('#' + styleId);
+      if (staleStyle) staleStyle.remove();
+      return;
+    }
+
+    var cfg = normalizeLocalDreamAppearanceConfig(appCfg);
     var styleEl = layerEl.querySelector('#' + styleId);
     if (!styleEl) {
       styleEl = document.createElement('style');
@@ -1020,87 +1028,92 @@
       layerEl.appendChild(styleEl);
     }
 
+    var targetScope = '#aiw-dream-layer #aiw-dream-story-main, #aiw-dream-layer #aiw-dream-app-preview-main';
     var cssRules = [];
     if (cfg.backgroundColor) {
-      cssRules.push('.aiw-dream-layer, .aiw-main, #aiw-dream-story-main, .aiw-theme-preview-pane { background-color: ' + cfg.backgroundColor + ' !important; }');
+      if (storyMainEl) storyMainEl.style.backgroundColor = cfg.backgroundColor;
+      if (previewMainEl) previewMainEl.style.backgroundColor = cfg.backgroundColor;
+      cssRules.push(targetScope + ' { background-color: ' + cfg.backgroundColor + ' !important; }');
+      cssRules.push('#aiw-dream-layer .aiw-dream-chat-composer { background: ' + cfg.backgroundColor + ' !important; }');
+    } else {
+      if (storyMainEl) storyMainEl.style.backgroundColor = '';
+      if (previewMainEl) previewMainEl.style.backgroundColor = '';
     }
+
     if (cfg.backgroundImage) {
       var bgSize = cfg.bgDisplayMode === 'contain' ? 'contain' : (cfg.bgDisplayMode === 'repeat' ? 'auto' : (cfg.bgDisplayMode === 'center' ? 'auto' : 'cover'));
       var bgRepeat = cfg.bgDisplayMode === 'repeat' ? 'repeat' : 'no-repeat';
-      var bgPos = cfg.bgDisplayMode === 'center' ? 'center' : 'center';
       cssRules.push(
-        '.aiw-dream-layer, .aiw-main, #aiw-dream-story-main, .aiw-theme-preview-pane {' +
+        targetScope + ' {' +
           'background-image: url("' + cfg.backgroundImage.replace(/"/g, '\\"') + '") !important;' +
           'background-size: ' + bgSize + ' !important;' +
           'background-repeat: ' + bgRepeat + ' !important;' +
-          'background-position: ' + bgPos + ' !important;' +
+          'background-position: center !important;' +
         '}'
       );
-      cssRules.push('.aiw-theme-preview-bg, .aiw-dream-chat-bg { opacity: ' + cfg.bgOpacity + ' !important; }');
     }
 
     if (cfg.fontFamily) {
-      cssRules.push('.aiw-dream-layer, .aiw-dream-layer * { font-family: ' + cfg.fontFamily + ' !important; }');
+      cssRules.push(
+        '#aiw-dream-layer #aiw-dream-story-main, #aiw-dream-layer #aiw-dream-story-main *, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main, #aiw-dream-layer #aiw-dream-app-preview-main * { font-family: ' + cfg.fontFamily + ' !important; }'
+      );
     }
     if (cfg.fontSize) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-bubble, .aiw-dream-layer .aiw-md, .aiw-dream-layer textarea, .aiw-dream-layer input { font-size: ' + cfg.fontSize + ' !important; }');
+      cssRules.push(
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-story-main .aiw-md, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-app-preview-main .aiw-md { font-size: ' + cfg.fontSize + ' !important; }'
+      );
     }
-    if (cfg.fontWeight) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-bubble, .aiw-dream-layer .aiw-md { font-weight: ' + cfg.fontWeight + ' !important; }');
-    }
-    if (cfg.lineHeight) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-bubble, .aiw-dream-layer .aiw-md { line-height: ' + cfg.lineHeight + ' !important; }');
-    }
-    if (cfg.textColor) {
-      cssRules.push('.aiw-dream-layer, .aiw-dream-layer .aiw-msg-bubble { color: ' + cfg.textColor + ' !important; }');
-    }
-
     if (cfg.bubbleBgUser) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-user .aiw-msg-bubble { background: ' + cfg.bubbleBgUser + ' !important; }');
+      cssRules.push(
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble { background: ' + cfg.bubbleBgUser + ' !important; }'
+      );
     }
     if (cfg.bubbleColorUser) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-user .aiw-msg-bubble, .aiw-dream-layer .aiw-msg-row.is-user .aiw-msg-bubble * { color: ' + cfg.bubbleColorUser + ' !important; }');
+      cssRules.push(
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble *, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble * { color: ' + cfg.bubbleColorUser + ' !important; }'
+      );
     }
     if (cfg.bubbleBgAssistant) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-assistant .aiw-msg-bubble { background: ' + cfg.bubbleBgAssistant + ' !important; }');
+      cssRules.push(
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble { background: ' + cfg.bubbleBgAssistant + ' !important; }'
+      );
     }
     if (cfg.bubbleColorAssistant) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-assistant .aiw-msg-bubble, .aiw-dream-layer .aiw-msg-row.is-assistant .aiw-msg-bubble * { color: ' + cfg.bubbleColorAssistant + ' !important; }');
+      cssRules.push(
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble *, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble * { color: ' + cfg.bubbleColorAssistant + ' !important; }'
+      );
     }
-
     if (cfg.bubbleRadius) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-bubble { border-radius: ' + cfg.bubbleRadius + ' !important; }');
+      cssRules.push(
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-bubble { border-radius: ' + cfg.bubbleRadius + ' !important; }'
+      );
     }
-    if (cfg.bubblePadding) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-bubble { padding: ' + cfg.bubblePadding + ' !important; }');
-    }
-    if (cfg.bubbleMaxWidth) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-bubble { max-width: ' + cfg.bubbleMaxWidth + ' !important; }');
-    }
-
-    if (cfg.bubbleShape === 'standard') {
-      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-user .aiw-msg-bubble { border-bottom-right-radius: ' + (cfg.bubbleRadius || '16px') + ' !important; }');
-      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-assistant .aiw-msg-bubble { border-bottom-left-radius: ' + (cfg.bubbleRadius || '16px') + ' !important; }');
-    } else if (cfg.bubbleShape === 'tail') {
-      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-user .aiw-msg-bubble { border-bottom-right-radius: 4px !important; }');
-      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-assistant .aiw-msg-bubble { border-bottom-left-radius: 4px !important; }');
-    } else if (cfg.bubbleShape === 'pill') {
-      cssRules.push('.aiw-dream-layer .aiw-msg-bubble { border-radius: 999px !important; padding: 12px 20px !important; }');
-    } else if (cfg.bubbleShape === 'sharp') {
-      cssRules.push('.aiw-dream-layer .aiw-msg-bubble { border-radius: 4px !important; }');
-    }
-
     if (cfg.avatarShape) {
       var radiusVal = cfg.avatarShape === 'circle' ? '50%' : (cfg.avatarShape === 'rounded' ? '12px' : '4px');
-      cssRules.push('.aiw-dream-layer .aiw-msg-avatar, .aiw-dream-layer .aiw-theme-preview-avatar { border-radius: ' + radiusVal + ' !important; }');
+      cssRules.push(
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-avatar, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-avatar { border-radius: ' + radiusVal + ' !important; }'
+      );
     }
     if (cfg.avatarSize) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-avatar, .aiw-dream-layer .aiw-theme-preview-avatar { width: ' + cfg.avatarSize + ' !important; height: ' + cfg.avatarSize + ' !important; }');
+      cssRules.push(
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-avatar, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-avatar { width: ' + cfg.avatarSize + ' !important; height: ' + cfg.avatarSize + ' !important; }'
+      );
     }
     if (cfg.messageSpacing) {
-      cssRules.push('.aiw-dream-layer .aiw-message-list { gap: ' + cfg.messageSpacing + ' !important; }');
+      cssRules.push(
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-message-list, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-message-list { gap: ' + cfg.messageSpacing + ' !important; }'
+      );
     }
-
     if (cfg.customCss) {
       cssRules.push('/* Custom Scoped CSS */\n' + cfg.customCss);
     }
@@ -2216,6 +2229,7 @@
           storyTitle: storyTitle,
           ifStorySetting: rawIfText,
           replyLengthConfig: normalizeLocalDreamReplyLengthConfig({ mode: 'medium-long' }),
+          appearanceConfig: normalizeLocalDreamAppearanceConfig(null),
           messages: [],
           shortTermMemories: [],
           longTermMemories: [],
@@ -2270,10 +2284,12 @@
         cleanMsgs.push(cleanItem);
       }
       var cleanReplyLengthConfig = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
+      var cleanAppearanceConfig = normalizeLocalDreamAppearanceConfig(storySession.appearanceConfig);
       var cleanShortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
       var cleanLongTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
       var cleanPermanentMemories = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
       storySession.replyLengthConfig = cleanReplyLengthConfig;
+      storySession.appearanceConfig = cleanAppearanceConfig;
       storySession.shortTermMemories = cleanShortTermMemories;
       storySession.longTermMemories = cleanLongTermMemories;
       storySession.permanentMemories = cleanPermanentMemories;
@@ -2295,7 +2311,7 @@
         replyLengthConfig: cleanReplyLengthConfig,
         promptConfig: storySession.promptConfig || null,
         writingStyleConfig: storySession.writingStyleConfig || null,
-        appearanceConfig: storySession.appearanceConfig || null,
+        appearanceConfig: cleanAppearanceConfig,
         messages: cleanMsgs,
         shortTermMemories: cleanShortTermMemories,
         longTermMemories: cleanLongTermMemories,
@@ -2307,6 +2323,7 @@
         storySession.createdAt = saved.createdAt;
         storySession.updatedAt = saved.updatedAt;
         storySession.replyLengthConfig = normalizeLocalDreamReplyLengthConfig(saved.replyLengthConfig);
+        storySession.appearanceConfig = normalizeLocalDreamAppearanceConfig(saved.appearanceConfig || cleanAppearanceConfig);
         storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(saved.shortTermMemories);
         storySession.longTermMemories = normalizeLocalDreamLongTermMemories(saved.longTermMemories);
         storySession.permanentMemories = normalizeLocalDreamPermanentMemories(saved.permanentMemories);
@@ -2320,6 +2337,7 @@
   async function hydrateDreamStorySessionRole(storySession) {
     if (!storySession) return storySession;
     storySession.replyLengthConfig = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
+    storySession.appearanceConfig = normalizeLocalDreamAppearanceConfig(storySession.appearanceConfig);
     storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
     storySession.longTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
     storySession.permanentMemories = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
@@ -2786,6 +2804,9 @@
     } else if (subPageKey === 'appearance') {
       subTitle = '界面美化';
       var curApp = normalizeLocalDreamAppearanceConfig(storySession.appearanceConfig);
+      var previewRoleInfo = resolveDreamPresetRoleInfo(storySession.presetSnapshot || storySession.preset || { name: roleName });
+      var previewStoryNumStr = formatDreamStoryNumber(storySession.storyNumber);
+      var initialPreviewBgStyle = curApp.backgroundColor ? ('background-color:' + escapeHtml(curApp.backgroundColor) + ';') : '';
 
       var presetsHtml = DREAM_THEME_PRESETS.map(function(p) {
         var isCurrent = curApp.themeId === p.id;
@@ -2797,6 +2818,32 @@
       }).join('');
 
       bodyContentHtml =
+        '<div class="aiw-st-group-title">聊天实时预览</div>' +
+        '<div class="aiw-st-card" style="margin-bottom:12px;overflow:hidden;border:1px solid var(--aiw-border);">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid var(--aiw-border);background:var(--aiw-surface);">' +
+            '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+              '<span class="aiw-picker-icon" style="width:28px;height:28px;font-size:13px;flex-shrink:0;">' + previewRoleInfo.avatarHtml + '</span>' +
+              '<div style="min-width:0;">' +
+                '<div style="font-size:13px;font-weight:600;color:var(--aiw-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' +
+                  '<span style="color:var(--aiw-pink-deep);margin-right:4px;">' + escapeHtml(previewStoryNumStr) + '</span>' + escapeHtml(storyTitle) +
+                '</div>' +
+                '<div style="font-size:11px;color:var(--aiw-hint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">角色：' + escapeHtml(roleName) + ' · 实时预览（模拟消息）</div>' +
+              '</div>' +
+            '</div>' +
+            '<span class="aiw-mini-badge" id="aiw-dream-app-preview-bg-badge">' + escapeHtml(curApp.backgroundColor ? ('背景：' + curApp.backgroundColor) : '默认背景') + '</span>' +
+          '</div>' +
+          '<div class="aiw-main" id="aiw-dream-app-preview-main" style="flex:unset;height:auto;max-height:220px;overflow-y:auto;padding:14px 16px;transition:background-color 0.15s ease;' + initialPreviewBgStyle + '">' +
+            '<div class="aiw-message-list">' +
+              '<div class="aiw-msg-row is-assistant">' +
+                '<div class="aiw-msg-bubble aiw-md-body">夜色渐深，窗外的风轻轻拂过檐角。' + escapeHtml(roleName) + '抬眼望向你，目光在微光中格外清晰：「已经准备好了吗？我们的故事才刚刚开始。」</div>' +
+              '</div>' +
+              '<div class="aiw-msg-row is-user">' +
+                '<div class="aiw-msg-bubble">嗯，我已经准备好了，继续往前走吧。</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+
         '<div class="aiw-st-group-title">主题预设快速应用</div>' +
         '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
           '<div style="font-size:13px;font-weight:600;color:var(--aiw-text);margin-bottom:8px;">一键切换内置视觉主题</div>' +
@@ -3143,8 +3190,20 @@
       var resetBtn = layer.querySelector('#aiw-dream-app-reset-btn');
       var presetBtns = layer.querySelectorAll('[data-dream-preset-theme]');
 
+      var previewBgBadgeEl = layer.querySelector('#aiw-dream-app-preview-bg-badge');
+      var currentThemeId = (storySession.appearanceConfig && storySession.appearanceConfig.themeId) || 'default';
+
+      function syncAppearancePreviewStyles(cfgToApply) {
+        var normCfg = normalizeLocalDreamAppearanceConfig(cfgToApply);
+        applyDreamAppearanceStyles(layer, normCfg);
+        if (previewBgBadgeEl) {
+          previewBgBadgeEl.textContent = normCfg.backgroundColor ? ('背景：' + normCfg.backgroundColor) : '默认背景';
+        }
+      }
+
       function getFormAppearanceConfig() {
         return normalizeLocalDreamAppearanceConfig({
+          themeId: currentThemeId || 'custom',
           themeName: nameInput ? nameInput.value : '自定义美化方案',
           backgroundColor: bgColorInput ? bgColorInput.value : '',
           backgroundImage: bgImgInput ? bgImgInput.value : '',
@@ -3168,6 +3227,7 @@
 
       function populateFormAppearanceConfig(cfg) {
         var norm = normalizeLocalDreamAppearanceConfig(cfg);
+        currentThemeId = norm.themeId || 'custom';
         if (nameInput) nameInput.value = norm.themeName;
         if (bgColorInput) bgColorInput.value = norm.backgroundColor;
         if (bgImgInput) bgImgInput.value = norm.backgroundImage;
@@ -3176,7 +3236,7 @@
         if (fontSizeSel) fontSizeSel.value = norm.fontSize;
         if (bubbleBgUserInput) bubbleBgUserInput.value = norm.bubbleBgUser;
         if (bubbleColUserInput) bubbleColUserInput.value = norm.bubbleColorUser;
-        if (bubbleBgAsstInput) bubbleBgAsstInput.value = norm.bubbleBgAsst;
+        if (bubbleBgAsstInput) bubbleBgAsstInput.value = norm.bubbleBgAssistant;
         if (bubbleColAsstInput) bubbleColAsstInput.value = norm.bubbleColorAssistant;
         if (bubbleRadiusInput) bubbleRadiusInput.value = norm.bubbleRadius;
         if (avatarShapeSel) avatarShapeSel.value = norm.avatarShape;
@@ -3187,11 +3247,17 @@
         if (customCssArea) customCssArea.value = norm.customCss;
       }
 
+      // 进入界面美化设置页时，立即将当前故事已保存的 appearanceConfig 同步到上方聊天预览区域
+      syncAppearancePreviewStyles(storySession.appearanceConfig);
+
+      // 修改「聊天背景色」或其他外观输入框时，上方聊天预览区域立即实时更新，无需点击保存
       layer.querySelectorAll('input, select, textarea').forEach(function(el) {
-        el.addEventListener('input', function() {
-          var liveCfg = getFormAppearanceConfig();
-          applyDreamAppearanceStyles(layer, liveCfg);
-        });
+        if (el === fileInput) return;
+        var handleLivePreviewUpdate = function() {
+          syncAppearancePreviewStyles(getFormAppearanceConfig());
+        };
+        el.addEventListener('input', handleLivePreviewUpdate);
+        el.addEventListener('change', handleLivePreviewUpdate);
       });
 
       presetBtns.forEach(function(btn) {
@@ -3199,9 +3265,10 @@
           var themeId = btn.getAttribute('data-dream-preset-theme');
           var matchedPreset = DREAM_THEME_PRESETS.find(function(p) { return p.id === themeId; });
           if (matchedPreset) {
+            currentThemeId = matchedPreset.id;
             populateFormAppearanceConfig(matchedPreset);
-            applyDreamAppearanceStyles(layer, matchedPreset);
-            notifyToast('已应用预设主题：' + matchedPreset.name);
+            syncAppearancePreviewStyles(getFormAppearanceConfig());
+            notifyToast('已预览预设主题「' + matchedPreset.name + '」，点击保存后应用到故事');
           }
         });
       });
@@ -3211,7 +3278,7 @@
           var finalCfg = getFormAppearanceConfig();
           storySession.appearanceConfig = finalCfg;
           await persistDreamStorySession(storySession);
-          applyDreamAppearanceStyles(layer, finalCfg);
+          syncAppearancePreviewStyles(storySession.appearanceConfig);
           notifyToast('已成功保存当前故事美化方案');
         });
       }
@@ -3219,9 +3286,10 @@
       if (resetBtn) {
         resetBtn.addEventListener('click', function() {
           var defCfg = DREAM_THEME_PRESETS[0];
+          currentThemeId = defCfg.id;
           populateFormAppearanceConfig(defCfg);
-          applyDreamAppearanceStyles(layer, defCfg);
-          notifyToast('已恢复默认美化');
+          syncAppearancePreviewStyles(getFormAppearanceConfig());
+          notifyToast('已恢复默认美化预览，点击保存后生效');
         });
       }
 
@@ -3259,10 +3327,10 @@
               throw new Error((check && check.error) || '美化包文件校验失败');
             }
             populateFormAppearanceConfig(check.appearanceConfig);
-            applyDreamAppearanceStyles(layer, check.appearanceConfig);
-            storySession.appearanceConfig = check.appearanceConfig;
+            storySession.appearanceConfig = normalizeLocalDreamAppearanceConfig(check.appearanceConfig);
             await persistDreamStorySession(storySession);
-            notifyToast('已成功导入并应用美化包「' + check.themeName + '」');
+            syncAppearancePreviewStyles(storySession.appearanceConfig);
+            notifyToast('已成功导入并保存美化包「' + check.themeName + '」');
           } catch (impErr) {
             notifyToast('导入美化包失败：' + (impErr && impErr.message ? impErr.message : '文件格式错误'));
           }
@@ -3285,7 +3353,6 @@
       page.appendChild(layer);
     }
     layer.hidden = false;
-    applyDreamAppearanceStyles(layer, storySession.appearanceConfig);
 
     var storyTitle = storySession.storyTitle || '织梦故事';
     var roleName = storySession.roleName || storySession.chatTitle || '未命名角色';
@@ -3511,7 +3578,7 @@
       '<div class="aiw-main" id="aiw-dream-story-main">' +
         renderStoryMessagesHtml() +
       '</div>' +
-      '<div class="aiw-composer-wrap">' +
+      '<div class="aiw-composer-wrap aiw-dream-chat-composer">' +
         '<div class="aiw-quote-bar" id="aiw-dream-quote-bar" hidden>' +
           '<div class="aiw-quote-bar-body">' +
             '<div class="aiw-quote-bar-role" id="aiw-dream-quote-bar-role">引用消息</div>' +
@@ -3530,6 +3597,8 @@
           '</div>' +
         '</div>' +
       '</div>';
+
+    applyDreamAppearanceStyles(layer, storySession.appearanceConfig);
 
     var backBtn = layer.querySelector('#aiw-dream-story-back-btn');
     if (backBtn) {
