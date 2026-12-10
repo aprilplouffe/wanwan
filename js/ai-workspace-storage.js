@@ -5733,28 +5733,107 @@
     return true;
   }
 
+  function cleanDreamAppearanceString(val, fallback) {
+    if (val === undefined || val === null) return fallback || '';
+    var str = String(val).trim();
+    if (!str || str === 'undefined' || str === 'null' || str === '[object Object]') {
+      return fallback || '';
+    }
+    return str;
+  }
+
   function normalizeLocalDreamAppearanceConfig(raw) {
     var src = raw && typeof raw === 'object' ? raw : {};
+    var rawOpacity = src.bgOpacity !== undefined && src.bgOpacity !== null && src.bgOpacity !== ''
+      ? Number(src.bgOpacity)
+      : 1;
+    var bgOpacity = Number.isFinite(rawOpacity) ? Math.max(0, Math.min(1, rawOpacity)) : 1;
+
+    var bgDisplayMode = cleanDreamAppearanceString(src.bgDisplayMode, 'cover');
+    if (bgDisplayMode !== 'cover' && bgDisplayMode !== 'contain' && bgDisplayMode !== 'repeat' && bgDisplayMode !== 'center') {
+      bgDisplayMode = 'cover';
+    }
+
+    var fontSize = cleanDreamAppearanceString(src.fontSize, '15px');
+    if (!/^\d+(\.\d+)?(px|rem|em|%)$/i.test(fontSize)) {
+      fontSize = '15px';
+    }
+
+    var fontWeight = cleanDreamAppearanceString(src.fontWeight, '400');
+    if (['300', '400', '500', '600', '700', 'normal', 'bold'].indexOf(fontWeight) === -1) {
+      fontWeight = '400';
+    }
+
+    var lineHeight = cleanDreamAppearanceString(src.lineHeight, '1.65');
+    if (!/^\d+(\.\d+)?(px|rem|em|%)?$/i.test(lineHeight)) {
+      lineHeight = '1.65';
+    }
+
+    var bubbleShape = cleanDreamAppearanceString(src.bubbleShape, 'tail');
+    if (bubbleShape !== 'standard' && bubbleShape !== 'tail' && bubbleShape !== 'pill' && bubbleShape !== 'sharp') {
+      bubbleShape = 'tail';
+    }
+
+    var bubbleRadius = cleanDreamAppearanceString(src.bubbleRadius, '16px');
+    if (!/^\d+(\.\d+)?(px|rem|em|%)$/i.test(bubbleRadius)) {
+      bubbleRadius = '16px';
+    }
+
+    var bubblePadding = cleanDreamAppearanceString(src.bubblePadding, '12px 15px');
+    if (!/^\d+(\.\d+)?(px|rem|em)(\s+\d+(\.\d+)?(px|rem|em))?$/i.test(bubblePadding)) {
+      bubblePadding = '12px 15px';
+    }
+
+    var bubbleMaxWidth = cleanDreamAppearanceString(src.bubbleMaxWidth, '86%');
+    if (!/^\d+(\.\d+)?(%|px|rem|em)$/i.test(bubbleMaxWidth)) {
+      bubbleMaxWidth = '86%';
+    }
+
+    var avatarShape = cleanDreamAppearanceString(src.avatarShape, 'circle');
+    if (avatarShape !== 'circle' && avatarShape !== 'rounded' && avatarShape !== 'square') {
+      avatarShape = 'circle';
+    }
+
+    var avatarSize = cleanDreamAppearanceString(src.avatarSize, '36px');
+    if (!/^\d+(\.\d+)?(px|rem|em|%)$/i.test(avatarSize)) {
+      avatarSize = '36px';
+    }
+
+    var messageSpacing = cleanDreamAppearanceString(src.messageSpacing, '14px');
+    if (!/^\d+(\.\d+)?(px|rem|em|%)$/i.test(messageSpacing)) {
+      messageSpacing = '14px';
+    }
+
+    var rawBubbleBgAsst = src.bubbleBgAssistant !== undefined ? src.bubbleBgAssistant : src.bubbleBgAsst;
+    var rawBubbleColAsst = src.bubbleColorAssistant !== undefined ? src.bubbleColorAssistant : src.bubbleColorAsst;
+
     return {
-      themeId: String(src.themeId || 'default').trim(),
-      themeName: String(src.themeName || '默认主题').trim(),
-      backgroundColor: String(src.backgroundColor || '').trim(),
-      backgroundImage: String(src.backgroundImage || '').trim(),
-      bgOpacity: src.bgOpacity != null ? Number(src.bgOpacity) : 1,
-      fontFamily: String(src.fontFamily || '').trim(),
-      fontSize: String(src.fontSize || '15px').trim(),
-      bubbleBgUser: String(src.bubbleBgUser || '').trim(),
-      bubbleColorUser: String(src.bubbleColorUser || '').trim(),
-      bubbleBgAssistant: String(src.bubbleBgAssistant || '').trim(),
-      bubbleColorAssistant: String(src.bubbleColorAssistant || '').trim(),
-      bubbleRadius: String(src.bubbleRadius || '14px').trim(),
-      avatarShape: String(src.avatarShape || 'circle').trim(),
-      avatarSize: String(src.avatarSize || '36px').trim(),
-      messageSpacing: String(src.messageSpacing || '14px').trim(),
-      layoutMode: String(src.layoutMode || 'standard').trim(),
-      showStatusBar: src.showStatusBar !== false,
-      showInfoCard: src.showInfoCard !== false,
-      customCss: String(src.customCss || '').trim()
+      themeId: cleanDreamAppearanceString(src.themeId || src.id, 'default'),
+      themeName: cleanDreamAppearanceString(src.themeName || src.name, '默认主题'),
+      backgroundColor: cleanDreamAppearanceString(src.backgroundColor, ''),
+      backgroundImage: cleanDreamAppearanceString(src.backgroundImage, ''),
+      bgOpacity: bgOpacity,
+      bgDisplayMode: bgDisplayMode,
+      textColor: cleanDreamAppearanceString(src.textColor, ''),
+      fontFamily: cleanDreamAppearanceString(src.fontFamily, ''),
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      lineHeight: lineHeight,
+      bubbleShape: bubbleShape,
+      bubbleBgUser: cleanDreamAppearanceString(src.bubbleBgUser, ''),
+      bubbleColorUser: cleanDreamAppearanceString(src.bubbleColorUser, ''),
+      bubbleBgAssistant: cleanDreamAppearanceString(rawBubbleBgAsst, ''),
+      bubbleColorAssistant: cleanDreamAppearanceString(rawBubbleColAsst, ''),
+      bubbleRadius: bubbleRadius,
+      bubblePadding: bubblePadding,
+      bubbleMaxWidth: bubbleMaxWidth,
+      avatarShape: avatarShape,
+      avatarSize: avatarSize,
+      messageSpacing: messageSpacing,
+      layoutMode: cleanDreamAppearanceString(src.layoutMode, 'standard'),
+      showStatusBar: src.showStatusBar !== false && src.showStatusBar !== 'false',
+      showInfoCard: src.showInfoCard !== false && src.showInfoCard !== 'false',
+      customCss: cleanDreamAppearanceString(src.customCss, '')
     };
   }
 

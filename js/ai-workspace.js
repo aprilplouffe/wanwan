@@ -1022,42 +1022,85 @@
 
     var cssRules = [];
     if (cfg.backgroundColor) {
-      cssRules.push('.aiw-dream-layer, .aiw-main, #aiw-dream-story-main { background-color: ' + cfg.backgroundColor + ' !important; }');
+      cssRules.push('.aiw-dream-layer, .aiw-main, #aiw-dream-story-main, .aiw-theme-preview-pane { background-color: ' + cfg.backgroundColor + ' !important; }');
     }
     if (cfg.backgroundImage) {
-      cssRules.push('.aiw-dream-layer, .aiw-main, #aiw-dream-story-main { background-image: url("' + cfg.backgroundImage + '") !important; background-size: cover !important; background-position: center !important; background-repeat: no-repeat !important; background-blend-mode: overlay; }');
+      var bgSize = cfg.bgDisplayMode === 'contain' ? 'contain' : (cfg.bgDisplayMode === 'repeat' ? 'auto' : (cfg.bgDisplayMode === 'center' ? 'auto' : 'cover'));
+      var bgRepeat = cfg.bgDisplayMode === 'repeat' ? 'repeat' : 'no-repeat';
+      var bgPos = cfg.bgDisplayMode === 'center' ? 'center' : 'center';
+      cssRules.push(
+        '.aiw-dream-layer, .aiw-main, #aiw-dream-story-main, .aiw-theme-preview-pane {' +
+          'background-image: url("' + cfg.backgroundImage.replace(/"/g, '\\"') + '") !important;' +
+          'background-size: ' + bgSize + ' !important;' +
+          'background-repeat: ' + bgRepeat + ' !important;' +
+          'background-position: ' + bgPos + ' !important;' +
+        '}'
+      );
+      cssRules.push('.aiw-theme-preview-bg, .aiw-dream-chat-bg { opacity: ' + cfg.bgOpacity + ' !important; }');
     }
+
     if (cfg.fontFamily) {
       cssRules.push('.aiw-dream-layer, .aiw-dream-layer * { font-family: ' + cfg.fontFamily + ' !important; }');
     }
     if (cfg.fontSize) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-text, .aiw-dream-layer textarea, .aiw-dream-layer input { font-size: ' + cfg.fontSize + ' !important; }');
+      cssRules.push('.aiw-dream-layer .aiw-msg-bubble, .aiw-dream-layer .aiw-md, .aiw-dream-layer textarea, .aiw-dream-layer input { font-size: ' + cfg.fontSize + ' !important; }');
     }
+    if (cfg.fontWeight) {
+      cssRules.push('.aiw-dream-layer .aiw-msg-bubble, .aiw-dream-layer .aiw-md { font-weight: ' + cfg.fontWeight + ' !important; }');
+    }
+    if (cfg.lineHeight) {
+      cssRules.push('.aiw-dream-layer .aiw-msg-bubble, .aiw-dream-layer .aiw-md { line-height: ' + cfg.lineHeight + ' !important; }');
+    }
+    if (cfg.textColor) {
+      cssRules.push('.aiw-dream-layer, .aiw-dream-layer .aiw-msg-bubble { color: ' + cfg.textColor + ' !important; }');
+    }
+
     if (cfg.bubbleBgUser) {
-      cssRules.push('.aiw-dream-layer .aiw-msg.aiw-msg-user .aiw-msg-bubble { background: ' + cfg.bubbleBgUser + ' !important; }');
+      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-user .aiw-msg-bubble { background: ' + cfg.bubbleBgUser + ' !important; }');
     }
     if (cfg.bubbleColorUser) {
-      cssRules.push('.aiw-dream-layer .aiw-msg.aiw-msg-user .aiw-msg-text { color: ' + cfg.bubbleColorUser + ' !important; }');
+      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-user .aiw-msg-bubble, .aiw-dream-layer .aiw-msg-row.is-user .aiw-msg-bubble * { color: ' + cfg.bubbleColorUser + ' !important; }');
     }
     if (cfg.bubbleBgAssistant) {
-      cssRules.push('.aiw-dream-layer .aiw-msg.aiw-msg-assistant .aiw-msg-bubble { background: ' + cfg.bubbleBgAssistant + ' !important; }');
+      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-assistant .aiw-msg-bubble { background: ' + cfg.bubbleBgAssistant + ' !important; }');
     }
     if (cfg.bubbleColorAssistant) {
-      cssRules.push('.aiw-dream-layer .aiw-msg.aiw-msg-assistant .aiw-msg-text { color: ' + cfg.bubbleColorAssistant + ' !important; }');
+      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-assistant .aiw-msg-bubble, .aiw-dream-layer .aiw-msg-row.is-assistant .aiw-msg-bubble * { color: ' + cfg.bubbleColorAssistant + ' !important; }');
     }
+
     if (cfg.bubbleRadius) {
       cssRules.push('.aiw-dream-layer .aiw-msg-bubble { border-radius: ' + cfg.bubbleRadius + ' !important; }');
     }
+    if (cfg.bubblePadding) {
+      cssRules.push('.aiw-dream-layer .aiw-msg-bubble { padding: ' + cfg.bubblePadding + ' !important; }');
+    }
+    if (cfg.bubbleMaxWidth) {
+      cssRules.push('.aiw-dream-layer .aiw-msg-bubble { max-width: ' + cfg.bubbleMaxWidth + ' !important; }');
+    }
+
+    if (cfg.bubbleShape === 'standard') {
+      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-user .aiw-msg-bubble { border-bottom-right-radius: ' + (cfg.bubbleRadius || '16px') + ' !important; }');
+      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-assistant .aiw-msg-bubble { border-bottom-left-radius: ' + (cfg.bubbleRadius || '16px') + ' !important; }');
+    } else if (cfg.bubbleShape === 'tail') {
+      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-user .aiw-msg-bubble { border-bottom-right-radius: 4px !important; }');
+      cssRules.push('.aiw-dream-layer .aiw-msg-row.is-assistant .aiw-msg-bubble { border-bottom-left-radius: 4px !important; }');
+    } else if (cfg.bubbleShape === 'pill') {
+      cssRules.push('.aiw-dream-layer .aiw-msg-bubble { border-radius: 999px !important; padding: 12px 20px !important; }');
+    } else if (cfg.bubbleShape === 'sharp') {
+      cssRules.push('.aiw-dream-layer .aiw-msg-bubble { border-radius: 4px !important; }');
+    }
+
     if (cfg.avatarShape) {
       var radiusVal = cfg.avatarShape === 'circle' ? '50%' : (cfg.avatarShape === 'rounded' ? '12px' : '4px');
-      cssRules.push('.aiw-dream-layer .aiw-msg-avatar, .aiw-dream-layer .aiw-st-avatar { border-radius: ' + radiusVal + ' !important; }');
+      cssRules.push('.aiw-dream-layer .aiw-msg-avatar, .aiw-dream-layer .aiw-theme-preview-avatar { border-radius: ' + radiusVal + ' !important; }');
     }
     if (cfg.avatarSize) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-avatar, .aiw-dream-layer .aiw-st-avatar { width: ' + cfg.avatarSize + ' !important; height: ' + cfg.avatarSize + ' !important; }');
+      cssRules.push('.aiw-dream-layer .aiw-msg-avatar, .aiw-dream-layer .aiw-theme-preview-avatar { width: ' + cfg.avatarSize + ' !important; height: ' + cfg.avatarSize + ' !important; }');
     }
     if (cfg.messageSpacing) {
-      cssRules.push('.aiw-dream-layer .aiw-msg-row { margin-bottom: ' + cfg.messageSpacing + ' !important; }');
+      cssRules.push('.aiw-dream-layer .aiw-message-list { gap: ' + cfg.messageSpacing + ' !important; }');
     }
+
     if (cfg.customCss) {
       cssRules.push('/* Custom Scoped CSS */\n' + cfg.customCss);
     }
