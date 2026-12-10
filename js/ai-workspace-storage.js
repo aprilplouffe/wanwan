@@ -5804,8 +5804,33 @@
       messageSpacing = '14px';
     }
 
-    var rawBubbleBgAsst = src.bubbleBgAssistant !== undefined ? src.bubbleBgAssistant : src.bubbleBgAsst;
-    var rawBubbleColAsst = src.bubbleColorAssistant !== undefined ? src.bubbleColorAssistant : src.bubbleColorAsst;
+    var rawUserBubbleBg = src.userBubbleColor !== undefined ? src.userBubbleColor : src.bubbleBgUser;
+    if (!rawUserBubbleBg && src.bubbleBgUser) {
+      rawUserBubbleBg = src.bubbleBgUser;
+    }
+    var cleanUserBubbleColor = cleanDreamAppearanceString(rawUserBubbleBg, '');
+
+    var rawUserTextCol = src.userTextColor !== undefined ? src.userTextColor : src.bubbleColorUser;
+    if (!rawUserTextCol && src.bubbleColorUser) {
+      rawUserTextCol = src.bubbleColorUser;
+    }
+    var cleanUserTextColor = cleanDreamAppearanceString(rawUserTextCol, '');
+
+    var rawAiBubbleBg = src.aiBubbleColor !== undefined
+      ? src.aiBubbleColor
+      : (src.bubbleBgAssistant !== undefined ? src.bubbleBgAssistant : src.bubbleBgAsst);
+    if (!rawAiBubbleBg && (src.bubbleBgAssistant || src.bubbleBgAsst)) {
+      rawAiBubbleBg = src.bubbleBgAssistant || src.bubbleBgAsst;
+    }
+    var cleanAiBubbleColor = cleanDreamAppearanceString(rawAiBubbleBg, '');
+
+    var rawAiTextCol = src.aiTextColor !== undefined
+      ? src.aiTextColor
+      : (src.bubbleColorAssistant !== undefined ? src.bubbleColorAssistant : src.bubbleColorAsst);
+    if (!rawAiTextCol && (src.bubbleColorAssistant || src.bubbleColorAsst)) {
+      rawAiTextCol = src.bubbleColorAssistant || src.bubbleColorAsst;
+    }
+    var cleanAiTextColor = cleanDreamAppearanceString(rawAiTextCol, '');
 
     return {
       themeId: cleanDreamAppearanceString(src.themeId || src.id, 'default'),
@@ -5820,10 +5845,14 @@
       fontWeight: fontWeight,
       lineHeight: lineHeight,
       bubbleShape: bubbleShape,
-      bubbleBgUser: cleanDreamAppearanceString(src.bubbleBgUser, ''),
-      bubbleColorUser: cleanDreamAppearanceString(src.bubbleColorUser, ''),
-      bubbleBgAssistant: cleanDreamAppearanceString(rawBubbleBgAsst, ''),
-      bubbleColorAssistant: cleanDreamAppearanceString(rawBubbleColAsst, ''),
+      userBubbleColor: cleanUserBubbleColor,
+      bubbleBgUser: cleanUserBubbleColor,
+      userTextColor: cleanUserTextColor,
+      bubbleColorUser: cleanUserTextColor,
+      aiBubbleColor: cleanAiBubbleColor,
+      bubbleBgAssistant: cleanAiBubbleColor,
+      aiTextColor: cleanAiTextColor,
+      bubbleColorAssistant: cleanAiTextColor,
       bubbleRadius: bubbleRadius,
       bubblePadding: bubblePadding,
       bubbleMaxWidth: bubbleMaxWidth,

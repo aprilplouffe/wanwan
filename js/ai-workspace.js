@@ -899,6 +899,10 @@
       return S().normalizeLocalDreamAppearanceConfig(raw);
     }
     var src = raw && typeof raw === 'object' ? raw : {};
+    var userBubbleColor = String((src.userBubbleColor !== undefined ? src.userBubbleColor : src.bubbleBgUser) || '').trim();
+    var userTextColor = String((src.userTextColor !== undefined ? src.userTextColor : src.bubbleColorUser) || '').trim();
+    var aiBubbleColor = String((src.aiBubbleColor !== undefined ? src.aiBubbleColor : (src.bubbleBgAssistant !== undefined ? src.bubbleBgAssistant : src.bubbleBgAsst)) || '').trim();
+    var aiTextColor = String((src.aiTextColor !== undefined ? src.aiTextColor : (src.bubbleColorAssistant !== undefined ? src.bubbleColorAssistant : src.bubbleColorAsst)) || '').trim();
     return {
       themeId: String(src.themeId || 'default').trim(),
       themeName: String(src.themeName || '默认主题').trim(),
@@ -907,10 +911,14 @@
       bgOpacity: src.bgOpacity != null ? Number(src.bgOpacity) : 1,
       fontFamily: String(src.fontFamily || '').trim(),
       fontSize: String(src.fontSize || '15px').trim(),
-      bubbleBgUser: String(src.bubbleBgUser || '').trim(),
-      bubbleColorUser: String(src.bubbleColorUser || '').trim(),
-      bubbleBgAssistant: String(src.bubbleBgAssistant || '').trim(),
-      bubbleColorAssistant: String(src.bubbleColorAssistant || '').trim(),
+      userBubbleColor: userBubbleColor,
+      bubbleBgUser: userBubbleColor,
+      userTextColor: userTextColor,
+      bubbleColorUser: userTextColor,
+      aiBubbleColor: aiBubbleColor,
+      bubbleBgAssistant: aiBubbleColor,
+      aiTextColor: aiTextColor,
+      bubbleColorAssistant: aiTextColor,
       bubbleRadius: String(src.bubbleRadius || '14px').trim(),
       avatarShape: String(src.avatarShape || 'circle').trim(),
       avatarSize: String(src.avatarSize || '36px').trim(),
@@ -931,9 +939,13 @@
       bgOpacity: 1,
       fontFamily: 'system-ui, sans-serif',
       fontSize: '15px',
+      userBubbleColor: '',
       bubbleBgUser: '',
+      userTextColor: '',
       bubbleColorUser: '',
+      aiBubbleColor: '',
       bubbleBgAssistant: '',
+      aiTextColor: '',
       bubbleColorAssistant: '',
       bubbleRadius: '14px',
       avatarShape: 'circle',
@@ -952,9 +964,13 @@
       bgOpacity: 1,
       fontFamily: '"Georgia", "PingFang SC", serif',
       fontSize: '15.5px',
+      userBubbleColor: '#342f49',
       bubbleBgUser: '#342f49',
+      userTextColor: '#f3eefc',
       bubbleColorUser: '#f3eefc',
+      aiBubbleColor: '#2a253b',
       bubbleBgAssistant: '#2a253b',
+      aiTextColor: '#e2d8f8',
       bubbleColorAssistant: '#e2d8f8',
       bubbleRadius: '16px',
       avatarShape: 'rounded',
@@ -973,9 +989,13 @@
       bgOpacity: 1,
       fontFamily: 'system-ui, sans-serif',
       fontSize: '15px',
+      userBubbleColor: '#27272a',
       bubbleBgUser: '#27272a',
+      userTextColor: '#fafafa',
       bubbleColorUser: '#fafafa',
+      aiBubbleColor: '#18181b',
       bubbleBgAssistant: '#18181b',
+      aiTextColor: '#e4e4e7',
       bubbleColorAssistant: '#e4e4e7',
       bubbleRadius: '10px',
       avatarShape: 'square',
@@ -994,9 +1014,13 @@
       bgOpacity: 1,
       fontFamily: 'system-ui, sans-serif',
       fontSize: '15px',
+      userBubbleColor: '#4a2e45',
       bubbleBgUser: '#4a2e45',
+      userTextColor: '#fcebf8',
       bubbleColorUser: '#fcebf8',
+      aiBubbleColor: '#352132',
       bubbleBgAssistant: '#352132',
+      aiTextColor: '#f7d6f0',
       bubbleColorAssistant: '#f7d6f0',
       bubbleRadius: '18px',
       avatarShape: 'circle',
@@ -1065,29 +1089,78 @@
         '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-app-preview-main .aiw-md { font-size: ' + cfg.fontSize + ' !important; }'
       );
     }
-    if (cfg.bubbleBgUser) {
+    var userBubbleColorVal = cfg.userBubbleColor || cfg.bubbleBgUser || '';
+    var userBubbleEls = layerEl.querySelectorAll(
+      '#aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
+      '#aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble'
+    );
+    if (userBubbleColorVal) {
+      userBubbleEls.forEach(function(bubbleEl) {
+        bubbleEl.style.backgroundColor = userBubbleColorVal;
+      });
       cssRules.push(
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble { background: ' + cfg.bubbleBgUser + ' !important; }'
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble { background-color: ' + userBubbleColorVal + ' !important; background: ' + userBubbleColorVal + ' !important; }'
       );
+    } else {
+      userBubbleEls.forEach(function(bubbleEl) {
+        bubbleEl.style.backgroundColor = '';
+      });
     }
-    if (cfg.bubbleColorUser) {
+    var userTextColorVal = cfg.userTextColor || cfg.bubbleColorUser || '';
+    if (userTextColorVal) {
+      userBubbleEls.forEach(function(bubbleEl) {
+        bubbleEl.style.color = userTextColorVal;
+      });
       cssRules.push(
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble *, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble * { color: ' + cfg.bubbleColorUser + ' !important; }'
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble * { color: ' + userTextColorVal + ' !important; }'
       );
+    } else {
+      userBubbleEls.forEach(function(bubbleEl) {
+        bubbleEl.style.color = '';
+      });
     }
-    if (cfg.bubbleBgAssistant) {
+    var aiBubbleColorVal = cfg.aiBubbleColor || cfg.bubbleBgAssistant || '';
+    var aiBubbleEls = layerEl.querySelectorAll(
+      '#aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
+      '#aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble'
+    );
+    if (aiBubbleColorVal) {
+      aiBubbleEls.forEach(function(bubbleEl) {
+        bubbleEl.style.backgroundColor = aiBubbleColorVal;
+      });
       cssRules.push(
         '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble { background: ' + cfg.bubbleBgAssistant + ' !important; }'
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble { background-color: ' + aiBubbleColorVal + ' !important; background: ' + aiBubbleColorVal + ' !important; }'
       );
+    } else {
+      aiBubbleEls.forEach(function(bubbleEl) {
+        bubbleEl.style.backgroundColor = '';
+      });
     }
-    if (cfg.bubbleColorAssistant) {
+    var aiTextColorVal = cfg.aiTextColor || cfg.bubbleColorAssistant || '';
+    if (aiTextColorVal) {
+      aiBubbleEls.forEach(function(bubbleEl) {
+        bubbleEl.style.color = aiTextColorVal;
+        var mdEl = bubbleEl.querySelector('.aiw-md');
+        if (mdEl) mdEl.style.color = aiTextColorVal;
+      });
+      var aiTextExclusions = ':not(.aiw-code-block):not(.aiw-code-head):not(.aiw-code-lang):not(.aiw-code-copy-btn):not(button):not(i.fa-solid):not(i.fa-regular):not(i.fa-brands)';
       cssRules.push(
-        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble *, ' +
-        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble, #aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble * { color: ' + cfg.bubbleColorAssistant + ' !important; }'
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md, ' +
+        '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble ' + aiTextExclusions + ', ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble .aiw-md, ' +
+        '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble ' + aiTextExclusions + ' { color: ' + aiTextColorVal + ' !important; }'
       );
+    } else {
+      aiBubbleEls.forEach(function(bubbleEl) {
+        bubbleEl.style.color = '';
+        var mdEl = bubbleEl.querySelector('.aiw-md');
+        if (mdEl) mdEl.style.color = '';
+      });
     }
     if (cfg.bubbleRadius) {
       cssRules.push(
@@ -2835,10 +2908,20 @@
           '<div class="aiw-main" id="aiw-dream-app-preview-main" style="flex:unset;height:auto;max-height:220px;overflow-y:auto;padding:14px 16px;transition:background-color 0.15s ease;' + initialPreviewBgStyle + '">' +
             '<div class="aiw-message-list">' +
               '<div class="aiw-msg-row is-assistant">' +
-                '<div class="aiw-msg-bubble aiw-md-body">夜色渐深，窗外的风轻轻拂过檐角。' + escapeHtml(roleName) + '抬眼望向你，目光在微光中格外清晰：「已经准备好了吗？我们的故事才刚刚开始。」</div>' +
+                '<div class="aiw-msg-bubble aiw-md-body"' + (function() {
+                  var parts = [];
+                  if (curApp.aiBubbleColor || curApp.bubbleBgAssistant) parts.push('background-color:' + escapeHtml(curApp.aiBubbleColor || curApp.bubbleBgAssistant) + ';');
+                  if (curApp.aiTextColor || curApp.bubbleColorAssistant) parts.push('color:' + escapeHtml(curApp.aiTextColor || curApp.bubbleColorAssistant) + ';');
+                  return parts.length ? (' style="' + parts.join('') + '"') : '';
+                })() + '>夜色渐深，窗外的风轻轻拂过檐角。' + escapeHtml(roleName) + '抬眼望向你，目光在微光中格外清晰：「已经准备好了吗？我们的故事才刚刚开始。」</div>' +
               '</div>' +
               '<div class="aiw-msg-row is-user">' +
-                '<div class="aiw-msg-bubble">嗯，我已经准备好了，继续往前走吧。</div>' +
+                '<div class="aiw-msg-bubble"' + (function() {
+                  var parts = [];
+                  if (curApp.userBubbleColor || curApp.bubbleBgUser) parts.push('background-color:' + escapeHtml(curApp.userBubbleColor || curApp.bubbleBgUser) + ';');
+                  if (curApp.userTextColor || curApp.bubbleColorUser) parts.push('color:' + escapeHtml(curApp.userTextColor || curApp.bubbleColorUser) + ';');
+                  return parts.length ? (' style="' + parts.join('') + '"') : '';
+                })() + '>嗯，我已经准备好了，继续往前走吧。</div>' +
               '</div>' +
             '</div>' +
           '</div>' +
@@ -2890,21 +2973,21 @@
           '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">' +
             '<div>' +
               '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">用户气泡背景色</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-bg-user" value="' + escapeHtml(curApp.bubbleBgUser) + '" placeholder="例如：#342f49">' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-bg-user" value="' + escapeHtml(curApp.userBubbleColor || curApp.bubbleBgUser || '') + '" placeholder="例如：#342f49">' +
             '</div>' +
             '<div>' +
               '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">用户气泡文字色</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-col-user" value="' + escapeHtml(curApp.bubbleColorUser) + '" placeholder="例如：#ffffff">' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-col-user" value="' + escapeHtml(curApp.userTextColor || curApp.bubbleColorUser || '') + '" placeholder="例如：#ffffff">' +
             '</div>' +
           '</div>' +
           '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">' +
             '<div>' +
               '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">AI 气泡背景色</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-bg-asst" value="' + escapeHtml(curApp.bubbleBgAssistant) + '" placeholder="例如：#2a253b">' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-bg-asst" value="' + escapeHtml(curApp.aiBubbleColor || curApp.bubbleBgAssistant || '') + '" placeholder="例如：#2a253b">' +
             '</div>' +
             '<div>' +
               '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">AI 气泡文字色</label>' +
-              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-col-asst" value="' + escapeHtml(curApp.bubbleColorAssistant) + '" placeholder="例如：#e2d8f8">' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-col-asst" value="' + escapeHtml(curApp.aiTextColor || curApp.bubbleColorAssistant || '') + '" placeholder="例如：#e2d8f8">' +
             '</div>' +
           '</div>' +
           '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px;">' +
@@ -3202,6 +3285,10 @@
       }
 
       function getFormAppearanceConfig() {
+        var userBubbleVal = bubbleBgUserInput ? bubbleBgUserInput.value : '';
+        var userTextColVal = bubbleColUserInput ? bubbleColUserInput.value : '';
+        var aiBubbleVal = bubbleBgAsstInput ? bubbleBgAsstInput.value : '';
+        var aiTextColVal = bubbleColAsstInput ? bubbleColAsstInput.value : '';
         return normalizeLocalDreamAppearanceConfig({
           themeId: currentThemeId || 'custom',
           themeName: nameInput ? nameInput.value : '自定义美化方案',
@@ -3210,10 +3297,14 @@
           bgOpacity: bgOpInput ? Number(bgOpInput.value) : 1,
           fontFamily: fontInput ? fontInput.value : '',
           fontSize: fontSizeSel ? fontSizeSel.value : '15px',
-          bubbleBgUser: bubbleBgUserInput ? bubbleBgUserInput.value : '',
-          bubbleColorUser: bubbleColUserInput ? bubbleColUserInput.value : '',
-          bubbleBgAssistant: bubbleBgAsstInput ? bubbleBgAsstInput.value : '',
-          bubbleColorAssistant: bubbleColAsstInput ? bubbleColAsstInput.value : '',
+          userBubbleColor: userBubbleVal,
+          bubbleBgUser: userBubbleVal,
+          userTextColor: userTextColVal,
+          bubbleColorUser: userTextColVal,
+          aiBubbleColor: aiBubbleVal,
+          bubbleBgAssistant: aiBubbleVal,
+          aiTextColor: aiTextColVal,
+          bubbleColorAssistant: aiTextColVal,
           bubbleRadius: bubbleRadiusInput ? bubbleRadiusInput.value : '14px',
           avatarShape: avatarShapeSel ? avatarShapeSel.value : 'circle',
           avatarSize: avatarSizeInput ? avatarSizeInput.value : '36px',
@@ -3234,10 +3325,10 @@
         if (bgOpInput) bgOpInput.value = norm.bgOpacity;
         if (fontInput) fontInput.value = norm.fontFamily;
         if (fontSizeSel) fontSizeSel.value = norm.fontSize;
-        if (bubbleBgUserInput) bubbleBgUserInput.value = norm.bubbleBgUser;
-        if (bubbleColUserInput) bubbleColUserInput.value = norm.bubbleColorUser;
-        if (bubbleBgAsstInput) bubbleBgAsstInput.value = norm.bubbleBgAssistant;
-        if (bubbleColAsstInput) bubbleColAsstInput.value = norm.bubbleColorAssistant;
+        if (bubbleBgUserInput) bubbleBgUserInput.value = norm.userBubbleColor || norm.bubbleBgUser || '';
+        if (bubbleColUserInput) bubbleColUserInput.value = norm.userTextColor || norm.bubbleColorUser || '';
+        if (bubbleBgAsstInput) bubbleBgAsstInput.value = norm.aiBubbleColor || norm.bubbleBgAssistant || '';
+        if (bubbleColAsstInput) bubbleColAsstInput.value = norm.aiTextColor || norm.bubbleColorAssistant || '';
         if (bubbleRadiusInput) bubbleRadiusInput.value = norm.bubbleRadius;
         if (avatarShapeSel) avatarShapeSel.value = norm.avatarShape;
         if (avatarSizeInput) avatarSizeInput.value = norm.avatarSize;
@@ -3456,6 +3547,11 @@
 
     function renderDreamMessageItemHtml(m, idx, totalCount) {
       var msgId = String(m.id || '');
+      var activeAppCfg = normalizeLocalDreamAppearanceConfig(storySession.appearanceConfig);
+      var savedUserBubbleBg = activeAppCfg.userBubbleColor || activeAppCfg.bubbleBgUser || '';
+      var savedUserTextCol = activeAppCfg.userTextColor || activeAppCfg.bubbleColorUser || '';
+      var savedAiBubbleBg = activeAppCfg.aiBubbleColor || activeAppCfg.bubbleBgAssistant || '';
+      var savedAiTextCol = activeAppCfg.aiTextColor || activeAppCfg.bubbleColorAssistant || '';
       if (m.role === 'user') {
         var quoteHtml = '';
         if (m.quote && m.quote.content) {
@@ -3475,10 +3571,14 @@
             '<button type="button" class="aiw-msg-act-btn" data-dream-msg-act="edit" data-dream-msg-id="' + escapeHtml(msgId) + '" title="编辑消息"><i class="fa-regular fa-pen-to-square"></i> 编辑</button>' +
             '<button type="button" class="aiw-msg-act-btn is-more-btn" data-dream-msg-act="more" data-dream-msg-id="' + escapeHtml(msgId) + '" title="更多消息操作" aria-label="更多消息操作"><i class="fa-solid fa-ellipsis"></i></button>' +
           '</div>';
+        var userBubbleStyleParts = [];
+        if (savedUserBubbleBg) userBubbleStyleParts.push('background-color:' + escapeHtml(savedUserBubbleBg) + ';');
+        if (savedUserTextCol) userBubbleStyleParts.push('color:' + escapeHtml(savedUserTextCol) + ';');
+        var userBubbleStyleAttr = userBubbleStyleParts.length ? (' style="' + userBubbleStyleParts.join('') + '"') : '';
         return (
           '<div class="aiw-msg-row is-user" data-dream-msg-id="' + escapeHtml(msgId) + '">' +
             quoteHtml +
-            '<div class="aiw-msg-bubble">' + renderSingleDreamMessageInnerHtml(m) + '</div>' +
+            '<div class="aiw-msg-bubble"' + userBubbleStyleAttr + '>' + renderSingleDreamMessageInnerHtml(m) + '</div>' +
             userActionsHtml +
           '</div>'
         );
@@ -3533,9 +3633,13 @@
           '</div>';
       }
 
+      var aiBubbleStyleParts = [];
+      if (savedAiBubbleBg) aiBubbleStyleParts.push('background-color:' + escapeHtml(savedAiBubbleBg) + ';');
+      if (savedAiTextCol) aiBubbleStyleParts.push('color:' + escapeHtml(savedAiTextCol) + ';');
+      var aiBubbleStyleAttr = aiBubbleStyleParts.length ? (' style="' + aiBubbleStyleParts.join('') + '"') : '';
       return (
         '<div class="aiw-msg-row is-assistant" data-dream-msg-id="' + escapeHtml(msgId) + '">' +
-          '<div class="aiw-msg-bubble aiw-md-body">' + renderSingleDreamMessageInnerHtml(m) + '</div>' +
+          '<div class="aiw-msg-bubble aiw-md-body"' + aiBubbleStyleAttr + '>' + renderSingleDreamMessageInnerHtml(m) + '</div>' +
           statusLine +
           errorHtml +
           translationHtml +
@@ -3665,6 +3769,7 @@
       if (!mainEl || !mainEl.isConnected) return;
       var prevScroll = mainEl.scrollTop;
       mainEl.innerHTML = renderStoryMessagesHtml();
+      applyDreamAppearanceStyles(layer, storySession.appearanceConfig);
       if (preserveScroll) {
         mainEl.scrollTop = prevScroll;
       } else {
@@ -3681,12 +3786,14 @@
       var rowEl = mainEl.querySelector('[data-dream-msg-id="' + msgObj.id + '"]');
       if (!rowEl) {
         mainEl.innerHTML = renderStoryMessagesHtml();
+        applyDreamAppearanceStyles(layer, storySession.appearanceConfig);
         mainEl.scrollTop = mainEl.scrollHeight;
         return;
       }
       var bubbleEl = rowEl.querySelector('.aiw-msg-bubble');
       if (bubbleEl) {
         bubbleEl.innerHTML = renderSingleDreamMessageInnerHtml(msgObj);
+        applyDreamAppearanceStyles(layer, storySession.appearanceConfig);
       }
       mainEl.scrollTop = mainEl.scrollHeight;
     }
