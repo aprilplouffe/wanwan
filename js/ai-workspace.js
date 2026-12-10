@@ -894,6 +894,177 @@
     return '#' + str;
   }
 
+  function normalizeLocalDreamAppearanceConfig(raw) {
+    if (S() && typeof S().normalizeLocalDreamAppearanceConfig === 'function') {
+      return S().normalizeLocalDreamAppearanceConfig(raw);
+    }
+    var src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      themeId: String(src.themeId || 'default').trim(),
+      themeName: String(src.themeName || '默认主题').trim(),
+      backgroundColor: String(src.backgroundColor || '').trim(),
+      backgroundImage: String(src.backgroundImage || '').trim(),
+      bgOpacity: src.bgOpacity != null ? Number(src.bgOpacity) : 1,
+      fontFamily: String(src.fontFamily || '').trim(),
+      fontSize: String(src.fontSize || '15px').trim(),
+      bubbleBgUser: String(src.bubbleBgUser || '').trim(),
+      bubbleColorUser: String(src.bubbleColorUser || '').trim(),
+      bubbleBgAssistant: String(src.bubbleBgAssistant || '').trim(),
+      bubbleColorAssistant: String(src.bubbleColorAssistant || '').trim(),
+      bubbleRadius: String(src.bubbleRadius || '14px').trim(),
+      avatarShape: String(src.avatarShape || 'circle').trim(),
+      avatarSize: String(src.avatarSize || '36px').trim(),
+      messageSpacing: String(src.messageSpacing || '14px').trim(),
+      layoutMode: String(src.layoutMode || 'standard').trim(),
+      showStatusBar: src.showStatusBar !== false,
+      showInfoCard: src.showInfoCard !== false,
+      customCss: String(src.customCss || '').trim()
+    };
+  }
+
+  var DREAM_THEME_PRESETS = [
+    {
+      id: 'default',
+      name: '默认现代',
+      backgroundColor: '',
+      backgroundImage: '',
+      bgOpacity: 1,
+      fontFamily: 'system-ui, sans-serif',
+      fontSize: '15px',
+      bubbleBgUser: '',
+      bubbleColorUser: '',
+      bubbleBgAssistant: '',
+      bubbleColorAssistant: '',
+      bubbleRadius: '14px',
+      avatarShape: 'circle',
+      avatarSize: '36px',
+      messageSpacing: '14px',
+      layoutMode: 'standard',
+      showStatusBar: true,
+      showInfoCard: true,
+      customCss: ''
+    },
+    {
+      id: 'classic_tavern',
+      name: '经典酒馆木质',
+      backgroundColor: '#1e1b29',
+      backgroundImage: '',
+      bgOpacity: 1,
+      fontFamily: '"Georgia", "PingFang SC", serif',
+      fontSize: '15.5px',
+      bubbleBgUser: '#342f49',
+      bubbleColorUser: '#f3eefc',
+      bubbleBgAssistant: '#2a253b',
+      bubbleColorAssistant: '#e2d8f8',
+      bubbleRadius: '16px',
+      avatarShape: 'rounded',
+      avatarSize: '40px',
+      messageSpacing: '16px',
+      layoutMode: 'standard',
+      showStatusBar: true,
+      showInfoCard: true,
+      customCss: '.aiw-dream-layer .aiw-msg-bubble { border: 1px solid rgba(177, 155, 228, 0.2); box-shadow: 0 4px 16px rgba(0,0,0,0.3); }'
+    },
+    {
+      id: 'midnight_minimal',
+      name: '极简夜色',
+      backgroundColor: '#121214',
+      backgroundImage: '',
+      bgOpacity: 1,
+      fontFamily: 'system-ui, sans-serif',
+      fontSize: '15px',
+      bubbleBgUser: '#27272a',
+      bubbleColorUser: '#fafafa',
+      bubbleBgAssistant: '#18181b',
+      bubbleColorAssistant: '#e4e4e7',
+      bubbleRadius: '10px',
+      avatarShape: 'square',
+      avatarSize: '34px',
+      messageSpacing: '12px',
+      layoutMode: 'standard',
+      showStatusBar: true,
+      showInfoCard: false,
+      customCss: '.aiw-dream-layer .aiw-msg-bubble { border: 1px solid #27272a; }'
+    },
+    {
+      id: 'cherry_blossom',
+      name: '樱花流光',
+      backgroundColor: '#1f1924',
+      backgroundImage: '',
+      bgOpacity: 1,
+      fontFamily: 'system-ui, sans-serif',
+      fontSize: '15px',
+      bubbleBgUser: '#4a2e45',
+      bubbleColorUser: '#fcebf8',
+      bubbleBgAssistant: '#352132',
+      bubbleColorAssistant: '#f7d6f0',
+      bubbleRadius: '18px',
+      avatarShape: 'circle',
+      avatarSize: '38px',
+      messageSpacing: '14px',
+      layoutMode: 'standard',
+      showStatusBar: true,
+      showInfoCard: true,
+      customCss: '.aiw-dream-layer .aiw-msg-bubble { box-shadow: 0 2px 12px rgba(236, 72, 153, 0.15); }'
+    }
+  ];
+
+  function applyDreamAppearanceStyles(layerEl, appCfg) {
+    if (!layerEl) return;
+    var cfg = normalizeLocalDreamAppearanceConfig(appCfg);
+    var styleId = 'aiw-dream-dynamic-theme-style';
+    var styleEl = layerEl.querySelector('#' + styleId);
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      layerEl.appendChild(styleEl);
+    }
+
+    var cssRules = [];
+    if (cfg.backgroundColor) {
+      cssRules.push('.aiw-dream-layer, .aiw-main, #aiw-dream-story-main { background-color: ' + cfg.backgroundColor + ' !important; }');
+    }
+    if (cfg.backgroundImage) {
+      cssRules.push('.aiw-dream-layer, .aiw-main, #aiw-dream-story-main { background-image: url("' + cfg.backgroundImage + '") !important; background-size: cover !important; background-position: center !important; background-repeat: no-repeat !important; background-blend-mode: overlay; }');
+    }
+    if (cfg.fontFamily) {
+      cssRules.push('.aiw-dream-layer, .aiw-dream-layer * { font-family: ' + cfg.fontFamily + ' !important; }');
+    }
+    if (cfg.fontSize) {
+      cssRules.push('.aiw-dream-layer .aiw-msg-text, .aiw-dream-layer textarea, .aiw-dream-layer input { font-size: ' + cfg.fontSize + ' !important; }');
+    }
+    if (cfg.bubbleBgUser) {
+      cssRules.push('.aiw-dream-layer .aiw-msg.aiw-msg-user .aiw-msg-bubble { background: ' + cfg.bubbleBgUser + ' !important; }');
+    }
+    if (cfg.bubbleColorUser) {
+      cssRules.push('.aiw-dream-layer .aiw-msg.aiw-msg-user .aiw-msg-text { color: ' + cfg.bubbleColorUser + ' !important; }');
+    }
+    if (cfg.bubbleBgAssistant) {
+      cssRules.push('.aiw-dream-layer .aiw-msg.aiw-msg-assistant .aiw-msg-bubble { background: ' + cfg.bubbleBgAssistant + ' !important; }');
+    }
+    if (cfg.bubbleColorAssistant) {
+      cssRules.push('.aiw-dream-layer .aiw-msg.aiw-msg-assistant .aiw-msg-text { color: ' + cfg.bubbleColorAssistant + ' !important; }');
+    }
+    if (cfg.bubbleRadius) {
+      cssRules.push('.aiw-dream-layer .aiw-msg-bubble { border-radius: ' + cfg.bubbleRadius + ' !important; }');
+    }
+    if (cfg.avatarShape) {
+      var radiusVal = cfg.avatarShape === 'circle' ? '50%' : (cfg.avatarShape === 'rounded' ? '12px' : '4px');
+      cssRules.push('.aiw-dream-layer .aiw-msg-avatar, .aiw-dream-layer .aiw-st-avatar { border-radius: ' + radiusVal + ' !important; }');
+    }
+    if (cfg.avatarSize) {
+      cssRules.push('.aiw-dream-layer .aiw-msg-avatar, .aiw-dream-layer .aiw-st-avatar { width: ' + cfg.avatarSize + ' !important; height: ' + cfg.avatarSize + ' !important; }');
+    }
+    if (cfg.messageSpacing) {
+      cssRules.push('.aiw-dream-layer .aiw-msg-row { margin-bottom: ' + cfg.messageSpacing + ' !important; }');
+    }
+    if (cfg.customCss) {
+      cssRules.push('/* Custom Scoped CSS */\n' + cfg.customCss);
+    }
+
+    styleEl.textContent = cssRules.join('\n');
+  }
+
   function normalizeLocalDreamShortTermMemories(rawList) {
     if (S() && typeof S().normalizeDreamShortTermMemories === 'function') {
       return S().normalizeDreamShortTermMemories(rawList);
@@ -1876,7 +2047,7 @@
 
     var presetListHtml = '';
     if (presets.length === 0) {
-      presetListHtml = '<div class="aiw-picker-empty">暂无角色预设，请先在知屿「设置 → 预设与提示词」中创建角色预设</div>';
+      presetListHtml = '<div class="aiw-picker-empty">暂无角色预设，请先在知屿「设置 → 预设」中创建角色预设</div>';
     } else {
       presetListHtml =
         '<div class="aiw-picker-list" id="aiw-dream-role-list" role="listbox" aria-label="选择角色预设">' +
@@ -1917,7 +2088,7 @@
         '<div class="aiw-st-group-title">1. 选择角色预设</div>' +
         '<div class="aiw-st-card aiw-st-pad">' +
           '<div class="aiw-field-head" style="margin-bottom:10px;">' +
-            '<span class="aiw-field-label" style="margin-bottom:0;">从「预设与提示词」中选择角色预设</span>' +
+            '<span class="aiw-field-label" style="margin-bottom:0;">从「预设」中选择角色预设</span>' +
             '<span class="aiw-char-meta">' + (presets.length ? ('共 ' + presets.length + ' 个角色预设') : '暂无预设') + '</span>' +
           '</div>' +
           presetListHtml +
@@ -2571,14 +2742,129 @@
         '</div>';
     } else if (subPageKey === 'appearance') {
       subTitle = '界面美化';
+      var curApp = normalizeLocalDreamAppearanceConfig(storySession.appearanceConfig);
+
+      var presetsHtml = DREAM_THEME_PRESETS.map(function(p) {
+        var isCurrent = curApp.themeId === p.id;
+        return (
+          '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-dream-preset-theme="' + escapeHtml(p.id) + '" style="flex:1;min-width:110px;' + (isCurrent ? 'border-color:var(--aiw-pink-deep);background:var(--aiw-pink-soft);color:var(--aiw-pink-deep);font-weight:600;' : '') + '">' +
+            '<i class="fa-solid fa-wand-magic-sparkles"></i> ' + escapeHtml(p.name) +
+          '</button>'
+        );
+      }).join('');
+
       bodyContentHtml =
-        '<div class="aiw-st-group-title">织梦专属界面美化</div>' +
+        '<div class="aiw-st-group-title">主题预设快速应用</div>' +
         '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
-          '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">' +
-            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-palette"></i> 专属主题与视觉外观</span>' +
+          '<div style="font-size:13px;font-weight:600;color:var(--aiw-text);margin-bottom:8px;">一键切换内置视觉主题</div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:8px;">' + presetsHtml + '</div>' +
+        '</div>' +
+
+        '<div class="aiw-st-group-title">基础美化设置（独立保存在当前故事）</div>' +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">美化方案名称</label>' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-name" value="' + escapeHtml(curApp.themeName) + '" placeholder="例如：专属酒馆主题">' +
+            '</div>' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">聊天背景色</label>' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bg-color" value="' + escapeHtml(curApp.backgroundColor) + '" placeholder="例如：#1e1b29 或 transparent">' +
+            '</div>' +
           '</div>' +
-          '<div style="font-size:13px;line-height:1.6;color:var(--aiw-text);">当前关联存档：<strong>' + escapeHtml(storyTitle) + '</strong></div>' +
-          '<div style="font-size:12.5px;line-height:1.6;color:var(--aiw-hint);margin-top:6px;">此模块用于配置当前故事独立的主题配色、背景画布、正文字体与剧情气泡样式。后续设置项将自动保存在当前故事存档中，与其他故事互不干扰。</div>' +
+          '<div style="display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:12px;">' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">背景图片 URL</label>' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bg-img" value="' + escapeHtml(curApp.backgroundImage) + '" placeholder="https://... (支持图片链接)">' +
+            '</div>' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">背景图透明度 (0~1)</label>' +
+              '<input type="number" class="aiw-field-input" id="aiw-dream-app-bg-op" min="0" max="1" step="0.05" value="' + escapeHtml(String(curApp.bgOpacity)) + '">' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">正文字体系列</label>' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-font" value="' + escapeHtml(curApp.fontFamily) + '" placeholder="system-ui, sans-serif 或 Georgia">' +
+            '</div>' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">正文字号</label>' +
+              '<select class="aiw-field-input" id="aiw-dream-app-fontsize">' +
+                '<option value="13.5px"' + (curApp.fontSize === '13.5px' ? ' selected' : '') + '>小（13.5px）</option>' +
+                '<option value="15px"' + (curApp.fontSize === '15px' ? ' selected' : '') + '>标准（15px）</option>' +
+                '<option value="15.5px"' + (curApp.fontSize === '15.5px' ? ' selected' : '') + '>舒适（15.5px）</option>' +
+                '<option value="16.5px"' + (curApp.fontSize === '16.5px' ? ' selected' : '') + '>大（16.5px）</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">用户气泡背景色</label>' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-bg-user" value="' + escapeHtml(curApp.bubbleBgUser) + '" placeholder="例如：#342f49">' +
+            '</div>' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">用户气泡文字色</label>' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-col-user" value="' + escapeHtml(curApp.bubbleColorUser) + '" placeholder="例如：#ffffff">' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">AI 气泡背景色</label>' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-bg-asst" value="' + escapeHtml(curApp.bubbleBgAssistant) + '" placeholder="例如：#2a253b">' +
+            '</div>' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">AI 气泡文字色</label>' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-col-asst" value="' + escapeHtml(curApp.bubbleColorAssistant) + '" placeholder="例如：#e2d8f8">' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px;">' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">气泡圆角</label>' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-bubble-radius" value="' + escapeHtml(curApp.bubbleRadius) + '" placeholder="14px">' +
+            '</div>' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">头像形状</label>' +
+              '<select class="aiw-field-input" id="aiw-dream-app-avatar-shape">' +
+                '<option value="circle"' + (curApp.avatarShape === 'circle' ? ' selected' : '') + '>圆形</option>' +
+                '<option value="rounded"' + (curApp.avatarShape === 'rounded' ? ' selected' : '') + '>圆角矩形</option>' +
+                '<option value="square"' + (curApp.avatarShape === 'square' ? ' selected' : '') + '>方形</option>' +
+              '</select>' +
+            '</div>' +
+            '<div>' +
+              '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">头像尺寸</label>' +
+              '<input type="text" class="aiw-field-input" id="aiw-dream-app-avatar-size" value="' + escapeHtml(curApp.avatarSize) + '" placeholder="36px">' +
+            '</div>' +
+          '</div>' +
+          '<div style="margin-bottom:12px;">' +
+            '<label class="aiw-field-label" style="font-size:12px;margin-bottom:4px;">消息间距</label>' +
+            '<input type="text" class="aiw-field-input" id="aiw-dream-app-msg-spacing" value="' + escapeHtml(curApp.messageSpacing) + '" placeholder="14px">' +
+          '</div>' +
+          '<div style="display:flex;gap:20px;align-items:center;">' +
+            '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--aiw-text);cursor:pointer;">' +
+              '<input type="checkbox" id="aiw-dream-app-show-status"' + (curApp.showStatusBar ? ' checked' : '') + '> 显示顶部状态栏' +
+            '</label>' +
+            '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--aiw-text);cursor:pointer;">' +
+              '<input type="checkbox" id="aiw-dream-app-show-info"' + (curApp.showInfoCard ? ' checked' : '') + '> 显示角色信息卡' +
+            '</label>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="aiw-st-group-title">高级美化（自定义 CSS 沙箱）</div>' +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<label class="aiw-field-label" for="aiw-dream-app-custom-css" style="margin-bottom:4px;">自定义 CSS 样式（严格限制在织梦聊天区域内生效）</label>' +
+          '<textarea class="aiw-field-textarea" id="aiw-dream-app-custom-css" rows="5" placeholder="例如：\n.aiw-dream-layer .aiw-msg-bubble { border: 1px solid #b19be4; }">' + escapeHtml(curApp.customCss) + '</textarea>' +
+        '</div>' +
+
+        '<div class="aiw-st-group-title">美化包管理与导入导出</div>' +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:16px;display:flex;flex-wrap:wrap;gap:10px;">' +
+          '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-export-btn"><i class="fa-solid fa-file-export"></i> 导出当前美化包</button>' +
+          '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-import-btn"><i class="fa-solid fa-file-import"></i> 导入美化包 JSON</button>' +
+          '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-reset-btn"><i class="fa-solid fa-rotate-left"></i> 恢复默认美化</button>' +
+          '<input type="file" id="aiw-dream-app-file-input" accept=".json,application/json" hidden>' +
+        '</div>' +
+
+        '<div style="display:flex;justify-content:flex-end;margin-bottom:20px;">' +
+          '<button type="button" class="aiw-st-btn-primary" id="aiw-dream-app-save-btn" style="padding:12px 28px;border-radius:12px;font-size:14.5px;font-weight:600;"><i class="fa-solid fa-floppy-disk"></i> 保存当前故事美化方案</button>' +
         '</div>';
     } else if (subPageKey === 'prompts') {
       subTitle = '提示词';
@@ -2788,6 +3074,158 @@
         });
       }
     }
+
+    if (subPageKey === 'appearance') {
+      var nameInput = layer.querySelector('#aiw-dream-app-name');
+      var bgColorInput = layer.querySelector('#aiw-dream-app-bg-color');
+      var bgImgInput = layer.querySelector('#aiw-dream-app-bg-img');
+      var bgOpInput = layer.querySelector('#aiw-dream-app-bg-op');
+      var fontInput = layer.querySelector('#aiw-dream-app-font');
+      var fontSizeSel = layer.querySelector('#aiw-dream-app-fontsize');
+      var bubbleBgUserInput = layer.querySelector('#aiw-dream-app-bubble-bg-user');
+      var bubbleColUserInput = layer.querySelector('#aiw-dream-app-bubble-col-user');
+      var bubbleBgAsstInput = layer.querySelector('#aiw-dream-app-bubble-bg-asst');
+      var bubbleColAsstInput = layer.querySelector('#aiw-dream-app-bubble-col-asst');
+      var bubbleRadiusInput = layer.querySelector('#aiw-dream-app-bubble-radius');
+      var avatarShapeSel = layer.querySelector('#aiw-dream-app-avatar-shape');
+      var avatarSizeInput = layer.querySelector('#aiw-dream-app-avatar-size');
+      var msgSpacingInput = layer.querySelector('#aiw-dream-app-msg-spacing');
+      var showStatusChk = layer.querySelector('#aiw-dream-app-show-status');
+      var showInfoChk = layer.querySelector('#aiw-dream-app-show-info');
+      var customCssArea = layer.querySelector('#aiw-dream-app-custom-css');
+      var saveBtn = layer.querySelector('#aiw-dream-app-save-btn');
+      var exportBtn = layer.querySelector('#aiw-dream-app-export-btn');
+      var importBtn = layer.querySelector('#aiw-dream-app-import-btn');
+      var fileInput = layer.querySelector('#aiw-dream-app-file-input');
+      var resetBtn = layer.querySelector('#aiw-dream-app-reset-btn');
+      var presetBtns = layer.querySelectorAll('[data-dream-preset-theme]');
+
+      function getFormAppearanceConfig() {
+        return normalizeLocalDreamAppearanceConfig({
+          themeName: nameInput ? nameInput.value : '自定义美化方案',
+          backgroundColor: bgColorInput ? bgColorInput.value : '',
+          backgroundImage: bgImgInput ? bgImgInput.value : '',
+          bgOpacity: bgOpInput ? Number(bgOpInput.value) : 1,
+          fontFamily: fontInput ? fontInput.value : '',
+          fontSize: fontSizeSel ? fontSizeSel.value : '15px',
+          bubbleBgUser: bubbleBgUserInput ? bubbleBgUserInput.value : '',
+          bubbleColorUser: bubbleColUserInput ? bubbleColUserInput.value : '',
+          bubbleBgAssistant: bubbleBgAsstInput ? bubbleBgAsstInput.value : '',
+          bubbleColorAssistant: bubbleColAsstInput ? bubbleColAsstInput.value : '',
+          bubbleRadius: bubbleRadiusInput ? bubbleRadiusInput.value : '14px',
+          avatarShape: avatarShapeSel ? avatarShapeSel.value : 'circle',
+          avatarSize: avatarSizeInput ? avatarSizeInput.value : '36px',
+          messageSpacing: msgSpacingInput ? msgSpacingInput.value : '14px',
+          layoutMode: 'standard',
+          showStatusBar: showStatusChk ? showStatusChk.checked : true,
+          showInfoCard: showInfoChk ? showInfoChk.checked : true,
+          customCss: customCssArea ? customCssArea.value : ''
+        });
+      }
+
+      function populateFormAppearanceConfig(cfg) {
+        var norm = normalizeLocalDreamAppearanceConfig(cfg);
+        if (nameInput) nameInput.value = norm.themeName;
+        if (bgColorInput) bgColorInput.value = norm.backgroundColor;
+        if (bgImgInput) bgImgInput.value = norm.backgroundImage;
+        if (bgOpInput) bgOpInput.value = norm.bgOpacity;
+        if (fontInput) fontInput.value = norm.fontFamily;
+        if (fontSizeSel) fontSizeSel.value = norm.fontSize;
+        if (bubbleBgUserInput) bubbleBgUserInput.value = norm.bubbleBgUser;
+        if (bubbleColUserInput) bubbleColUserInput.value = norm.bubbleColorUser;
+        if (bubbleBgAsstInput) bubbleBgAsstInput.value = norm.bubbleBgAsst;
+        if (bubbleColAsstInput) bubbleColAsstInput.value = norm.bubbleColorAssistant;
+        if (bubbleRadiusInput) bubbleRadiusInput.value = norm.bubbleRadius;
+        if (avatarShapeSel) avatarShapeSel.value = norm.avatarShape;
+        if (avatarSizeInput) avatarSizeInput.value = norm.avatarSize;
+        if (msgSpacingInput) msgSpacingInput.value = norm.messageSpacing;
+        if (showStatusChk) showStatusChk.checked = norm.showStatusBar;
+        if (showInfoChk) showInfoChk.checked = norm.showInfoCard;
+        if (customCssArea) customCssArea.value = norm.customCss;
+      }
+
+      layer.querySelectorAll('input, select, textarea').forEach(function(el) {
+        el.addEventListener('input', function() {
+          var liveCfg = getFormAppearanceConfig();
+          applyDreamAppearanceStyles(layer, liveCfg);
+        });
+      });
+
+      presetBtns.forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          var themeId = btn.getAttribute('data-dream-preset-theme');
+          var matchedPreset = DREAM_THEME_PRESETS.find(function(p) { return p.id === themeId; });
+          if (matchedPreset) {
+            populateFormAppearanceConfig(matchedPreset);
+            applyDreamAppearanceStyles(layer, matchedPreset);
+            notifyToast('已应用预设主题：' + matchedPreset.name);
+          }
+        });
+      });
+
+      if (saveBtn) {
+        saveBtn.addEventListener('click', async function() {
+          var finalCfg = getFormAppearanceConfig();
+          storySession.appearanceConfig = finalCfg;
+          await persistDreamStorySession(storySession);
+          applyDreamAppearanceStyles(layer, finalCfg);
+          notifyToast('已成功保存当前故事美化方案');
+        });
+      }
+
+      if (resetBtn) {
+        resetBtn.addEventListener('click', function() {
+          var defCfg = DREAM_THEME_PRESETS[0];
+          populateFormAppearanceConfig(defCfg);
+          applyDreamAppearanceStyles(layer, defCfg);
+          notifyToast('已恢复默认美化');
+        });
+      }
+
+      if (exportBtn) {
+        exportBtn.addEventListener('click', function() {
+          var curCfg = getFormAppearanceConfig();
+          var pkg = S().exportDreamThemePackage(curCfg);
+          var jsonStr = JSON.stringify(pkg, null, 2);
+          var blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+          var blobUrl = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = blobUrl;
+          var safeName = (curCfg.themeName || '织梦美化方案').replace(/[\\/:*?"<>|\r\n]+/g, '_');
+          a.download = safeName + '_theme.json';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(blobUrl);
+          notifyToast('已成功导出美化包 JSON 文件');
+        });
+      }
+
+      if (importBtn && fileInput) {
+        importBtn.addEventListener('click', function() {
+          fileInput.click();
+        });
+        fileInput.addEventListener('change', async function() {
+          var file = fileInput.files && fileInput.files[0];
+          fileInput.value = '';
+          if (!file) return;
+          try {
+            var text = await file.text();
+            var check = S().validateDreamThemeImportPayload(text);
+            if (!check || !check.ok || !check.appearanceConfig) {
+              throw new Error((check && check.error) || '美化包文件校验失败');
+            }
+            populateFormAppearanceConfig(check.appearanceConfig);
+            applyDreamAppearanceStyles(layer, check.appearanceConfig);
+            storySession.appearanceConfig = check.appearanceConfig;
+            await persistDreamStorySession(storySession);
+            notifyToast('已成功导入并应用美化包「' + check.themeName + '」');
+          } catch (impErr) {
+            notifyToast('导入美化包失败：' + (impErr && impErr.message ? impErr.message : '文件格式错误'));
+          }
+        });
+      }
+    }
   }
 
   function openDreamStoryChatPage(page, storySession) {
@@ -2804,6 +3242,7 @@
       page.appendChild(layer);
     }
     layer.hidden = false;
+    applyDreamAppearanceStyles(layer, storySession.appearanceConfig);
 
     var storyTitle = storySession.storyTitle || '织梦故事';
     var roleName = storySession.roleName || storySession.chatTitle || '未命名角色';

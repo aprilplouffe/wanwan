@@ -1788,7 +1788,7 @@
           '</button>' +
           '<button type="button" class="aiw-st-row" data-st-nav="presets">' +
             '<span class="aiw-st-row-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></span>' +
-            '<span class="aiw-st-row-label">预设与提示词</span>' +
+            '<span class="aiw-st-row-label">预设</span>' +
             '<span class="aiw-st-row-val">' + escapeHtml(presetSummary) + '</span>' +
             '<span class="aiw-st-row-arrow"><i class="fa-solid fa-angle-right"></i></span>' +
           '</button>' +
@@ -2176,7 +2176,7 @@
         '<button type="button" class="aiw-circle-btn" id="aiw-st-sub-back" aria-label="返回设置">' +
           '<i class="fa-solid fa-arrow-left"></i>' +
         '</button>' +
-        '<div class="aiw-st-topbar-title">预设与提示词</div>' +
+        '<div class="aiw-st-topbar-title">预设</div>' +
         '<button type="button" class="aiw-st-top-action" id="aiw-pr-new-btn"><i class="fa-solid fa-plus"></i> 新建</button>' +
       '</div>' +
 
@@ -2184,7 +2184,7 @@
         '<div class="aiw-pr-toolbar">' +
           '<span class="aiw-pr-count">共 ' + list.length + ' 个角色预设（独立持久化）</span>' +
           '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-pr-import-btn">' +
-            '<i class="fa-solid fa-file-import"></i> 导入预设/提示词' +
+            '<i class="fa-solid fa-file-import"></i> 导入预设' +
           '</button>' +
         '</div>' +
         '<div class="aiw-preset-list">' + cardsHtml + '</div>' +
