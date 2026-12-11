@@ -5330,6 +5330,7 @@
     saveDreamBubbleAsset: saveDreamBubbleAsset,
     getDreamBubbleAsset: getDreamBubbleAsset,
     deleteDreamBubbleAsset: deleteDreamBubbleAsset,
+    deleteDreamBubbleAssetIfUnreferenced: deleteDreamBubbleAssetIfUnreferenced,
     deleteDreamBubbleAssetsByStoryId: deleteDreamBubbleAssetsByStoryId
   };
 
@@ -5763,27 +5764,19 @@
         await deleteDreamAvatarAsset(oldAiAvatarAssetId);
       } catch (_) {}
     }
-    var oldUserBubbleAssetId = existing && existing.appearanceConfig && existing.appearanceConfig.userBubbleAssetId
-      ? String(existing.appearanceConfig.userBubbleAssetId).trim()
-      : '';
-    var newUserBubbleAssetId = normalized.appearanceConfig && normalized.appearanceConfig.userBubbleAssetId
-      ? String(normalized.appearanceConfig.userBubbleAssetId).trim()
-      : '';
-    if (oldUserBubbleAssetId && oldUserBubbleAssetId !== newUserBubbleAssetId) {
-      try {
-        await deleteDreamBubbleAsset(oldUserBubbleAssetId);
-      } catch (_) {}
-    }
-    var oldAiBubbleAssetId = existing && existing.appearanceConfig && existing.appearanceConfig.aiBubbleAssetId
-      ? String(existing.appearanceConfig.aiBubbleAssetId).trim()
-      : '';
-    var newAiBubbleAssetId = normalized.appearanceConfig && normalized.appearanceConfig.aiBubbleAssetId
-      ? String(normalized.appearanceConfig.aiBubbleAssetId).trim()
-      : '';
-    if (oldAiBubbleAssetId && oldAiBubbleAssetId !== newAiBubbleAssetId) {
-      try {
-        await deleteDreamBubbleAsset(oldAiBubbleAssetId);
-      } catch (_) {}
+    var oldBubbleAssetIds = collectStoryBubbleAssetIds(existing);
+    var newBubbleAssetIds = collectStoryBubbleAssetIds(normalized);
+    var newBubbleSet = {};
+    newBubbleAssetIds.forEach(function(id) {
+      if (id) newBubbleSet[id] = true;
+    });
+    for (var bi = 0; bi < oldBubbleAssetIds.length; bi++) {
+      var oldBid = oldBubbleAssetIds[bi];
+      if (oldBid && !newBubbleSet[oldBid]) {
+        try {
+          await deleteDreamBubbleAssetIfUnreferenced(oldBid, normalized.id);
+        } catch (_) {}
+      }
     }
     await dbPutConfig(KEYS.DREAM_STORY_PREFIX + normalized.id, normalized);
     var ids = await listDreamStoryIds();
@@ -5951,6 +5944,48 @@
     return 'dream_bubble_' + cleanRole + '_' + cleanSid + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
   }
 
+  function collectStoryBubbleAssetIds(storyObj) {
+    var app = storyObj && storyObj.appearanceConfig && typeof storyObj.appearanceConfig === 'object'
+      ? storyObj.appearanceConfig
+      : (storyObj && typeof storyObj === 'object' ? storyObj : null);
+    if (!app) return [];
+    var seen = {};
+    var fields = [
+      'userBubbleAssetId',
+      'userBubbleOriginalAssetId',
+      'aiBubbleAssetId',
+      'aiBubbleOriginalAssetId'
+    ];
+    fields.forEach(function(k) {
+      var v = app[k] ? String(app[k]).trim() : '';
+      if (v) seen[v] = true;
+    });
+    return Object.keys(seen);
+  }
+
+  async function isDreamBubbleAssetReferencedByOtherStories(bubbleAssetId, excludeStoryId) {
+    var bid = String(bubbleAssetId || '').trim();
+    if (!bid) return false;
+    var excludeSid = String(excludeStoryId || '').trim();
+    try {
+      var storyIds = await listDreamStoryIds();
+      for (var i = 0; i < storyIds.length; i++) {
+        var sid = String(storyIds[i] || '').trim();
+        if (!sid || (excludeSid && sid === excludeSid)) continue;
+        var st = null;
+        try {
+          st = await dbGetConfig(KEYS.DREAM_STORY_PREFIX + sid);
+        } catch (_) {}
+        if (!st) continue;
+        var refIds = collectStoryBubbleAssetIds(st);
+        if (refIds.indexOf(bid) !== -1) {
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
   async function saveDreamBubbleAsset(params) {
     var p = params && typeof params === 'object' ? params : {};
     var storyId = String(p.storyId || '').trim();
@@ -5961,6 +5996,8 @@
     var dataUrl = String(p.dataUrl || '').trim();
     var width = Number(p.width) || 0;
     var height = Number(p.height) || 0;
+    var isCropped = p.isCropped === true;
+    var originalAssetId = cleanDreamAppearanceString(p.originalAssetId, '');
     var now = Date.now();
 
     var assetRecord = {
@@ -5972,6 +6009,8 @@
       size: Number(p.size) || dataUrl.length,
       width: width,
       height: height,
+      isCropped: isCropped,
+      originalAssetId: originalAssetId,
       dataUrl: dataUrl,
       createdAt: now,
       updatedAt: now
@@ -6005,6 +6044,8 @@
       size: assetRecord.size,
       width: width,
       height: height,
+      isCropped: isCropped,
+      originalAssetId: originalAssetId,
       createdAt: now
     };
     await dbPutConfig(KEYS.DREAM_BUBBLE_INDEX, bubbleIndex);
@@ -6063,6 +6104,14 @@
     return true;
   }
 
+  async function deleteDreamBubbleAssetIfUnreferenced(bubbleAssetId, excludeStoryId) {
+    var bid = String(bubbleAssetId || '').trim();
+    if (!bid) return false;
+    var stillUsed = await isDreamBubbleAssetReferencedByOtherStories(bid, excludeStoryId);
+    if (stillUsed) return false;
+    return deleteDreamBubbleAsset(bid);
+  }
+
   async function deleteDreamBubbleAssetsByStoryId(storyId, extraAssetIds) {
     var sid = String(storyId || '').trim();
     var toDelete = {};
@@ -6085,10 +6134,12 @@
       }
     } catch (_) {}
     var idsToRemove = Object.keys(toDelete).filter(Boolean);
+    var removedCount = 0;
     for (var i = 0; i < idsToRemove.length; i++) {
-      await deleteDreamBubbleAsset(idsToRemove[i]);
+      var deleted = await deleteDreamBubbleAssetIfUnreferenced(idsToRemove[i], sid);
+      if (deleted) removedCount++;
     }
-    return idsToRemove.length;
+    return removedCount;
   }
 
   async function saveDreamFontAsset(params) {
@@ -6265,12 +6316,7 @@
     var linkedAiAvatarId = existing && existing.appearanceConfig && existing.appearanceConfig.aiAvatarAssetId
       ? String(existing.appearanceConfig.aiAvatarAssetId).trim()
       : '';
-    var linkedUserBubbleId = existing && existing.appearanceConfig && existing.appearanceConfig.userBubbleAssetId
-      ? String(existing.appearanceConfig.userBubbleAssetId).trim()
-      : '';
-    var linkedAiBubbleId = existing && existing.appearanceConfig && existing.appearanceConfig.aiBubbleAssetId
-      ? String(existing.appearanceConfig.aiBubbleAssetId).trim()
-      : '';
+    var linkedBubbleIds = collectStoryBubbleAssetIds(existing);
     try {
       await deleteDreamFontAssetsByStoryId(sid, linkedFontAssetId);
     } catch (_) {}
@@ -6278,7 +6324,7 @@
       await deleteDreamAvatarAssetsByStoryId(sid, [linkedUserAvatarId, linkedAiAvatarId]);
     } catch (_) {}
     try {
-      await deleteDreamBubbleAssetsByStoryId(sid, [linkedUserBubbleId, linkedAiBubbleId]);
+      await deleteDreamBubbleAssetsByStoryId(sid, linkedBubbleIds);
     } catch (_) {}
     var ids = await listDreamStoryIds();
     var nextIds = ids.filter(function(item) {
@@ -6487,11 +6533,29 @@
     var userBubbleAssetSize = Number(src.userBubbleAssetSize) || 0;
     var userBubbleAssetWidth = userBubbleAssetId ? Math.max(0, Math.round(Number(src.userBubbleAssetWidth) || 0)) : 0;
     var userBubbleAssetHeight = userBubbleAssetId ? Math.max(0, Math.round(Number(src.userBubbleAssetHeight) || 0)) : 0;
+    var userBubbleOriginalAssetId = userBubbleAssetId
+      ? (cleanDreamAppearanceString(src.userBubbleOriginalAssetId, '') || userBubbleAssetId)
+      : '';
+    var userBubbleOriginalWidth = userBubbleOriginalAssetId
+      ? (Math.max(0, Math.round(Number(src.userBubbleOriginalWidth) || 0)) || userBubbleAssetWidth)
+      : 0;
+    var userBubbleOriginalHeight = userBubbleOriginalAssetId
+      ? (Math.max(0, Math.round(Number(src.userBubbleOriginalHeight) || 0)) || userBubbleAssetHeight)
+      : 0;
     var aiBubbleAssetId = cleanDreamAppearanceString(src.aiBubbleAssetId, '');
     var aiBubbleAssetName = cleanDreamAppearanceString(src.aiBubbleAssetName, '');
     var aiBubbleAssetSize = Number(src.aiBubbleAssetSize) || 0;
     var aiBubbleAssetWidth = aiBubbleAssetId ? Math.max(0, Math.round(Number(src.aiBubbleAssetWidth) || 0)) : 0;
     var aiBubbleAssetHeight = aiBubbleAssetId ? Math.max(0, Math.round(Number(src.aiBubbleAssetHeight) || 0)) : 0;
+    var aiBubbleOriginalAssetId = aiBubbleAssetId
+      ? (cleanDreamAppearanceString(src.aiBubbleOriginalAssetId, '') || aiBubbleAssetId)
+      : '';
+    var aiBubbleOriginalWidth = aiBubbleOriginalAssetId
+      ? (Math.max(0, Math.round(Number(src.aiBubbleOriginalWidth) || 0)) || aiBubbleAssetWidth)
+      : 0;
+    var aiBubbleOriginalHeight = aiBubbleOriginalAssetId
+      ? (Math.max(0, Math.round(Number(src.aiBubbleOriginalHeight) || 0)) || aiBubbleAssetHeight)
+      : 0;
     if (userBubbleAssetId && !userBubbleAssetName) userBubbleAssetName = '用户九图气泡';
     if (aiBubbleAssetId && !aiBubbleAssetName) aiBubbleAssetName = 'AI九图气泡';
 
@@ -6535,6 +6599,49 @@
       return { left: left, right: right, top: top, bottom: bottom };
     }
 
+    function normalizeStoredCropRect(rawRect, hasAsset, origW, origH) {
+      if (!hasAsset || !rawRect || typeof rawRect !== 'object') return null;
+      var xRaw = Number(rawRect.x);
+      var yRaw = Number(rawRect.y);
+      var wRaw = Number(rawRect.width);
+      var hRaw = Number(rawRect.height);
+      if (!Number.isFinite(xRaw) || !Number.isFinite(yRaw) || !Number.isFinite(wRaw) || !Number.isFinite(hRaw)) {
+        return null;
+      }
+      var x = Math.max(0, Math.round(xRaw));
+      var y = Math.max(0, Math.round(yRaw));
+      var w = Math.round(wRaw);
+      var h = Math.round(hRaw);
+      if (w < 1 || h < 1) return null;
+      if (origW > 0) {
+        if (x >= origW) return null;
+        w = Math.min(w, origW - x);
+      }
+      if (origH > 0) {
+        if (y >= origH) return null;
+        h = Math.min(h, origH - y);
+      }
+      if (w < 1 || h < 1) return null;
+      return { x: x, y: y, width: w, height: h };
+    }
+
+    function normalizeStoredBubblePadding(rawPad) {
+      if (!rawPad || typeof rawPad !== 'object') return null;
+      var defaults = { top: 16, bottom: 16, left: 20, right: 20 };
+      var hasAnyFinite = false;
+      var out = {};
+      ['top', 'bottom', 'left', 'right'].forEach(function(k) {
+        var n = Number(rawPad[k]);
+        if (rawPad[k] !== undefined && rawPad[k] !== null && rawPad[k] !== '' && Number.isFinite(n)) {
+          hasAnyFinite = true;
+          out[k] = Math.max(0, Math.min(80, Math.round(n)));
+        } else {
+          out[k] = defaults[k];
+        }
+      });
+      return hasAnyFinite ? out : null;
+    }
+
     var userBubbleSlice = normalizeStoredNineSlice(
       src.userBubbleSlice,
       !!userBubbleAssetId,
@@ -6547,6 +6654,20 @@
       aiBubbleAssetWidth,
       aiBubbleAssetHeight
     );
+    var userBubbleCropRect = normalizeStoredCropRect(
+      src.userBubbleCropRect,
+      !!userBubbleAssetId,
+      userBubbleOriginalWidth,
+      userBubbleOriginalHeight
+    );
+    var aiBubbleCropRect = normalizeStoredCropRect(
+      src.aiBubbleCropRect,
+      !!aiBubbleAssetId,
+      aiBubbleOriginalWidth,
+      aiBubbleOriginalHeight
+    );
+    var userBubblePadding = normalizeStoredBubblePadding(src.userBubblePadding);
+    var aiBubblePadding = normalizeStoredBubblePadding(src.aiBubblePadding);
 
     return {
       themeId: cleanDreamAppearanceString(src.themeId || src.id, 'default'),
@@ -6595,13 +6716,23 @@
       userBubbleAssetSize: userBubbleAssetSize,
       userBubbleAssetWidth: userBubbleAssetWidth,
       userBubbleAssetHeight: userBubbleAssetHeight,
+      userBubbleOriginalAssetId: userBubbleOriginalAssetId,
+      userBubbleOriginalWidth: userBubbleOriginalWidth,
+      userBubbleOriginalHeight: userBubbleOriginalHeight,
+      userBubbleCropRect: userBubbleCropRect,
       userBubbleSlice: userBubbleSlice,
+      userBubblePadding: userBubblePadding,
       aiBubbleAssetId: aiBubbleAssetId,
       aiBubbleAssetName: aiBubbleAssetName,
       aiBubbleAssetSize: aiBubbleAssetSize,
       aiBubbleAssetWidth: aiBubbleAssetWidth,
       aiBubbleAssetHeight: aiBubbleAssetHeight,
+      aiBubbleOriginalAssetId: aiBubbleOriginalAssetId,
+      aiBubbleOriginalWidth: aiBubbleOriginalWidth,
+      aiBubbleOriginalHeight: aiBubbleOriginalHeight,
+      aiBubbleCropRect: aiBubbleCropRect,
       aiBubbleSlice: aiBubbleSlice,
+      aiBubblePadding: aiBubblePadding,
       messageSpacing: messageSpacing,
       layoutMode: cleanDreamAppearanceString(src.layoutMode, 'standard'),
       showStatusBar: src.showStatusBar !== false && src.showStatusBar !== 'false',
