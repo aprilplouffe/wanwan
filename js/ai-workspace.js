@@ -1011,7 +1011,14 @@
       themeName: String(src.themeName || '默认主题').trim(),
       backgroundColor: String(src.backgroundColor || '').trim(),
       backgroundImage: String(src.backgroundImage || '').trim(),
-      bgOpacity: src.bgOpacity != null ? Number(src.bgOpacity) : 1,
+      backgroundImageAssetId: String(src.backgroundImageAssetId || '').trim(),
+      backgroundImageName: String(src.backgroundImageName || '').trim(),
+      bgOpacity: (src.bgOpacity !== undefined && src.bgOpacity !== null && src.bgOpacity !== '' && Number.isFinite(Number(src.bgOpacity)))
+        ? Math.max(0, Math.min(1, Number(src.bgOpacity)))
+        : 1,
+      bgDisplayMode: (src.bgDisplayMode === 'contain' || src.bgDisplayMode === 'repeat' || src.bgDisplayMode === 'center')
+        ? src.bgDisplayMode
+        : 'cover',
       fontSourceType: fontSourceType,
       fontName: fontName,
       fontAssetId: fontAssetId,
@@ -1641,6 +1648,8 @@
   var _dreamAvatarLoadingPromises = {};
   var _dreamBubbleRuntimeCache = {};
   var _dreamBubbleLoadingPromises = {};
+  var _dreamBgRuntimeCache = {};
+  var _dreamBgLoadingPromises = {};
 
   function verifyDreamBubbleImageLoad(srcUrl) {
     return new Promise(function(resolve, reject) {
@@ -2316,6 +2325,40 @@
     return _dreamFontLoadingPromises[fid];
   }
 
+  function ensureDreamBgAssetLoaded(bgAssetId, layerEl, appCfg) {
+    var bid = String(bgAssetId || '').trim();
+    if (!bid) return Promise.resolve(null);
+    if (_dreamBgRuntimeCache[bid] && _dreamBgRuntimeCache[bid].dataUrl) {
+      return Promise.resolve(_dreamBgRuntimeCache[bid]);
+    }
+    if (_dreamBgLoadingPromises[bid]) {
+      return _dreamBgLoadingPromises[bid];
+    }
+    if (!S() || typeof S().getDreamBgAsset !== 'function') {
+      return Promise.resolve(null);
+    }
+    _dreamBgLoadingPromises[bid] = S().getDreamBgAsset(bid).then(function(asset) {
+      delete _dreamBgLoadingPromises[bid];
+      if (!asset || !asset.dataUrl) return null;
+      var entry = {
+        id: bid,
+        fileName: asset.fileName || '本地背景图片',
+        mimeType: asset.mimeType || 'image/png',
+        dataUrl: asset.dataUrl
+      };
+      _dreamBgRuntimeCache[bid] = entry;
+      if (layerEl && layerEl.isConnected) {
+        applyDreamAppearanceStyles(layerEl, layerEl._latestDreamAppearanceConfig || appCfg);
+      }
+      return entry;
+    }).catch(function(err) {
+      delete _dreamBgLoadingPromises[bid];
+      console.warn('[DreamBg] load persisted bg asset failed:', bid, err);
+      return null;
+    });
+    return _dreamBgLoadingPromises[bid];
+  }
+
   function applyDreamAppearanceStyles(layerEl, appCfg) {
     if (!layerEl) return;
     var styleId = 'aiw-dream-dynamic-theme-style';
@@ -2362,13 +2405,29 @@
       if (previewMainEl) previewMainEl.style.backgroundColor = '';
     }
 
-    if (cfg.backgroundImage) {
+    var effectiveBgImage = '';
+    if (cfg.backgroundImageAssetId) {
+      var cachedBgAsset = _dreamBgRuntimeCache[cfg.backgroundImageAssetId];
+      if (cachedBgAsset && cachedBgAsset.dataUrl) {
+        effectiveBgImage = cachedBgAsset.dataUrl;
+      } else {
+        ensureDreamBgAssetLoaded(cfg.backgroundImageAssetId, layerEl, cfg);
+      }
+    } else if (cfg.backgroundImage) {
+      effectiveBgImage = cfg.backgroundImage;
+    }
+
+    if (effectiveBgImage) {
+      var bgMode = cfg.bgDisplayMode || 'cover';
+      var bgSizeRule = bgMode === 'contain' ? 'contain' : (bgMode === 'repeat' || bgMode === 'center' ? 'auto' : 'cover');
+      var bgRepeatRule = bgMode === 'repeat' ? 'repeat' : 'no-repeat';
+      var bgPosRule = bgMode === 'repeat' ? 'top left' : 'center center';
       cssRules.push(
         targetScope + ' {' +
-          'background-image: url("' + cfg.backgroundImage.replace(/"/g, '\\"') + '") !important;' +
-          'background-size: cover !important;' +
-          'background-repeat: no-repeat !important;' +
-          'background-position: center center !important;' +
+          'background-image: url("' + effectiveBgImage.replace(/"/g, '\\"') + '") !important;' +
+          'background-size: ' + bgSizeRule + ' !important;' +
+          'background-repeat: ' + bgRepeatRule + ' !important;' +
+          'background-position: ' + bgPosRule + ' !important;' +
         '}'
       );
     }
@@ -4461,6 +4520,15 @@
                 '</div>' +
               '</div>' +
             '</div>' +
+            '<div class="aiw-dream-bg-preset-bar">' +
+              '<div class="aiw-dream-bg-preset-select-wrap">' +
+                '<label class="aiw-dream-bg-preset-label" for="aiw-dream-bg-preset-select"><i class="fa-regular fa-image"></i> 背景预设</label>' +
+                '<select class="aiw-field-input aiw-dream-bg-preset-select" id="aiw-dream-bg-preset-select">' +
+                  '<option value="">-- 暂无已保存的背景预设 --</option>' +
+                '</select>' +
+              '</div>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm aiw-dream-bg-preset-save-btn" id="aiw-dream-bg-preset-save-btn"><i class="fa-regular fa-bookmark"></i> 保存预设</button>' +
+            '</div>' +
             '<div class="aiw-dream-app-field">' +
               '<label class="aiw-field-label" for="aiw-dream-app-bg-color">聊天背景色</label>' +
               renderDreamColorControlHtml('aiw-dream-app-bg-color', curApp.backgroundColor, '例如：#1e1b29 或 transparent', '#1e1b29') +
@@ -4469,7 +4537,7 @@
               '<div class="aiw-dream-app-field" style="grid-column:1 / -1;">' +
                 '<label class="aiw-field-label" for="aiw-dream-app-bg-img">背景图片 URL / 本地上传</label>' +
                 '<div style="display:flex;gap:8px;align-items:center;">' +
-                  '<input type="text" class="aiw-field-input" id="aiw-dream-app-bg-img" value="' + escapeHtml(curApp.backgroundImage) + '" placeholder="https://... 或点击右侧上传本地图片" style="flex:1;">' +
+                  '<input type="text" class="aiw-field-input" id="aiw-dream-app-bg-img" value="' + escapeHtml(curApp.backgroundImageAssetId ? '' : curApp.backgroundImage) + '" placeholder="' + escapeHtml(curApp.backgroundImageAssetId ? ('已选择本地图片：' + (curApp.backgroundImageName || '本地背景图片') + '（可输入远程 URL 覆盖）') : 'https://... 或点击右侧上传本地图片') + '" style="flex:1;">' +
                   '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-bg-upload-btn" title="本地上传背景图" style="white-space:nowrap;"><i class="fa-solid fa-upload"></i> 本地上传</button>' +
                   '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-bg-remove-btn" title="移除背景图" style="white-space:nowrap;color:#dc2626;"><i class="fa-solid fa-trash"></i> 移除</button>' +
                   '<input type="file" id="aiw-dream-app-bg-file" accept="image/png,image/jpeg,image/jpg,image/webp,image/gif" hidden>' +
@@ -4541,6 +4609,15 @@
                 '</div>' +
               '</div>' +
             '</div>' +
+            '<div class="aiw-dream-font-preset-bar">' +
+              '<div class="aiw-dream-font-preset-select-wrap">' +
+                '<label class="aiw-dream-font-preset-label" for="aiw-dream-font-preset-select"><i class="fa-solid fa-swatchbook"></i> 字体预设</label>' +
+                '<select class="aiw-field-input aiw-dream-font-preset-select" id="aiw-dream-font-preset-select">' +
+                  '<option value="">-- 暂无已保存的字体预设 --</option>' +
+                '</select>' +
+              '</div>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm aiw-dream-font-preset-save-btn" id="aiw-dream-font-preset-save-btn"><i class="fa-regular fa-bookmark"></i> 保存预设</button>' +
+            '</div>' +
             '<div class="aiw-dream-font-panel">' +
               '<div class="aiw-dream-font-status-bar">' +
                 '<div class="aiw-dream-font-status-left">' +
@@ -4605,6 +4682,15 @@
                   '<div class="aiw-dream-app-section-desc">设置聊天头像显示开关、用户与 AI 头像图片、气泡圆角与界面信息栏</div>' +
                 '</div>' +
               '</div>' +
+            '</div>' +
+            '<div class="aiw-dream-avatar-preset-bar">' +
+              '<div class="aiw-dream-avatar-preset-select-wrap">' +
+                '<label class="aiw-dream-avatar-preset-label" for="aiw-dream-avatar-preset-select"><i class="fa-regular fa-circle-user"></i> 头像预设</label>' +
+                '<select class="aiw-field-input aiw-dream-avatar-preset-select" id="aiw-dream-avatar-preset-select">' +
+                  '<option value="">-- 暂无已保存的头像预设 --</option>' +
+                '</select>' +
+              '</div>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm aiw-dream-avatar-preset-save-btn" id="aiw-dream-avatar-preset-save-btn"><i class="fa-regular fa-bookmark"></i> 保存预设</button>' +
             '</div>' +
             '<div class="aiw-dream-toggle-grid" style="margin-bottom:12px;">' +
               '<label class="aiw-dream-toggle-item" for="aiw-dream-app-show-avatars">' +
@@ -4712,6 +4798,15 @@
 
         '<div class="aiw-st-group-title">九图异形气泡编辑器</div>' +
         '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<div class="aiw-dream-nineslice-preset-bar">' +
+            '<div class="aiw-dream-nineslice-preset-select-wrap">' +
+              '<label class="aiw-dream-nineslice-preset-label" for="aiw-dream-nineslice-preset-select"><i class="fa-solid fa-shapes"></i> 九图预设</label>' +
+              '<select class="aiw-field-input aiw-dream-nineslice-preset-select" id="aiw-dream-nineslice-preset-select">' +
+                '<option value="">-- 暂无已保存的九图预设 --</option>' +
+              '</select>' +
+            '</div>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm aiw-dream-nineslice-preset-save-btn" id="aiw-dream-nineslice-preset-save-btn"><i class="fa-regular fa-bookmark"></i> 保存预设</button>' +
+          '</div>' +
           '<div class="aiw-dream-toggle-grid" style="margin-bottom:12px;">' +
             '<label class="aiw-dream-toggle-item" for="aiw-dream-app-nineslice-enabled">' +
               '<span class="aiw-dream-toggle-label"><i class="fa-solid fa-shapes"></i> 启用九图异形气泡样式（替代单色圆角气泡）</span>' +
@@ -4898,6 +4993,18 @@
 
         '<div class="aiw-st-group-title">高级美化（自定义 CSS 沙箱）</div>' +
         '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<div class="aiw-dream-css-preset-bar">' +
+            '<div class="aiw-dream-css-preset-select-wrap">' +
+              '<label class="aiw-dream-css-preset-label" for="aiw-dream-css-preset-select"><i class="fa-solid fa-code"></i> CSS 预设</label>' +
+              '<select class="aiw-field-input aiw-dream-css-preset-select" id="aiw-dream-css-preset-select">' +
+                '<option value="">-- 选择已保存的 CSS 预设 --</option>' +
+              '</select>' +
+            '</div>' +
+            '<div class="aiw-dream-css-preset-actions">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm aiw-dream-css-preset-apply-btn" id="aiw-dream-css-preset-apply-btn"><i class="fa-solid fa-check"></i> 应用预设</button>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm aiw-dream-css-preset-save-btn" id="aiw-dream-css-preset-save-btn"><i class="fa-regular fa-bookmark"></i> 保存预设</button>' +
+            '</div>' +
+          '</div>' +
           '<label class="aiw-field-label" for="aiw-dream-app-custom-css" style="margin-bottom:4px;">自定义 CSS 样式（严格限制在织梦聊天区域内生效）</label>' +
           '<textarea class="aiw-field-textarea" id="aiw-dream-app-custom-css" rows="5" placeholder="例如：\n.aiw-dream-layer .aiw-msg-bubble { border: 1px solid #b19be4; }">' + escapeHtml(curApp.customCss) + '</textarea>' +
         '</div>' +
@@ -5130,10 +5237,17 @@
 
     if (subPageKey === 'appearance') {
       var nameInput = layer.querySelector('#aiw-dream-app-name');
+      var bgPresetSelect = layer.querySelector('#aiw-dream-bg-preset-select');
+      var bgPresetSaveBtn = layer.querySelector('#aiw-dream-bg-preset-save-btn');
       var bgColorInput = layer.querySelector('#aiw-dream-app-bg-color');
       var bgImgInput = layer.querySelector('#aiw-dream-app-bg-img');
       var bgOpInput = layer.querySelector('#aiw-dream-app-bg-op');
+      var bgUploadBtn = layer.querySelector('#aiw-dream-app-bg-upload-btn');
+      var bgRemoveBtn = layer.querySelector('#aiw-dream-app-bg-remove-btn');
+      var bgFileInput = layer.querySelector('#aiw-dream-app-bg-file');
       var fontInput = layer.querySelector('#aiw-dream-app-font');
+      var fontPresetSelect = layer.querySelector('#aiw-dream-font-preset-select');
+      var fontPresetSaveBtn = layer.querySelector('#aiw-dream-font-preset-save-btn');
       var fontUploadBtn = layer.querySelector('#aiw-dream-app-font-upload-btn');
       var fontUploadLabel = layer.querySelector('#aiw-dream-app-font-upload-label');
       var fontClearBtn = layer.querySelector('#aiw-dream-app-font-clear-btn');
@@ -5151,6 +5265,8 @@
       var bubbleBgAsstInput = layer.querySelector('#aiw-dream-app-bubble-bg-asst');
       var bubbleColAsstInput = layer.querySelector('#aiw-dream-app-bubble-col-asst');
       var bubbleRadiusInput = layer.querySelector('#aiw-dream-app-bubble-radius');
+      var avatarPresetSelect = layer.querySelector('#aiw-dream-avatar-preset-select');
+      var avatarPresetSaveBtn = layer.querySelector('#aiw-dream-avatar-preset-save-btn');
       var avatarShapeSel = layer.querySelector('#aiw-dream-app-avatar-shape');
       var avatarSizeInput = layer.querySelector('#aiw-dream-app-avatar-size');
       var showAvatarsChk = layer.querySelector('#aiw-dream-app-show-avatars');
@@ -5196,6 +5312,28 @@
       };
       var loadedBubblePresets = [];
       var activeBubblePresetModalCleanup = null;
+      var loadedFontPresets = [];
+      var activeFontPresetModalCleanup = null;
+      var loadedBgPresets = [];
+      var activeBgPresetModalCleanup = null;
+      var loadedAvatarPresets = [];
+      var activeAvatarPresetModalCleanup = null;
+      var loadedNineSlicePresets = [];
+      var activeNineSlicePresetModalCleanup = null;
+      var nineSlicePresetSelect = layer.querySelector('#aiw-dream-nineslice-preset-select');
+      var nineSlicePresetSaveBtn = layer.querySelector('#aiw-dream-nineslice-preset-save-btn');
+      var loadedCssPresets = [];
+      var activeCssPresetModalCleanup = null;
+      var cssPresetSelect = layer.querySelector('#aiw-dream-css-preset-select');
+      var cssPresetApplyBtn = layer.querySelector('#aiw-dream-css-preset-apply-btn');
+      var cssPresetSaveBtn = layer.querySelector('#aiw-dream-css-preset-save-btn');
+      var committedBgAssetId = initialNormApp.backgroundImageAssetId || '';
+      var uncommittedBgAssetIds = [];
+      var formBgAssetState = {
+        backgroundImageAssetId: initialNormApp.backgroundImageAssetId || '',
+        backgroundImageName: initialNormApp.backgroundImageName || '',
+        bgDisplayMode: initialNormApp.bgDisplayMode || 'cover'
+      };
       var committedFontAssetId = initialNormApp.fontAssetId || '';
       var uncommittedFontAssetIds = [];
       var committedUserAvatarAssetId = initialNormApp.userAvatarAssetId || '';
@@ -5787,9 +5925,11 @@
             if (bid && keepSet[bid]) nextList.push(bid);
             continue;
           }
-          delete _dreamBubbleRuntimeCache[bid];
           try {
-            await deleter(bid);
+            var deleted = await deleter(bid);
+            if (deleted) {
+              delete _dreamBubbleRuntimeCache[bid];
+            }
           } catch (_) {}
         }
         uncommittedBubbleAssetIds = nextList;
@@ -5804,6 +5944,29 @@
           try { activeBubblePresetModalCleanup(); } catch (_) {}
           activeBubblePresetModalCleanup = null;
         }
+        if (typeof activeFontPresetModalCleanup === 'function') {
+          try { activeFontPresetModalCleanup(); } catch (_) {}
+          activeFontPresetModalCleanup = null;
+        }
+        if (typeof activeBgPresetModalCleanup === 'function') {
+          try { activeBgPresetModalCleanup(); } catch (_) {}
+          activeBgPresetModalCleanup = null;
+        }
+        if (typeof activeAvatarPresetModalCleanup === 'function') {
+          try { activeAvatarPresetModalCleanup(); } catch (_) {}
+          activeAvatarPresetModalCleanup = null;
+        }
+        if (typeof activeNineSlicePresetModalCleanup === 'function') {
+          try { activeNineSlicePresetModalCleanup(); } catch (_) {}
+          activeNineSlicePresetModalCleanup = null;
+        }
+        if (typeof activeCssPresetModalCleanup === 'function') {
+          try { activeCssPresetModalCleanup(); } catch (_) {}
+          activeCssPresetModalCleanup = null;
+        }
+        await cleanupDiscardedTempBgAssets(committedBgAssetId);
+        await cleanupDiscardedTempFontAssets(committedFontAssetId);
+        await cleanupDiscardedTempAvatarAssets([committedUserAvatarAssetId, committedAiAvatarAssetId]);
         await cleanupDiscardedTempBubbleAssets([]);
       };
 
@@ -5906,7 +6069,10 @@
       layer._syncDreamAvatarSettingThumbs = syncAvatarManagementUI;
 
       async function cleanupDiscardedTempAvatarAssets(keepAssetIds) {
-        if (!S() || typeof S().deleteDreamAvatarAsset !== 'function') return;
+        var deleter = (S() && typeof S().deleteDreamAvatarAssetIfUnreferenced === 'function')
+          ? function(aid) { return S().deleteDreamAvatarAssetIfUnreferenced(aid, { excludeStoryId: '' }); }
+          : (S() && typeof S().deleteDreamAvatarAsset === 'function' ? S().deleteDreamAvatarAsset : null);
+        if (!deleter) return;
         var keepSet = {};
         if (Array.isArray(keepAssetIds)) {
           keepAssetIds.forEach(function(id) {
@@ -5920,9 +6086,11 @@
             if (aid && keepSet[aid]) nextList.push(aid);
             continue;
           }
-          delete _dreamAvatarRuntimeCache[aid];
           try {
-            await S().deleteDreamAvatarAsset(aid);
+            var deleted = await deleter(aid);
+            if (deleted) {
+              delete _dreamAvatarRuntimeCache[aid];
+            }
           } catch (_) {}
         }
         uncommittedAvatarAssetIds = nextList;
@@ -5966,7 +6134,10 @@
       }
 
       async function cleanupDiscardedTempFontAssets(keepAssetId) {
-        if (!S() || typeof S().deleteDreamFontAsset !== 'function') return;
+        var deleter = (S() && typeof S().deleteDreamFontAssetIfUnreferenced === 'function')
+          ? function(fid) { return S().deleteDreamFontAssetIfUnreferenced(fid, { excludeStoryId: '' }); }
+          : (S() && typeof S().deleteDreamFontAsset === 'function' ? S().deleteDreamFontAsset : null);
+        if (!deleter) return;
         var nextList = [];
         for (var i = 0; i < uncommittedFontAssetIds.length; i++) {
           var fid = uncommittedFontAssetIds[i];
@@ -5974,12 +6145,45 @@
             if (fid && fid === keepAssetId) nextList.push(fid);
             continue;
           }
-          delete _dreamFontRuntimeCache[fid];
           try {
-            await S().deleteDreamFontAsset(fid);
+            var deleted = await deleter(fid);
+            if (deleted) {
+              delete _dreamFontRuntimeCache[fid];
+            }
           } catch (_) {}
         }
         uncommittedFontAssetIds = nextList;
+      }
+
+      function syncBgInputPlaceholder() {
+        if (!bgImgInput) return;
+        if (formBgAssetState.backgroundImageAssetId) {
+          bgImgInput.placeholder = '已选择本地图片：' + (formBgAssetState.backgroundImageName || '本地背景图片') + '（可输入远程 URL 覆盖）';
+        } else {
+          bgImgInput.placeholder = 'https://... 或点击右侧上传本地图片';
+        }
+      }
+
+      async function cleanupDiscardedTempBgAssets(keepAssetId) {
+        var deleter = (S() && typeof S().deleteDreamBgAssetIfUnreferenced === 'function')
+          ? function(bid) { return S().deleteDreamBgAssetIfUnreferenced(bid, { excludeStoryId: '' }); }
+          : (S() && typeof S().deleteDreamBgAsset === 'function' ? S().deleteDreamBgAsset : null);
+        if (!deleter) return;
+        var nextList = [];
+        for (var i = 0; i < uncommittedBgAssetIds.length; i++) {
+          var bid = uncommittedBgAssetIds[i];
+          if (!bid || bid === keepAssetId || bid === committedBgAssetId) {
+            if (bid && bid === keepAssetId) nextList.push(bid);
+            continue;
+          }
+          try {
+            var deleted = await deleter(bid);
+            if (deleted) {
+              delete _dreamBgRuntimeCache[bid];
+            }
+          } catch (_) {}
+        }
+        uncommittedBgAssetIds = nextList;
       }
 
       function parseHexForNativeInput(rawVal, fallbackHex) {
@@ -6027,8 +6231,11 @@
           themeId: currentThemeId || 'custom',
           themeName: nameInput ? nameInput.value : '自定义美化方案',
           backgroundColor: bgColorInput ? bgColorInput.value : '',
-          backgroundImage: bgImgInput ? bgImgInput.value : '',
-          bgOpacity: bgOpInput ? Number(bgOpInput.value) : 1,
+          backgroundImage: formBgAssetState.backgroundImageAssetId ? '' : (bgImgInput ? bgImgInput.value : ''),
+          backgroundImageAssetId: formBgAssetState.backgroundImageAssetId || '',
+          backgroundImageName: formBgAssetState.backgroundImageName || '',
+          bgOpacity: (bgOpInput && bgOpInput.value !== '') ? Number(bgOpInput.value) : 1,
+          bgDisplayMode: formBgAssetState.bgDisplayMode || 'cover',
           fontSourceType: formFontState.fontSourceType || '',
           fontName: formFontState.fontName || '',
           fontAssetId: formFontState.fontAssetId || '',
@@ -6108,8 +6315,15 @@
         currentThemeId = norm.themeId || 'custom';
         if (nameInput) nameInput.value = norm.themeName;
         if (bgColorInput) bgColorInput.value = norm.backgroundColor;
-        if (bgImgInput) bgImgInput.value = norm.backgroundImage;
+        formBgAssetState = {
+          backgroundImageAssetId: norm.backgroundImageAssetId || '',
+          backgroundImageName: norm.backgroundImageName || '',
+          bgDisplayMode: norm.bgDisplayMode || 'cover'
+        };
+        if (bgImgInput) bgImgInput.value = norm.backgroundImageAssetId ? '' : norm.backgroundImage;
         if (bgOpInput) bgOpInput.value = norm.bgOpacity;
+        if (bgPresetSelect) bgPresetSelect.value = '';
+        syncBgInputPlaceholder();
         formFontState = {
           fontSourceType: norm.fontSourceType || '',
           fontName: norm.fontName || '',
@@ -6119,6 +6333,7 @@
           fontFamily: norm.fontFamily || ''
         };
         if (fontUrlInput) fontUrlInput.value = norm.fontUrl || '';
+        if (fontPresetSelect) fontPresetSelect.value = '';
         syncFontManagementUI();
         formAvatarState = {
           userAvatarSourceType: norm.userAvatarSourceType || '',
@@ -6133,6 +6348,7 @@
         if (showAvatarsChk) showAvatarsChk.checked = !!norm.showAvatars;
         if (userAvatarUrlInput) userAvatarUrlInput.value = norm.userAvatarSourceType === 'url' ? (norm.userAvatarUrl || '') : '';
         if (aiAvatarUrlInput) aiAvatarUrlInput.value = norm.aiAvatarSourceType === 'url' ? (norm.aiAvatarUrl || '') : '';
+        if (avatarPresetSelect) avatarPresetSelect.value = '';
         syncAvatarManagementUI();
         formNineSliceState = {
           nineSliceEnabled: !!norm.nineSliceEnabled,
@@ -6160,6 +6376,7 @@
           aiBubbleSlice: norm.aiBubbleSlice ? Object.assign({}, norm.aiBubbleSlice) : null,
           aiBubblePadding: norm.aiBubblePadding ? Object.assign({}, norm.aiBubblePadding) : null
         };
+        if (nineSlicePresetSelect) nineSlicePresetSelect.value = '';
         syncNineSliceManagementUI();
         if (fontSizeSel) {
           var targetFs = norm.fontSize || '';
@@ -6188,6 +6405,7 @@
         if (showStatusChk) showStatusChk.checked = norm.showStatusBar;
         if (showInfoChk) showInfoChk.checked = norm.showInfoCard;
         if (customCssArea) customCssArea.value = norm.customCss;
+        if (cssPresetSelect) cssPresetSelect.value = '';
         syncColorSwatchesAndPresetCards();
       }
 
@@ -6474,17 +6692,676 @@
         });
       }
 
-      // 进入界面美化设置页时，立即将当前故事已保存的 appearanceConfig 同步到上方聊天预览区域与色块，并加载共享气泡预设库
+      // ===== 织梦字体独立预设库（跨故事共享，快照保存，独立复制到当前故事） =====
+      function extractCurrentFontPresetSnapshot() {
+        var rawObj = {
+          fontSourceType: formFontState.fontSourceType || '',
+          fontName: formFontState.fontName || '',
+          fontAssetId: formFontState.fontAssetId || '',
+          fontUrl: formFontState.fontUrl || '',
+          fontFormat: formFontState.fontFormat || '',
+          fontFamily: formFontState.fontFamily || ''
+        };
+        if (S() && typeof S().normalizeDreamFontPresetConfig === 'function') {
+          return S().normalizeDreamFontPresetConfig(rawObj);
+        }
+        return Object.assign({}, rawObj);
+      }
+
+      function renderFontPresetSelectOptions(selectedId) {
+        if (!fontPresetSelect) return;
+        fontPresetSelect.innerHTML = '';
+        var placeholderOpt = document.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.textContent = loadedFontPresets.length > 0
+          ? '-- 选择已保存的字体预设（' + loadedFontPresets.length + '）--'
+          : '-- 暂无已保存的字体预设 --';
+        fontPresetSelect.appendChild(placeholderOpt);
+        loadedFontPresets.forEach(function(preset) {
+          if (!preset || !preset.id || !preset.name) return;
+          var opt = document.createElement('option');
+          opt.value = preset.id;
+          var srcTag = preset.config && preset.config.fontSourceType === 'upload'
+            ? '（本地字体）'
+            : (preset.config && preset.config.fontSourceType === 'url' ? '（远程 URL）' : '（默认字体）');
+          opt.textContent = preset.name + ' ' + srcTag;
+          fontPresetSelect.appendChild(opt);
+        });
+        fontPresetSelect.value = selectedId || '';
+      }
+
+      async function loadDreamFontPresetLibrary(selectedId) {
+        if (!fontPresetSelect) return;
+        try {
+          var list = (S() && typeof S().listDreamFontPresets === 'function')
+            ? await S().listDreamFontPresets()
+            : [];
+          if (!layer.isConnected) return;
+          loadedFontPresets = Array.isArray(list) ? list : [];
+          renderFontPresetSelectOptions(selectedId || '');
+        } catch (err) {
+          console.warn('[DreamFontPreset] 加载字体预设失败:', err);
+          if (!layer.isConnected) return;
+          loadedFontPresets = [];
+          renderFontPresetSelectOptions('');
+        }
+      }
+
+      function openSaveFontPresetModal() {
+        var snapshot = extractCurrentFontPresetSnapshot();
+        if (typeof activeFontPresetModalCleanup === 'function') {
+          try { activeFontPresetModalCleanup(); } catch (_) {}
+          activeFontPresetModalCleanup = null;
+        }
+
+        var backdrop = document.createElement('div');
+        backdrop.className = 'aiw-dream-bubble-preset-backdrop';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.setAttribute('aria-label', '保存字体预设');
+
+        var sourceLabel = snapshot.fontSourceType === 'upload'
+          ? '本地上传（IndexedDB 持久保存）'
+          : (snapshot.fontSourceType === 'url' ? '远程 URL' : '默认系统字体');
+        var displayFontName = snapshot.fontName || (snapshot.fontSourceType ? '自定义字体' : '默认系统字体');
+        var sampleStyle = snapshot.fontFamily ? ('font-family:' + escapeHtml(snapshot.fontFamily) + ';') : '';
+        var urlLineHtml = snapshot.fontSourceType === 'url' && snapshot.fontUrl
+          ? ('<div class="aiw-dream-font-preset-summary-url">URL：' + escapeHtml(snapshot.fontUrl) + '</div>')
+          : '';
+
+        backdrop.innerHTML =
+          '<div class="aiw-dream-bubble-preset-modal">' +
+            '<div class="aiw-dream-bubble-preset-modal-head">' +
+              '<div class="aiw-dream-bubble-preset-modal-title"><i class="fa-solid fa-font"></i> 保存字体预设</div>' +
+              '<button type="button" class="aiw-circle-btn" data-fp-action="close" aria-label="关闭" style="width:30px;height:30px;"><i class="fa-solid fa-xmark"></i></button>' +
+            '</div>' +
+            '<div class="aiw-dream-bubble-preset-modal-body">' +
+              '<div class="aiw-dream-font-preset-summary">' +
+                '<div class="aiw-dream-font-preset-summary-top">' +
+                  '<span class="aiw-dream-font-preset-summary-name">' + escapeHtml(displayFontName) + '</span>' +
+                  '<span class="aiw-dream-font-source-badge">' + escapeHtml(sourceLabel) + '</span>' +
+                '</div>' +
+                '<div class="aiw-dream-font-preset-summary-sample" style="' + sampleStyle + '">清风拂过窗棂，字句在夜色中缓缓铺展。AaBbCc 123</div>' +
+                urlLineHtml +
+              '</div>' +
+              '<div class="aiw-dream-bubble-preset-meta">' +
+                '<span>仅保存正文字体配置，不影响字号、背景、头像、气泡与自定义 CSS</span>' +
+              '</div>' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-font-preset-name-input">字体预设名称</label>' +
+                '<input type="text" class="aiw-field-input" id="aiw-dream-font-preset-name-input" maxlength="40" placeholder="例如：温润手写体、清雅宋体、现代无衬线">' +
+              '</div>' +
+              '<div class="aiw-dream-bubble-preset-error" data-fp-error hidden></div>' +
+            '</div>' +
+            '<div class="aiw-dream-bubble-preset-modal-foot">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-fp-action="cancel">取消</button>' +
+              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-fp-action="confirm"><i class="fa-solid fa-check"></i> 确认保存</button>' +
+            '</div>' +
+          '</div>';
+
+        layer.appendChild(backdrop);
+
+        var nameField = backdrop.querySelector('#aiw-dream-font-preset-name-input');
+        var errBox = backdrop.querySelector('[data-fp-error]');
+        var confirmBtn = backdrop.querySelector('[data-fp-action="confirm"]');
+        var isSaving = false;
+
+        function showModalError(msg) {
+          if (!errBox) return;
+          if (!msg) {
+            errBox.hidden = true;
+            errBox.textContent = '';
+            return;
+          }
+          errBox.hidden = false;
+          errBox.textContent = msg;
+        }
+
+        function handleKeyDown(ev) {
+          if (ev.key === 'Escape') {
+            ev.preventDefault();
+            closeModal();
+          } else if (ev.key === 'Enter' && document.activeElement === nameField) {
+            ev.preventDefault();
+            handleConfirmSave();
+          }
+        }
+
+        function closeModal() {
+          document.removeEventListener('keydown', handleKeyDown);
+          if (backdrop.parentNode) backdrop.remove();
+          if (activeFontPresetModalCleanup === closeModal) {
+            activeFontPresetModalCleanup = null;
+          }
+        }
+        activeFontPresetModalCleanup = closeModal;
+        document.addEventListener('keydown', handleKeyDown);
+
+        async function handleConfirmSave() {
+          if (isSaving) return;
+          var presetName = nameField ? String(nameField.value || '').trim() : '';
+          if (!presetName) {
+            showModalError('请输入字体预设名称');
+            if (nameField) nameField.focus();
+            return;
+          }
+          if (!S() || typeof S().saveDreamFontPreset !== 'function') {
+            showModalError('存储模块未就绪，无法保存字体预设');
+            return;
+          }
+          isSaving = true;
+          showModalError('');
+          if (confirmBtn) confirmBtn.disabled = true;
+          try {
+            var savedRecord = await S().saveDreamFontPreset({
+              name: presetName,
+              config: Object.assign({}, snapshot)
+            });
+            closeModal();
+            await loadDreamFontPresetLibrary(savedRecord.id);
+            setFontFeedbackMessage('success', '已保存字体预设「' + savedRecord.name + '」，可在任意织梦故事中选用。');
+            notifyToast('已保存字体预设「' + savedRecord.name + '」');
+          } catch (savePresetErr) {
+            showModalError(String((savePresetErr && savePresetErr.message) || '保存字体预设失败，请重试'));
+          } finally {
+            isSaving = false;
+            if (confirmBtn) confirmBtn.disabled = false;
+          }
+        }
+
+        backdrop.addEventListener('click', function(ev) {
+          if (ev.target === backdrop) {
+            closeModal();
+          }
+        });
+        backdrop.querySelectorAll('[data-fp-action]').forEach(function(btn) {
+          btn.addEventListener('click', function() {
+            var act = btn.getAttribute('data-fp-action');
+            if (act === 'close' || act === 'cancel') {
+              closeModal();
+            } else if (act === 'confirm') {
+              handleConfirmSave();
+            }
+          });
+        });
+
+        if (nameField) {
+          setTimeout(function() {
+            try { nameField.focus(); } catch (_) {}
+          }, 0);
+        }
+      }
+
+      if (fontPresetSaveBtn) {
+        fontPresetSaveBtn.addEventListener('click', function() {
+          openSaveFontPresetModal();
+        });
+      }
+
+      if (fontPresetSelect) {
+        fontPresetSelect.addEventListener('change', async function() {
+          var selectedId = String(fontPresetSelect.value || '').trim();
+          if (!selectedId) return;
+
+          var presetRecord = null;
+          if (S() && typeof S().getDreamFontPreset === 'function') {
+            try {
+              presetRecord = await S().getDreamFontPreset(selectedId);
+            } catch (_) {}
+          }
+          if (!presetRecord) {
+            var localHit = loadedFontPresets.find(function(item) { return item && item.id === selectedId; });
+            presetRecord = localHit ? JSON.parse(JSON.stringify(localHit)) : null;
+          }
+          if (!presetRecord || !presetRecord.config) {
+            notifyToast('未找到对应的字体预设数据');
+            fontPresetSelect.value = '';
+            return;
+          }
+
+          var snap = (S() && typeof S().normalizeDreamFontPresetConfig === 'function')
+            ? S().normalizeDreamFontPresetConfig(presetRecord.config)
+            : Object.assign({}, presetRecord.config);
+
+          // 若为本地上传字体预设，优先验证并从 IndexedDB 预加载持久化的字体资源，确保立即可渲染
+          if (snap.fontSourceType === 'upload' && snap.fontAssetId) {
+            setFontFeedbackMessage('loading', '正在加载字体预设「' + presetRecord.name + '」的本地字体资源...');
+            var loadedEntry = await ensureDreamFontAssetLoaded(snap.fontAssetId, layer, getFormAppearanceConfig());
+            if (!layer.isConnected) return;
+            if (!loadedEntry || !loadedEntry.dataUrl) {
+              var missingMsg = '加载失败：字体预设「' + presetRecord.name + '」关联的本地字体资源已缺失，原有字体未受影响。';
+              setFontFeedbackMessage('error', missingMsg);
+              notifyToast(missingMsg);
+              fontPresetSelect.value = '';
+              return;
+            }
+            if (!snap.fontFamily && loadedEntry.familyName) {
+              snap.fontFamily = '"' + loadedEntry.familyName + '", system-ui, sans-serif';
+            }
+            if (!snap.fontFormat && loadedEntry.format) {
+              snap.fontFormat = loadedEntry.format;
+            }
+          } else if (snap.fontSourceType === 'url' && snap.fontUrl) {
+            var resolvedUrlFam = getDreamUrlFontFamilyName(snap.fontUrl);
+            if (!snap.fontFamily) {
+              snap.fontFamily = '"' + resolvedUrlFam + '", system-ui, sans-serif';
+            }
+            try {
+              await registerBrowserFontFace(resolvedUrlFam, snap.fontUrl, snap.fontFormat || 'truetype');
+            } catch (_) {}
+            if (!layer.isConnected) return;
+          }
+
+          // 1. 仅更新当前表单的正文字体字段，绝不改动字号、背景、头像、普通气泡、九图气泡与自定义 CSS
+          formFontState = {
+            fontSourceType: snap.fontSourceType || '',
+            fontName: snap.fontSourceType ? (snap.fontName || '') : '',
+            fontAssetId: snap.fontAssetId || '',
+            fontUrl: snap.fontUrl || '',
+            fontFormat: snap.fontFormat || '',
+            fontFamily: snap.fontFamily || ''
+          };
+          if (fontUrlInput) {
+            fontUrlInput.value = snap.fontSourceType === 'url' ? (snap.fontUrl || '') : '';
+          }
+
+          syncFontManagementUI();
+          syncAppearancePreviewStyles(getFormAppearanceConfig());
+
+          // 2. 将字体快照独立复制到当前故事自己的 appearanceConfig 中（仅替换正文字体字段），与预设库解耦
+          var prevAppCfg = storySession.appearanceConfig;
+          var nextStoryAppCfg;
+          if (S() && typeof S().applyDreamFontPresetToAppearanceConfig === 'function') {
+            nextStoryAppCfg = S().applyDreamFontPresetToAppearanceConfig(prevAppCfg, snap);
+          } else {
+            var clonedBase = normalizeLocalDreamAppearanceConfig(prevAppCfg);
+            clonedBase.fontSourceType = formFontState.fontSourceType;
+            clonedBase.fontName = formFontState.fontName;
+            clonedBase.fontAssetId = formFontState.fontAssetId;
+            clonedBase.fontUrl = formFontState.fontUrl;
+            clonedBase.fontFormat = formFontState.fontFormat;
+            clonedBase.fontFamily = formFontState.fontFamily;
+            nextStoryAppCfg = normalizeLocalDreamAppearanceConfig(clonedBase);
+          }
+
+          storySession.appearanceConfig = nextStoryAppCfg;
+          try {
+            await persistDreamStorySession(storySession);
+            committedFontAssetId = nextStoryAppCfg.fontAssetId || '';
+            await cleanupDiscardedTempFontAssets(committedFontAssetId);
+            setFontFeedbackMessage('success', '已应用字体预设「' + presetRecord.name + '」到当前故事。');
+            notifyToast('已应用字体预设「' + presetRecord.name + '」');
+          } catch (applyErr) {
+            storySession.appearanceConfig = prevAppCfg;
+            var errText = '应用字体预设失败：' + ((applyErr && applyErr.message) || '未知错误');
+            setFontFeedbackMessage('error', errText);
+            notifyToast(errText);
+          }
+        });
+      }
+
+      // ===== 聊天背景独立预设（跨故事共享，应用时仅更新背景字段并独立复制到当前故事） =====
+      function extractCurrentBgPresetSnapshot() {
+        var rawBgImgVal = bgImgInput ? String(bgImgInput.value || '').trim() : '';
+        var rawBgColor = bgColorInput ? String(bgColorInput.value || '').trim() : '';
+        var rawOpacity = (bgOpInput && bgOpInput.value !== '') ? Number(bgOpInput.value) : 1;
+        var hasAsset = !!formBgAssetState.backgroundImageAssetId;
+        var isLegacyDataUrl = !hasAsset && rawBgImgVal.indexOf('data:image/') === 0;
+        var isInvalidTempUrl = !hasAsset && !isLegacyDataUrl && !!rawBgImgVal && !/^https?:\/\//i.test(rawBgImgVal);
+        var rawObj = {
+          backgroundColor: rawBgColor,
+          backgroundImageSourceType: hasAsset ? 'upload' : ((/^https?:\/\//i.test(rawBgImgVal)) ? 'url' : ''),
+          backgroundImageAssetId: hasAsset ? formBgAssetState.backgroundImageAssetId : '',
+          backgroundImageName: hasAsset ? (formBgAssetState.backgroundImageName || '本地背景图片') : '',
+          backgroundImageUrl: (!hasAsset && /^https?:\/\//i.test(rawBgImgVal)) ? rawBgImgVal : '',
+          bgOpacity: Number.isFinite(rawOpacity) ? Math.max(0, Math.min(1, rawOpacity)) : 1,
+          bgDisplayMode: formBgAssetState.bgDisplayMode || 'cover'
+        };
+        var normalized = (S() && typeof S().normalizeDreamBgPresetConfig === 'function')
+          ? S().normalizeDreamBgPresetConfig(rawObj)
+          : Object.assign({}, rawObj);
+        return {
+          snapshot: normalized,
+          legacyDataUrl: isLegacyDataUrl ? rawBgImgVal : '',
+          isInvalidTempUrl: isInvalidTempUrl,
+          rawBgImgVal: rawBgImgVal
+        };
+      }
+
+      function renderBgPresetSelectOptions(selectedId) {
+        if (!bgPresetSelect) return;
+        bgPresetSelect.innerHTML = '';
+        var placeholderOpt = document.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.textContent = loadedBgPresets.length > 0
+          ? '-- 选择已保存的背景预设（' + loadedBgPresets.length + '）--'
+          : '-- 暂无已保存的背景预设 --';
+        bgPresetSelect.appendChild(placeholderOpt);
+        loadedBgPresets.forEach(function(preset) {
+          if (!preset || !preset.id || !preset.name) return;
+          var opt = document.createElement('option');
+          opt.value = preset.id;
+          var srcType = preset.config && preset.config.backgroundImageSourceType;
+          var srcTag = srcType === 'upload'
+            ? '（本地图片）'
+            : (srcType === 'url' ? '（远程图片）' : '（纯色背景）');
+          opt.textContent = preset.name + ' ' + srcTag;
+          bgPresetSelect.appendChild(opt);
+        });
+        bgPresetSelect.value = selectedId || '';
+      }
+
+      async function loadDreamBgPresetLibrary(selectedId) {
+        if (!bgPresetSelect) return;
+        try {
+          var list = (S() && typeof S().listDreamBgPresets === 'function')
+            ? await S().listDreamBgPresets()
+            : [];
+          if (!layer.isConnected) return;
+          loadedBgPresets = Array.isArray(list) ? list : [];
+          renderBgPresetSelectOptions(selectedId || '');
+        } catch (err) {
+          console.warn('[DreamBgPreset] 加载背景预设失败:', err);
+          if (!layer.isConnected) return;
+          loadedBgPresets = [];
+          renderBgPresetSelectOptions('');
+        }
+      }
+
+      function openSaveBgPresetModal() {
+        var extracted = extractCurrentBgPresetSnapshot();
+        var snapshot = extracted.snapshot;
+        var legacyDataUrl = extracted.legacyDataUrl;
+        if (extracted.isInvalidTempUrl) {
+          notifyToast('暂不支持将临时路径或非 http/https 链接保存为背景预设，请使用本地上传或有效的远程图片 URL');
+          return;
+        }
+        if (typeof activeBgPresetModalCleanup === 'function') {
+          try { activeBgPresetModalCleanup(); } catch (_) {}
+          activeBgPresetModalCleanup = null;
+        }
+
+        var backdrop = document.createElement('div');
+        backdrop.className = 'aiw-dream-bubble-preset-backdrop';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.setAttribute('aria-label', '保存背景预设');
+
+        var previewBgColor = snapshot.backgroundColor || '#1e1b29';
+        var previewImgSrc = '';
+        var sourceBadge = '纯色背景';
+        if (snapshot.backgroundImageSourceType === 'upload' && snapshot.backgroundImageAssetId) {
+          sourceBadge = '本地图片（持久保存）';
+          var cachedBg = _dreamBgRuntimeCache[snapshot.backgroundImageAssetId];
+          if (cachedBg && cachedBg.dataUrl) {
+            previewImgSrc = cachedBg.dataUrl;
+          }
+        } else if (legacyDataUrl) {
+          sourceBadge = '本地图片（将转存至持久资源库）';
+          previewImgSrc = legacyDataUrl;
+        } else if (snapshot.backgroundImageSourceType === 'url' && snapshot.backgroundImageUrl) {
+          sourceBadge = '远程图片 URL';
+          previewImgSrc = snapshot.backgroundImageUrl;
+        }
+
+        var opacityPct = Math.round((Number.isFinite(snapshot.bgOpacity) ? snapshot.bgOpacity : 1) * 100);
+        var colorDesc = snapshot.backgroundColor ? snapshot.backgroundColor : '默认底色';
+        var previewImgHtml = previewImgSrc
+          ? '<img class="aiw-dream-bg-preset-preview-img" src="' + escapeHtml(previewImgSrc) + '" alt="背景预设预览" style="opacity:' + escapeHtml(String(snapshot.bgOpacity)) + ';">'
+          : '';
+
+        backdrop.innerHTML =
+          '<div class="aiw-dream-bubble-preset-modal">' +
+            '<div class="aiw-dream-bubble-preset-modal-head">' +
+              '<div class="aiw-dream-bubble-preset-modal-title"><i class="fa-regular fa-image"></i> 保存背景预设</div>' +
+              '<button type="button" class="aiw-circle-btn" data-bp-bg-action="close" aria-label="关闭" style="width:30px;height:30px;"><i class="fa-solid fa-xmark"></i></button>' +
+            '</div>' +
+            '<div class="aiw-dream-bubble-preset-modal-body">' +
+              '<div class="aiw-dream-bg-preset-preview" style="background-color:' + escapeHtml(previewBgColor) + ';">' +
+                previewImgHtml +
+                '<div class="aiw-dream-bg-preset-preview-tag">' + escapeHtml(sourceBadge) + ' · 底色 ' + escapeHtml(colorDesc) + ' · 透明度 ' + opacityPct + '%</div>' +
+              '</div>' +
+              '<div class="aiw-dream-bubble-preset-meta">' +
+                '<span>仅保存聊天背景色、背景图片与透明度，不影响字体、头像、气泡与自定义 CSS</span>' +
+              '</div>' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-bg-preset-name-input">背景预设名称</label>' +
+                '<input type="text" class="aiw-field-input" id="aiw-dream-bg-preset-name-input" maxlength="40" placeholder="例如：雨夜酒馆、古风宣纸、霓虹都市">' +
+              '</div>' +
+              '<div class="aiw-dream-bubble-preset-error" data-bp-bg-error hidden></div>' +
+            '</div>' +
+            '<div class="aiw-dream-bubble-preset-modal-foot">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-bp-bg-action="cancel">取消</button>' +
+              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-bp-bg-action="confirm"><i class="fa-solid fa-check"></i> 确认保存</button>' +
+            '</div>' +
+          '</div>';
+
+        layer.appendChild(backdrop);
+
+        var nameField = backdrop.querySelector('#aiw-dream-bg-preset-name-input');
+        var errBox = backdrop.querySelector('[data-bp-bg-error]');
+        var confirmBtn = backdrop.querySelector('[data-bp-bg-action="confirm"]');
+        var isSaving = false;
+
+        // 若本地图片尚未进内存缓存，异步加载用于弹窗缩略图展示
+        if (!previewImgSrc && snapshot.backgroundImageSourceType === 'upload' && snapshot.backgroundImageAssetId) {
+          ensureDreamBgAssetLoaded(snapshot.backgroundImageAssetId, layer, getFormAppearanceConfig()).then(function(entry) {
+            if (!backdrop.isConnected || !entry || !entry.dataUrl) return;
+            var box = backdrop.querySelector('.aiw-dream-bg-preset-preview');
+            if (!box || box.querySelector('.aiw-dream-bg-preset-preview-img')) return;
+            var imgEl = document.createElement('img');
+            imgEl.className = 'aiw-dream-bg-preset-preview-img';
+            imgEl.alt = '背景预设预览';
+            imgEl.src = entry.dataUrl;
+            imgEl.style.opacity = String(snapshot.bgOpacity);
+            box.insertBefore(imgEl, box.firstChild);
+          });
+        }
+
+        function showModalError(msg) {
+          if (!errBox) return;
+          if (!msg) {
+            errBox.hidden = true;
+            errBox.textContent = '';
+            return;
+          }
+          errBox.hidden = false;
+          errBox.textContent = msg;
+        }
+
+        function handleKeyDown(ev) {
+          if (ev.key === 'Escape') {
+            ev.preventDefault();
+            closeModal();
+          } else if (ev.key === 'Enter' && document.activeElement === nameField) {
+            ev.preventDefault();
+            handleConfirmSave();
+          }
+        }
+
+        function closeModal() {
+          document.removeEventListener('keydown', handleKeyDown);
+          if (backdrop.parentNode) backdrop.remove();
+          if (activeBgPresetModalCleanup === closeModal) {
+            activeBgPresetModalCleanup = null;
+          }
+        }
+        activeBgPresetModalCleanup = closeModal;
+        document.addEventListener('keydown', handleKeyDown);
+
+        async function handleConfirmSave() {
+          if (isSaving) return;
+          var presetName = nameField ? String(nameField.value || '').trim() : '';
+          if (!presetName) {
+            showModalError('请输入背景预设名称');
+            if (nameField) nameField.focus();
+            return;
+          }
+          if (!S() || typeof S().saveDreamBgPreset !== 'function') {
+            showModalError('存储模块未就绪，无法保存背景预设');
+            return;
+          }
+          isSaving = true;
+          showModalError('');
+          if (confirmBtn) confirmBtn.disabled = true;
+          try {
+            var configToSave = Object.assign({}, snapshot);
+            // 兼容旧版直接保存在 backgroundImage 中的本地 data:image/...：自动转存至 IndexedDB 资源库
+            if (legacyDataUrl && typeof S().saveDreamBgAsset === 'function') {
+              var savedLegacyAsset = await S().saveDreamBgAsset({
+                storyId: storySession.id,
+                fileName: presetName + '.png',
+                mimeType: 'image/png',
+                size: legacyDataUrl.length,
+                dataUrl: legacyDataUrl
+              });
+              _dreamBgRuntimeCache[savedLegacyAsset.id] = {
+                id: savedLegacyAsset.id,
+                fileName: savedLegacyAsset.fileName,
+                mimeType: savedLegacyAsset.mimeType,
+                dataUrl: savedLegacyAsset.dataUrl
+              };
+              configToSave.backgroundImageSourceType = 'upload';
+              configToSave.backgroundImageAssetId = savedLegacyAsset.id;
+              configToSave.backgroundImageName = savedLegacyAsset.fileName;
+              configToSave.backgroundImageUrl = '';
+            }
+            var savedRecord = await S().saveDreamBgPreset({
+              name: presetName,
+              config: configToSave
+            });
+            closeModal();
+            await loadDreamBgPresetLibrary(savedRecord.id);
+            notifyToast('已保存背景预设「' + savedRecord.name + '」');
+          } catch (savePresetErr) {
+            showModalError(String((savePresetErr && savePresetErr.message) || '保存背景预设失败，请重试'));
+          } finally {
+            isSaving = false;
+            if (confirmBtn) confirmBtn.disabled = false;
+          }
+        }
+
+        backdrop.addEventListener('click', function(ev) {
+          if (ev.target === backdrop) {
+            closeModal();
+          }
+        });
+        backdrop.querySelectorAll('[data-bp-bg-action]').forEach(function(btn) {
+          btn.addEventListener('click', function() {
+            var act = btn.getAttribute('data-bp-bg-action');
+            if (act === 'close' || act === 'cancel') {
+              closeModal();
+            } else if (act === 'confirm') {
+              handleConfirmSave();
+            }
+          });
+        });
+
+        if (nameField) {
+          setTimeout(function() {
+            try { nameField.focus(); } catch (_) {}
+          }, 0);
+        }
+      }
+
+      if (bgPresetSaveBtn) {
+        bgPresetSaveBtn.addEventListener('click', function() {
+          openSaveBgPresetModal();
+        });
+      }
+
+      if (bgPresetSelect) {
+        bgPresetSelect.addEventListener('change', async function() {
+          var selectedId = String(bgPresetSelect.value || '').trim();
+          if (!selectedId) return;
+
+          var presetRecord = null;
+          if (S() && typeof S().getDreamBgPreset === 'function') {
+            try {
+              presetRecord = await S().getDreamBgPreset(selectedId);
+            } catch (_) {}
+          }
+          if (!presetRecord) {
+            var localHit = loadedBgPresets.find(function(item) { return item && item.id === selectedId; });
+            presetRecord = localHit ? JSON.parse(JSON.stringify(localHit)) : null;
+          }
+          if (!presetRecord || !presetRecord.config) {
+            notifyToast('未找到对应的背景预设数据');
+            bgPresetSelect.value = '';
+            return;
+          }
+
+          var snap = (S() && typeof S().normalizeDreamBgPresetConfig === 'function')
+            ? S().normalizeDreamBgPresetConfig(presetRecord.config)
+            : Object.assign({}, presetRecord.config);
+
+          // 若为本地上传图片预设，先从 IndexedDB 加载并校验资源存在，缺失时不破坏原有背景
+          if (snap.backgroundImageSourceType === 'upload' && snap.backgroundImageAssetId) {
+            var loadedBgEntry = await ensureDreamBgAssetLoaded(snap.backgroundImageAssetId, layer, getFormAppearanceConfig());
+            if (!layer.isConnected) return;
+            if (!loadedBgEntry || !loadedBgEntry.dataUrl) {
+              notifyToast('加载失败：背景预设「' + presetRecord.name + '」关联的本地图片资源已缺失，原有背景未受影响');
+              bgPresetSelect.value = '';
+              return;
+            }
+          }
+
+          // 1. 仅更新当前表单的聊天背景字段，绝不改动字体、头像、普通气泡、九图气泡与自定义 CSS
+          if (bgColorInput) bgColorInput.value = snap.backgroundColor || '';
+          formBgAssetState = {
+            backgroundImageAssetId: snap.backgroundImageSourceType === 'upload' ? (snap.backgroundImageAssetId || '') : '',
+            backgroundImageName: snap.backgroundImageSourceType === 'upload' ? (snap.backgroundImageName || '本地背景图片') : '',
+            bgDisplayMode: snap.bgDisplayMode || 'cover'
+          };
+          if (bgImgInput) {
+            bgImgInput.value = snap.backgroundImageSourceType === 'url' ? (snap.backgroundImageUrl || '') : '';
+          }
+          if (bgOpInput) {
+            bgOpInput.value = String(Number.isFinite(snap.bgOpacity) ? snap.bgOpacity : 1);
+          }
+          syncBgInputPlaceholder();
+          syncColorSwatchesAndPresetCards();
+          syncAppearancePreviewStyles(getFormAppearanceConfig());
+
+          // 2. 将背景快照独立复制到当前故事自己的 appearanceConfig 中（仅替换背景字段），与预设库解耦
+          var prevAppCfg = storySession.appearanceConfig;
+          var nextStoryAppCfg;
+          if (S() && typeof S().applyDreamBgPresetToAppearanceConfig === 'function') {
+            nextStoryAppCfg = S().applyDreamBgPresetToAppearanceConfig(prevAppCfg, snap);
+          } else {
+            var clonedBase = normalizeLocalDreamAppearanceConfig(prevAppCfg);
+            clonedBase.backgroundColor = snap.backgroundColor || '';
+            clonedBase.backgroundImage = snap.backgroundImageSourceType === 'url' ? (snap.backgroundImageUrl || '') : '';
+            clonedBase.backgroundImageAssetId = formBgAssetState.backgroundImageAssetId;
+            clonedBase.backgroundImageName = formBgAssetState.backgroundImageName;
+            clonedBase.bgOpacity = Number.isFinite(snap.bgOpacity) ? snap.bgOpacity : 1;
+            clonedBase.bgDisplayMode = formBgAssetState.bgDisplayMode;
+            nextStoryAppCfg = normalizeLocalDreamAppearanceConfig(clonedBase);
+          }
+
+          storySession.appearanceConfig = nextStoryAppCfg;
+          try {
+            await persistDreamStorySession(storySession);
+            committedBgAssetId = nextStoryAppCfg.backgroundImageAssetId || '';
+            await cleanupDiscardedTempBgAssets(committedBgAssetId);
+            notifyToast('已应用背景预设「' + presetRecord.name + '」');
+          } catch (applyErr) {
+            storySession.appearanceConfig = prevAppCfg;
+            notifyToast('应用背景预设失败：' + ((applyErr && applyErr.message) || '未知错误'));
+          }
+        });
+      }
+
+      // 进入界面美化设置页时，立即将当前故事已保存的 appearanceConfig 同步到上方聊天预览区域与色块，并加载共享预设库
+      syncBgInputPlaceholder();
       syncFontManagementUI();
       syncAvatarManagementUI();
       syncNineSliceManagementUI();
       syncColorSwatchesAndPresetCards();
       syncAppearancePreviewStyles(storySession.appearanceConfig);
+      loadDreamBgPresetLibrary('');
       loadDreamBubblePresetLibrary('');
-
-      var bgUploadBtn = layer.querySelector('#aiw-dream-app-bg-upload-btn');
-      var bgRemoveBtn = layer.querySelector('#aiw-dream-app-bg-remove-btn');
-      var bgFileInput = layer.querySelector('#aiw-dream-app-bg-file');
+      loadDreamFontPresetLibrary('');
 
       if (bgUploadBtn && bgFileInput) {
         bgUploadBtn.addEventListener('click', function() {
@@ -6499,12 +7376,52 @@
             return;
           }
           var reader = new FileReader();
-          reader.onload = function(e) {
-            var dataUrl = e.target.result;
+          reader.onload = async function(e) {
+            var dataUrl = e && e.target ? String(e.target.result || '') : '';
+            if (!dataUrl || dataUrl.indexOf('data:image/') !== 0) {
+              notifyToast('读取本地背景图片失败，请重试');
+              return;
+            }
+            if (S() && typeof S().saveDreamBgAsset === 'function') {
+              try {
+                var savedBgAsset = await S().saveDreamBgAsset({
+                  storyId: storySession.id,
+                  fileName: file.name || '本地背景图片',
+                  mimeType: file.type || 'image/png',
+                  size: Number(file.size) || dataUrl.length,
+                  dataUrl: dataUrl
+                });
+                if (!layer.isConnected) return;
+                _dreamBgRuntimeCache[savedBgAsset.id] = {
+                  id: savedBgAsset.id,
+                  fileName: savedBgAsset.fileName,
+                  mimeType: savedBgAsset.mimeType,
+                  dataUrl: savedBgAsset.dataUrl
+                };
+                if (uncommittedBgAssetIds.indexOf(savedBgAsset.id) === -1) {
+                  uncommittedBgAssetIds.push(savedBgAsset.id);
+                }
+                formBgAssetState.backgroundImageAssetId = savedBgAsset.id;
+                formBgAssetState.backgroundImageName = savedBgAsset.fileName;
+                if (bgImgInput) bgImgInput.value = '';
+                if (bgPresetSelect) bgPresetSelect.value = '';
+                syncBgInputPlaceholder();
+                await cleanupDiscardedTempBgAssets(savedBgAsset.id);
+                syncAppearancePreviewStyles(getFormAppearanceConfig());
+                notifyToast('本地背景图片已上传并实时预览，点击保存后应用到当前故事');
+                return;
+              } catch (bgSaveErr) {
+                notifyToast('本地背景图片保存失败：' + ((bgSaveErr && bgSaveErr.message) || '未知错误'));
+                return;
+              }
+            }
             if (bgImgInput) {
+              formBgAssetState.backgroundImageAssetId = '';
+              formBgAssetState.backgroundImageName = '';
               bgImgInput.value = dataUrl;
-              var cfg = getFormAppearanceConfig();
-              syncAppearancePreviewStyles(cfg);
+              if (bgPresetSelect) bgPresetSelect.value = '';
+              syncBgInputPlaceholder();
+              syncAppearancePreviewStyles(getFormAppearanceConfig());
               notifyToast('本地背景图片已加载并实时预览');
             }
           };
@@ -6516,8 +7433,13 @@
       }
 
       if (bgRemoveBtn) {
-        bgRemoveBtn.addEventListener('click', function() {
+        bgRemoveBtn.addEventListener('click', async function() {
           if (bgImgInput) bgImgInput.value = '';
+          formBgAssetState.backgroundImageAssetId = '';
+          formBgAssetState.backgroundImageName = '';
+          if (bgPresetSelect) bgPresetSelect.value = '';
+          syncBgInputPlaceholder();
+          await cleanupDiscardedTempBgAssets('');
           var cfg = getFormAppearanceConfig();
           syncAppearancePreviewStyles(cfg);
           notifyToast('已移除背景图片，恢复纯背景色');
@@ -6607,6 +7529,7 @@
                 formAvatarState.aiAvatarAssetId
               ]);
 
+              if (avatarPresetSelect) avatarPresetSelect.value = '';
               syncAvatarManagementUI();
               syncAppearancePreviewStyles(getFormAppearanceConfig());
               var tipSuffix = (showAvatarsChk && !showAvatarsChk.checked)
@@ -6674,6 +7597,7 @@
                 formAvatarState.aiAvatarAssetId
               ]);
 
+              if (avatarPresetSelect) avatarPresetSelect.value = '';
               syncAvatarManagementUI();
               syncAppearancePreviewStyles(getFormAppearanceConfig());
               var urlTipSuffix = (showAvatarsChk && !showAvatarsChk.checked)
@@ -6715,6 +7639,7 @@
               formAvatarState.aiAvatarAssetId
             ]);
 
+            if (avatarPresetSelect) avatarPresetSelect.value = '';
             syncAvatarManagementUI();
             syncAppearancePreviewStyles(getFormAppearanceConfig());
             if (hadAvatar) {
@@ -6731,6 +7656,390 @@
       bindRoleAvatarControls('user');
       bindRoleAvatarControls('ai');
 
+      // ===== 聊天头像独立预设（跨故事共享，应用时仅更新头像字段并独立复制到当前故事） =====
+      function extractCurrentAvatarPresetSnapshot() {
+        var rawObj = {
+          showAvatars: showAvatarsChk ? !!showAvatarsChk.checked : false,
+          avatarShape: avatarShapeSel ? avatarShapeSel.value : 'circle',
+          avatarSize: avatarSizeInput ? avatarSizeInput.value : '36px',
+          userAvatarSourceType: formAvatarState.userAvatarSourceType || '',
+          userAvatarAssetId: formAvatarState.userAvatarAssetId || '',
+          userAvatarUrl: formAvatarState.userAvatarUrl || '',
+          userAvatarName: formAvatarState.userAvatarName || '',
+          aiAvatarSourceType: formAvatarState.aiAvatarSourceType || '',
+          aiAvatarAssetId: formAvatarState.aiAvatarAssetId || '',
+          aiAvatarUrl: formAvatarState.aiAvatarUrl || '',
+          aiAvatarName: formAvatarState.aiAvatarName || ''
+        };
+        if (S() && typeof S().normalizeDreamAvatarPresetConfig === 'function') {
+          return S().normalizeDreamAvatarPresetConfig(rawObj);
+        }
+        return Object.assign({}, rawObj);
+      }
+
+      function renderAvatarPresetSelectOptions(selectedId) {
+        if (!avatarPresetSelect) return;
+        avatarPresetSelect.innerHTML = '';
+        var placeholderOpt = document.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.textContent = loadedAvatarPresets.length > 0
+          ? '-- 选择已保存的头像预设（' + loadedAvatarPresets.length + '）--'
+          : '-- 暂无已保存的头像预设 --';
+        avatarPresetSelect.appendChild(placeholderOpt);
+        loadedAvatarPresets.forEach(function(preset) {
+          if (!preset || !preset.id || !preset.name) return;
+          var opt = document.createElement('option');
+          opt.value = preset.id;
+          var visTag = preset.config && preset.config.showAvatars ? '（显示头像）' : '（隐藏头像）';
+          opt.textContent = preset.name + ' ' + visTag;
+          avatarPresetSelect.appendChild(opt);
+        });
+        avatarPresetSelect.value = selectedId || '';
+      }
+
+      async function loadDreamAvatarPresetLibrary(selectedId) {
+        if (!avatarPresetSelect) return;
+        try {
+          var list = (S() && typeof S().listDreamAvatarPresets === 'function')
+            ? await S().listDreamAvatarPresets()
+            : [];
+          if (!layer.isConnected) return;
+          loadedAvatarPresets = Array.isArray(list) ? list : [];
+          renderAvatarPresetSelectOptions(selectedId || '');
+        } catch (err) {
+          console.warn('[DreamAvatarPreset] 加载头像预设失败:', err);
+          if (!layer.isConnected) return;
+          loadedAvatarPresets = [];
+          renderAvatarPresetSelectOptions('');
+        }
+      }
+
+      function openSaveAvatarPresetModal() {
+        var snapshot = extractCurrentAvatarPresetSnapshot();
+        if (typeof activeAvatarPresetModalCleanup === 'function') {
+          try { activeAvatarPresetModalCleanup(); } catch (_) {}
+          activeAvatarPresetModalCleanup = null;
+        }
+
+        var backdrop = document.createElement('div');
+        backdrop.className = 'aiw-dream-bubble-preset-backdrop';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.setAttribute('aria-label', '保存头像预设');
+
+        var shapeClass = snapshot.avatarShape === 'rounded'
+          ? 'shape-rounded'
+          : (snapshot.avatarShape === 'square' ? 'shape-square' : 'shape-circle');
+        var shapeLabel = snapshot.avatarShape === 'rounded'
+          ? '圆角矩形'
+          : (snapshot.avatarShape === 'square' ? '方形' : '圆形');
+        var visLabel = snapshot.showAvatars ? '显示聊天头像' : '隐藏聊天头像';
+
+        function resolveThumbInfo(sourceType, assetId, url, name, isUser) {
+          var iconCls = isUser ? 'fa-solid fa-user' : 'fa-solid fa-wand-magic-sparkles';
+          var imgSrc = '';
+          var desc = '默认占位头像';
+          if (sourceType === 'upload' && assetId) {
+            desc = '本地上传 · ' + (name || (isUser ? '用户头像' : 'AI 头像'));
+            var cached = _dreamAvatarRuntimeCache[assetId];
+            if (cached && cached.dataUrl) imgSrc = cached.dataUrl;
+          } else if (sourceType === 'url' && url) {
+            desc = 'URL 导入 · ' + (name || '远程图片');
+            imgSrc = url;
+          }
+          return { iconCls: iconCls, imgSrc: imgSrc, desc: desc };
+        }
+
+        var userThumbInfo = resolveThumbInfo(
+          snapshot.userAvatarSourceType,
+          snapshot.userAvatarAssetId,
+          snapshot.userAvatarUrl,
+          snapshot.userAvatarName,
+          true
+        );
+        var aiThumbInfo = resolveThumbInfo(
+          snapshot.aiAvatarSourceType,
+          snapshot.aiAvatarAssetId,
+          snapshot.aiAvatarUrl,
+          snapshot.aiAvatarName,
+          false
+        );
+
+        var userThumbInner = userThumbInfo.imgSrc
+          ? '<img src="' + escapeHtml(userThumbInfo.imgSrc) + '" alt="用户头像预览">'
+          : '<i class="' + userThumbInfo.iconCls + '"></i>';
+        var aiThumbInner = aiThumbInfo.imgSrc
+          ? '<img src="' + escapeHtml(aiThumbInfo.imgSrc) + '" alt="AI 头像预览">'
+          : '<i class="' + aiThumbInfo.iconCls + '"></i>';
+
+        backdrop.innerHTML =
+          '<div class="aiw-dream-bubble-preset-modal">' +
+            '<div class="aiw-dream-bubble-preset-modal-head">' +
+              '<div class="aiw-dream-bubble-preset-modal-title"><i class="fa-regular fa-circle-user"></i> 保存头像预设</div>' +
+              '<button type="button" class="aiw-circle-btn" data-ap-action="close" aria-label="关闭" style="width:30px;height:30px;"><i class="fa-solid fa-xmark"></i></button>' +
+            '</div>' +
+            '<div class="aiw-dream-bubble-preset-modal-body">' +
+              '<div class="aiw-dream-avatar-preset-summary">' +
+                '<div class="aiw-dream-avatar-preset-pair">' +
+                  '<div class="aiw-dream-avatar-preset-item">' +
+                    '<div class="aiw-dream-avatar-preset-thumb ' + shapeClass + '" data-ap-thumb="user">' + userThumbInner + '</div>' +
+                    '<div class="aiw-dream-avatar-preset-info">' +
+                      '<div class="aiw-dream-avatar-preset-role">用户头像（右侧）</div>' +
+                      '<div class="aiw-dream-avatar-preset-sub">' + escapeHtml(userThumbInfo.desc) + '</div>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="aiw-dream-avatar-preset-item">' +
+                    '<div class="aiw-dream-avatar-preset-thumb ' + shapeClass + '" data-ap-thumb="ai">' + aiThumbInner + '</div>' +
+                    '<div class="aiw-dream-avatar-preset-info">' +
+                      '<div class="aiw-dream-avatar-preset-role">AI 头像（左侧）</div>' +
+                      '<div class="aiw-dream-avatar-preset-sub">' + escapeHtml(aiThumbInfo.desc) + '</div>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="aiw-dream-avatar-preset-tags">' +
+                  '<span class="aiw-dream-avatar-preset-tag">' + escapeHtml(visLabel) + '</span>' +
+                  '<span class="aiw-dream-avatar-preset-tag">形状：' + escapeHtml(shapeLabel) + '</span>' +
+                  '<span class="aiw-dream-avatar-preset-tag">尺寸：' + escapeHtml(snapshot.avatarSize) + '</span>' +
+                '</div>' +
+              '</div>' +
+              '<div class="aiw-dream-bubble-preset-meta">' +
+                '<span>仅保存头像显示开关、形状尺寸与用户/AI 头像资源，不影响背景、字体、气泡与自定义 CSS</span>' +
+              '</div>' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-avatar-preset-name-input">头像预设名称</label>' +
+                '<input type="text" class="aiw-field-input" id="aiw-dream-avatar-preset-name-input" maxlength="40" placeholder="例如：古风双人立绘、极简圆头像、仅显示 AI 头像">' +
+              '</div>' +
+              '<div class="aiw-dream-bubble-preset-error" data-ap-error hidden></div>' +
+            '</div>' +
+            '<div class="aiw-dream-bubble-preset-modal-foot">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-ap-action="cancel">取消</button>' +
+              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-ap-action="confirm"><i class="fa-solid fa-check"></i> 确认保存</button>' +
+            '</div>' +
+          '</div>';
+
+        layer.appendChild(backdrop);
+
+        var nameField = backdrop.querySelector('#aiw-dream-avatar-preset-name-input');
+        var errBox = backdrop.querySelector('[data-ap-error]');
+        var confirmBtn = backdrop.querySelector('[data-ap-action="confirm"]');
+        var isSaving = false;
+
+        // 若本地头像未进内存缓存，异步加载以补全弹窗缩略图预览
+        function hydrateModalThumb(roleKey, sourceType, assetId) {
+          if (sourceType !== 'upload' || !assetId) return;
+          if (_dreamAvatarRuntimeCache[assetId] && _dreamAvatarRuntimeCache[assetId].dataUrl) return;
+          ensureDreamAvatarAssetLoaded(assetId, layer, getFormAppearanceConfig()).then(function(entry) {
+            if (!backdrop.isConnected || !entry || !entry.dataUrl) return;
+            var box = backdrop.querySelector('[data-ap-thumb="' + roleKey + '"]');
+            if (!box) return;
+            box.innerHTML = '';
+            var img = document.createElement('img');
+            img.alt = roleKey === 'user' ? '用户头像预览' : 'AI 头像预览';
+            img.src = entry.dataUrl;
+            box.appendChild(img);
+          });
+        }
+        hydrateModalThumb('user', snapshot.userAvatarSourceType, snapshot.userAvatarAssetId);
+        hydrateModalThumb('ai', snapshot.aiAvatarSourceType, snapshot.aiAvatarAssetId);
+
+        function showModalError(msg) {
+          if (!errBox) return;
+          if (!msg) {
+            errBox.hidden = true;
+            errBox.textContent = '';
+            return;
+          }
+          errBox.hidden = false;
+          errBox.textContent = msg;
+        }
+
+        function handleKeyDown(ev) {
+          if (ev.key === 'Escape') {
+            ev.preventDefault();
+            closeModal();
+          } else if (ev.key === 'Enter' && document.activeElement === nameField) {
+            ev.preventDefault();
+            handleConfirmSave();
+          }
+        }
+
+        function closeModal() {
+          document.removeEventListener('keydown', handleKeyDown);
+          if (backdrop.parentNode) backdrop.remove();
+          if (activeAvatarPresetModalCleanup === closeModal) {
+            activeAvatarPresetModalCleanup = null;
+          }
+        }
+        activeAvatarPresetModalCleanup = closeModal;
+        document.addEventListener('keydown', handleKeyDown);
+
+        async function handleConfirmSave() {
+          if (isSaving) return;
+          var presetName = nameField ? String(nameField.value || '').trim() : '';
+          if (!presetName) {
+            showModalError('请输入头像预设名称');
+            if (nameField) nameField.focus();
+            return;
+          }
+          if (!S() || typeof S().saveDreamAvatarPreset !== 'function') {
+            showModalError('存储模块未就绪，无法保存头像预设');
+            return;
+          }
+          isSaving = true;
+          showModalError('');
+          if (confirmBtn) confirmBtn.disabled = true;
+          try {
+            var savedRecord = await S().saveDreamAvatarPreset({
+              name: presetName,
+              config: Object.assign({}, snapshot)
+            });
+            closeModal();
+            await loadDreamAvatarPresetLibrary(savedRecord.id);
+            notifyToast('已保存头像预设「' + savedRecord.name + '」');
+          } catch (savePresetErr) {
+            showModalError(String((savePresetErr && savePresetErr.message) || '保存头像预设失败，请重试'));
+          } finally {
+            isSaving = false;
+            if (confirmBtn) confirmBtn.disabled = false;
+          }
+        }
+
+        backdrop.addEventListener('click', function(ev) {
+          if (ev.target === backdrop) {
+            closeModal();
+          }
+        });
+        backdrop.querySelectorAll('[data-ap-action]').forEach(function(btn) {
+          btn.addEventListener('click', function() {
+            var act = btn.getAttribute('data-ap-action');
+            if (act === 'close' || act === 'cancel') {
+              closeModal();
+            } else if (act === 'confirm') {
+              handleConfirmSave();
+            }
+          });
+        });
+
+        if (nameField) {
+          setTimeout(function() {
+            try { nameField.focus(); } catch (_) {}
+          }, 0);
+        }
+      }
+
+      if (avatarPresetSaveBtn) {
+        avatarPresetSaveBtn.addEventListener('click', function() {
+          openSaveAvatarPresetModal();
+        });
+      }
+
+      if (avatarPresetSelect) {
+        avatarPresetSelect.addEventListener('change', async function() {
+          var selectedId = String(avatarPresetSelect.value || '').trim();
+          if (!selectedId) return;
+
+          var presetRecord = null;
+          if (S() && typeof S().getDreamAvatarPreset === 'function') {
+            try {
+              presetRecord = await S().getDreamAvatarPreset(selectedId);
+            } catch (_) {}
+          }
+          if (!presetRecord) {
+            var localHit = loadedAvatarPresets.find(function(item) { return item && item.id === selectedId; });
+            presetRecord = localHit ? JSON.parse(JSON.stringify(localHit)) : null;
+          }
+          if (!presetRecord || !presetRecord.config) {
+            notifyToast('未找到对应的头像预设数据');
+            avatarPresetSelect.value = '';
+            return;
+          }
+
+          var snap = (S() && typeof S().normalizeDreamAvatarPresetConfig === 'function')
+            ? S().normalizeDreamAvatarPresetConfig(presetRecord.config)
+            : Object.assign({}, presetRecord.config);
+
+          // 若用户头像或 AI 头像使用本地上传资源，先从 IndexedDB 加载并校验存在，缺失时不破坏原有头像
+          if (snap.userAvatarSourceType === 'upload' && snap.userAvatarAssetId) {
+            var loadedUserEntry = await ensureDreamAvatarAssetLoaded(snap.userAvatarAssetId, layer, getFormAppearanceConfig());
+            if (!layer.isConnected) return;
+            if (!loadedUserEntry || !loadedUserEntry.dataUrl) {
+              notifyToast('加载失败：头像预设「' + presetRecord.name + '」关联的用户本地头像资源已缺失，原有头像未受影响');
+              avatarPresetSelect.value = '';
+              return;
+            }
+          }
+          if (snap.aiAvatarSourceType === 'upload' && snap.aiAvatarAssetId) {
+            var loadedAiEntry = await ensureDreamAvatarAssetLoaded(snap.aiAvatarAssetId, layer, getFormAppearanceConfig());
+            if (!layer.isConnected) return;
+            if (!loadedAiEntry || !loadedAiEntry.dataUrl) {
+              notifyToast('加载失败：头像预设「' + presetRecord.name + '」关联的 AI 本地头像资源已缺失，原有头像未受影响');
+              avatarPresetSelect.value = '';
+              return;
+            }
+          }
+
+          // 1. 仅更新当前表单中的头像配置，绝不改动背景、字体、普通气泡、气泡圆角、信息栏、九图气泡与自定义 CSS
+          if (showAvatarsChk) showAvatarsChk.checked = !!snap.showAvatars;
+          if (avatarShapeSel) avatarShapeSel.value = snap.avatarShape || 'circle';
+          if (avatarSizeInput) avatarSizeInput.value = snap.avatarSize || '36px';
+          formAvatarState = {
+            userAvatarSourceType: snap.userAvatarSourceType || '',
+            userAvatarAssetId: snap.userAvatarAssetId || '',
+            userAvatarUrl: snap.userAvatarUrl || '',
+            userAvatarName: snap.userAvatarName || '',
+            aiAvatarSourceType: snap.aiAvatarSourceType || '',
+            aiAvatarAssetId: snap.aiAvatarAssetId || '',
+            aiAvatarUrl: snap.aiAvatarUrl || '',
+            aiAvatarName: snap.aiAvatarName || ''
+          };
+          if (userAvatarUrlInput) {
+            userAvatarUrlInput.value = snap.userAvatarSourceType === 'url' ? (snap.userAvatarUrl || '') : '';
+          }
+          if (aiAvatarUrlInput) {
+            aiAvatarUrlInput.value = snap.aiAvatarSourceType === 'url' ? (snap.aiAvatarUrl || '') : '';
+          }
+          setAvatarFeedbackMessage('user', '', '');
+          setAvatarFeedbackMessage('ai', '', '');
+          syncAvatarManagementUI();
+          syncAppearancePreviewStyles(getFormAppearanceConfig());
+
+          // 2. 将头像快照独立复制到当前故事自己的 appearanceConfig 中（仅替换头像字段），与预设库解耦
+          var prevAppCfg = storySession.appearanceConfig;
+          var nextStoryAppCfg;
+          if (S() && typeof S().applyDreamAvatarPresetToAppearanceConfig === 'function') {
+            nextStoryAppCfg = S().applyDreamAvatarPresetToAppearanceConfig(prevAppCfg, snap);
+          } else {
+            var clonedBase = normalizeLocalDreamAppearanceConfig(prevAppCfg);
+            clonedBase.showAvatars = !!snap.showAvatars;
+            clonedBase.avatarShape = snap.avatarShape || 'circle';
+            clonedBase.avatarSize = snap.avatarSize || '36px';
+            clonedBase.userAvatarSourceType = formAvatarState.userAvatarSourceType;
+            clonedBase.userAvatarAssetId = formAvatarState.userAvatarAssetId;
+            clonedBase.userAvatarUrl = formAvatarState.userAvatarUrl;
+            clonedBase.userAvatarName = formAvatarState.userAvatarName;
+            clonedBase.aiAvatarSourceType = formAvatarState.aiAvatarSourceType;
+            clonedBase.aiAvatarAssetId = formAvatarState.aiAvatarAssetId;
+            clonedBase.aiAvatarUrl = formAvatarState.aiAvatarUrl;
+            clonedBase.aiAvatarName = formAvatarState.aiAvatarName;
+            nextStoryAppCfg = normalizeLocalDreamAppearanceConfig(clonedBase);
+          }
+
+          storySession.appearanceConfig = nextStoryAppCfg;
+          try {
+            await persistDreamStorySession(storySession);
+            committedUserAvatarAssetId = nextStoryAppCfg.userAvatarAssetId || '';
+            committedAiAvatarAssetId = nextStoryAppCfg.aiAvatarAssetId || '';
+            await cleanupDiscardedTempAvatarAssets([committedUserAvatarAssetId, committedAiAvatarAssetId]);
+            notifyToast('已应用头像预设「' + presetRecord.name + '」');
+          } catch (applyErr) {
+            storySession.appearanceConfig = prevAppCfg;
+            notifyToast('应用头像预设失败：' + ((applyErr && applyErr.message) || '未知错误'));
+          }
+        });
+      }
+
+      loadDreamAvatarPresetLibrary('');
+
       var enabledChk = layer.querySelector('#aiw-dream-app-nineslice-enabled');
       var tabUserBtn = layer.querySelector('#aiw-dream-nineslice-tab-user');
       var tabAiBtn = layer.querySelector('#aiw-dream-nineslice-tab-ai');
@@ -6738,6 +8047,7 @@
       if (enabledChk) {
         enabledChk.addEventListener('change', function() {
           formNineSliceState.nineSliceEnabled = !!enabledChk.checked;
+          if (nineSlicePresetSelect) nineSlicePresetSelect.value = '';
           syncAppearancePreviewStyles(getFormAppearanceConfig());
         });
       }
@@ -6788,6 +8098,7 @@
           var nextPad = Object.assign({}, basePad);
           nextPad[edge] = clamped;
           formNineSliceState[keys.paddingKey] = nextPad;
+          if (nineSlicePresetSelect) nineSlicePresetSelect.value = '';
           syncNineSlicePaddingUI(role, opts);
           applyDreamNineSliceStyles(layer, getFormAppearanceConfig());
         }
@@ -7418,6 +8729,7 @@
 
               await cleanupDiscardedTempBubbleAssets(getAllActiveFormBubbleAssetIds());
 
+              if (nineSlicePresetSelect) nineSlicePresetSelect.value = '';
               syncNineSliceManagementUI();
               syncAppearancePreviewStyles(getFormAppearanceConfig());
               var nsTip = formNineSliceState.nineSliceEnabled
@@ -7451,6 +8763,7 @@
 
             await cleanupDiscardedTempBubbleAssets(getAllActiveFormBubbleAssetIds());
 
+            if (nineSlicePresetSelect) nineSlicePresetSelect.value = '';
             syncNineSliceManagementUI();
             syncAppearancePreviewStyles(getFormAppearanceConfig());
             setFeedback('success', '已移除' + roleLabel + '图片并恢复普通气泡，点击底部保存后生效。');
@@ -7461,6 +8774,736 @@
 
       bindNineSliceRoleControls('user');
       bindNineSliceRoleControls('ai');
+
+      // ===== 九图异形气泡独立预设（跨故事共享，保存用户与 AI 双方完整配置与 IndexedDB 素材引用） =====
+      function extractCurrentNineSlicePresetSnapshot() {
+        var rawObj = {
+          nineSliceEnabled: !!formNineSliceState.nineSliceEnabled,
+          userBubbleAssetId: formNineSliceState.userBubbleAssetId || '',
+          userBubbleAssetName: formNineSliceState.userBubbleAssetName || '',
+          userBubbleAssetSize: formNineSliceState.userBubbleAssetSize || 0,
+          userBubbleAssetWidth: formNineSliceState.userBubbleAssetWidth || 0,
+          userBubbleAssetHeight: formNineSliceState.userBubbleAssetHeight || 0,
+          userBubbleOriginalAssetId: formNineSliceState.userBubbleOriginalAssetId || formNineSliceState.userBubbleAssetId || '',
+          userBubbleOriginalWidth: formNineSliceState.userBubbleOriginalWidth || formNineSliceState.userBubbleAssetWidth || 0,
+          userBubbleOriginalHeight: formNineSliceState.userBubbleOriginalHeight || formNineSliceState.userBubbleAssetHeight || 0,
+          userBubbleCropRect: formNineSliceState.userBubbleAssetId && formNineSliceState.userBubbleCropRect
+            ? Object.assign({}, formNineSliceState.userBubbleCropRect)
+            : null,
+          userBubbleSlice: formNineSliceState.userBubbleAssetId && formNineSliceState.userBubbleSlice
+            ? Object.assign({}, formNineSliceState.userBubbleSlice)
+            : null,
+          userBubblePadding: formNineSliceState.userBubblePadding
+            ? Object.assign({}, formNineSliceState.userBubblePadding)
+            : null,
+          aiBubbleAssetId: formNineSliceState.aiBubbleAssetId || '',
+          aiBubbleAssetName: formNineSliceState.aiBubbleAssetName || '',
+          aiBubbleAssetSize: formNineSliceState.aiBubbleAssetSize || 0,
+          aiBubbleAssetWidth: formNineSliceState.aiBubbleAssetWidth || 0,
+          aiBubbleAssetHeight: formNineSliceState.aiBubbleAssetHeight || 0,
+          aiBubbleOriginalAssetId: formNineSliceState.aiBubbleOriginalAssetId || formNineSliceState.aiBubbleAssetId || '',
+          aiBubbleOriginalWidth: formNineSliceState.aiBubbleOriginalWidth || formNineSliceState.aiBubbleAssetWidth || 0,
+          aiBubbleOriginalHeight: formNineSliceState.aiBubbleOriginalHeight || formNineSliceState.aiBubbleAssetHeight || 0,
+          aiBubbleCropRect: formNineSliceState.aiBubbleAssetId && formNineSliceState.aiBubbleCropRect
+            ? Object.assign({}, formNineSliceState.aiBubbleCropRect)
+            : null,
+          aiBubbleSlice: formNineSliceState.aiBubbleAssetId && formNineSliceState.aiBubbleSlice
+            ? Object.assign({}, formNineSliceState.aiBubbleSlice)
+            : null,
+          aiBubblePadding: formNineSliceState.aiBubblePadding
+            ? Object.assign({}, formNineSliceState.aiBubblePadding)
+            : null
+        };
+        if (S() && typeof S().normalizeDreamNineSlicePresetConfig === 'function') {
+          return S().normalizeDreamNineSlicePresetConfig(rawObj);
+        }
+        return Object.assign({}, rawObj);
+      }
+
+      function renderNineSlicePresetSelectOptions(selectedId) {
+        if (!nineSlicePresetSelect) return;
+        nineSlicePresetSelect.innerHTML = '';
+        var placeholderOpt = document.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.textContent = loadedNineSlicePresets.length > 0
+          ? '-- 选择已保存的九图预设（' + loadedNineSlicePresets.length + '）--'
+          : '-- 暂无已保存的九图预设 --';
+        nineSlicePresetSelect.appendChild(placeholderOpt);
+        loadedNineSlicePresets.forEach(function(preset) {
+          if (!preset || !preset.id || !preset.name) return;
+          var opt = document.createElement('option');
+          opt.value = preset.id;
+          var cfg = preset.config || {};
+          var statusTag = cfg.nineSliceEnabled ? '（已启用）' : '（未启用）';
+          opt.textContent = preset.name + ' ' + statusTag;
+          nineSlicePresetSelect.appendChild(opt);
+        });
+        nineSlicePresetSelect.value = selectedId || '';
+      }
+
+      async function loadDreamNineSlicePresetLibrary(selectedId) {
+        if (!nineSlicePresetSelect) return;
+        try {
+          var list = (S() && typeof S().listDreamNineSlicePresets === 'function')
+            ? await S().listDreamNineSlicePresets()
+            : [];
+          if (!layer.isConnected) return;
+          loadedNineSlicePresets = Array.isArray(list) ? list : [];
+          renderNineSlicePresetSelectOptions(selectedId || '');
+        } catch (err) {
+          console.warn('[DreamNineSlicePreset] 加载九图预设失败:', err);
+          if (!layer.isConnected) return;
+          loadedNineSlicePresets = [];
+          renderNineSlicePresetSelectOptions('');
+        }
+      }
+
+      function openSaveNineSlicePresetModal() {
+        var snapshot = extractCurrentNineSlicePresetSnapshot();
+        if (typeof activeNineSlicePresetModalCleanup === 'function') {
+          try { activeNineSlicePresetModalCleanup(); } catch (_) {}
+          activeNineSlicePresetModalCleanup = null;
+        }
+
+        var backdrop = document.createElement('div');
+        backdrop.className = 'aiw-dream-bubble-preset-backdrop';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.setAttribute('aria-label', '保存九图气泡预设');
+
+        function buildRolePreviewMeta(roleKey) {
+          var isUser = roleKey === 'user';
+          var aid = isUser ? snapshot.userBubbleAssetId : snapshot.aiBubbleAssetId;
+          var origAid = isUser ? snapshot.userBubbleOriginalAssetId : snapshot.aiBubbleOriginalAssetId;
+          var name = isUser ? snapshot.userBubbleAssetName : snapshot.aiBubbleAssetName;
+          var cropRect = isUser ? snapshot.userBubbleCropRect : snapshot.aiBubbleCropRect;
+          var slice = isUser ? snapshot.userBubbleSlice : snapshot.aiBubbleSlice;
+          var pad = isUser ? snapshot.userBubblePadding : snapshot.aiBubblePadding;
+          var imgSrc = '';
+          if (aid && _dreamBubbleRuntimeCache[aid] && _dreamBubbleRuntimeCache[aid].dataUrl) {
+            imgSrc = _dreamBubbleRuntimeCache[aid].dataUrl;
+          }
+          var isCropped = !!(aid && origAid && origAid !== aid && cropRect);
+          var desc = aid
+            ? ((name || (isUser ? '用户气泡' : 'AI 气泡')) + (isCropped ? ' · 已裁剪' : ''))
+            : '未设置素材';
+          var detail = aid && slice
+            ? ('切割 ' + slice.top + '/' + slice.right + '/' + slice.bottom + '/' + slice.left + 'px')
+            : (pad ? ('内边距 ' + pad.top + '/' + pad.right + '/' + pad.bottom + '/' + pad.left + 'px') : '默认参数');
+          return { aid: aid, imgSrc: imgSrc, desc: desc, detail: detail };
+        }
+
+        var userMeta = buildRolePreviewMeta('user');
+        var aiMeta = buildRolePreviewMeta('ai');
+        var userThumbInner = userMeta.imgSrc
+          ? '<img src="' + escapeHtml(userMeta.imgSrc) + '" alt="用户九图气泡预览">'
+          : '<i class="fa-solid fa-user"></i>';
+        var aiThumbInner = aiMeta.imgSrc
+          ? '<img src="' + escapeHtml(aiMeta.imgSrc) + '" alt="AI 九图气泡预览">'
+          : '<i class="fa-solid fa-wand-magic-sparkles"></i>';
+        var enabledTag = snapshot.nineSliceEnabled ? '九图气泡：已启用' : '九图气泡：未启用';
+
+        backdrop.innerHTML =
+          '<div class="aiw-dream-bubble-preset-modal">' +
+            '<div class="aiw-dream-bubble-preset-modal-head">' +
+              '<div class="aiw-dream-bubble-preset-modal-title"><i class="fa-solid fa-shapes"></i> 保存九图异形气泡预设</div>' +
+              '<button type="button" class="aiw-circle-btn" data-nsp-action="close" aria-label="关闭" style="width:30px;height:30px;"><i class="fa-solid fa-xmark"></i></button>' +
+            '</div>' +
+            '<div class="aiw-dream-bubble-preset-modal-body">' +
+              '<div class="aiw-dream-nineslice-preset-summary">' +
+                '<div class="aiw-dream-nineslice-preset-pair">' +
+                  '<div class="aiw-dream-nineslice-preset-item">' +
+                    '<div class="aiw-dream-nineslice-preset-thumb" data-nsp-thumb="user">' + userThumbInner + '</div>' +
+                    '<div class="aiw-dream-nineslice-preset-info">' +
+                      '<div class="aiw-dream-nineslice-preset-role">用户九图气泡</div>' +
+                      '<div class="aiw-dream-nineslice-preset-sub">' + escapeHtml(userMeta.desc) + '</div>' +
+                      '<div class="aiw-dream-nineslice-preset-sub">' + escapeHtml(userMeta.detail) + '</div>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="aiw-dream-nineslice-preset-item">' +
+                    '<div class="aiw-dream-nineslice-preset-thumb" data-nsp-thumb="ai">' + aiThumbInner + '</div>' +
+                    '<div class="aiw-dream-nineslice-preset-info">' +
+                      '<div class="aiw-dream-nineslice-preset-role">AI 九图气泡</div>' +
+                      '<div class="aiw-dream-nineslice-preset-sub">' + escapeHtml(aiMeta.desc) + '</div>' +
+                      '<div class="aiw-dream-nineslice-preset-sub">' + escapeHtml(aiMeta.detail) + '</div>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="aiw-dream-avatar-preset-tags">' +
+                  '<span class="aiw-dream-avatar-preset-tag">' + escapeHtml(enabledTag) + '</span>' +
+                  '<span class="aiw-dream-avatar-preset-tag">包含原图、裁剪结果、切割线与内边距</span>' +
+                '</div>' +
+              '</div>' +
+              '<div class="aiw-dream-bubble-preset-meta">' +
+                '<span>仅保存用户与 AI 双方九图异形气泡配置与素材引用，不影响普通气泡、字体、背景、头像与自定义 CSS</span>' +
+              '</div>' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-nineslice-preset-name-input">九图气泡预设名称</label>' +
+                '<input type="text" class="aiw-field-input" id="aiw-dream-nineslice-preset-name-input" maxlength="40" placeholder="例如：古风卷轴气泡、樱花异形框、星辰羊皮纸">' +
+              '</div>' +
+              '<div class="aiw-dream-bubble-preset-error" data-nsp-error hidden></div>' +
+            '</div>' +
+            '<div class="aiw-dream-bubble-preset-modal-foot">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-nsp-action="cancel">取消</button>' +
+              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-nsp-action="confirm"><i class="fa-solid fa-check"></i> 确认保存</button>' +
+            '</div>' +
+          '</div>';
+
+        layer.appendChild(backdrop);
+
+        var nameField = backdrop.querySelector('#aiw-dream-nineslice-preset-name-input');
+        var errBox = backdrop.querySelector('[data-nsp-error]');
+        var confirmBtn = backdrop.querySelector('[data-nsp-action="confirm"]');
+        var isSaving = false;
+
+        // 若本地素材尚未进内存缓存，异步补全弹窗缩略图预览
+        function hydrateNineSliceModalThumb(roleKey, assetId) {
+          if (!assetId) return;
+          if (_dreamBubbleRuntimeCache[assetId] && _dreamBubbleRuntimeCache[assetId].dataUrl) return;
+          ensureDreamBubbleAssetLoaded(assetId, layer).then(function(entry) {
+            if (!backdrop.isConnected || !entry || !entry.dataUrl) return;
+            var box = backdrop.querySelector('[data-nsp-thumb="' + roleKey + '"]');
+            if (!box) return;
+            box.innerHTML = '';
+            var img = document.createElement('img');
+            img.alt = roleKey === 'user' ? '用户九图气泡预览' : 'AI 九图气泡预览';
+            img.src = entry.dataUrl;
+            box.appendChild(img);
+          });
+        }
+        hydrateNineSliceModalThumb('user', snapshot.userBubbleAssetId);
+        hydrateNineSliceModalThumb('ai', snapshot.aiBubbleAssetId);
+
+        function showModalError(msg) {
+          if (!errBox) return;
+          if (!msg) {
+            errBox.hidden = true;
+            errBox.textContent = '';
+            return;
+          }
+          errBox.hidden = false;
+          errBox.textContent = msg;
+        }
+
+        function handleKeyDown(ev) {
+          if (ev.key === 'Escape') {
+            ev.preventDefault();
+            closeModal();
+          } else if (ev.key === 'Enter' && document.activeElement === nameField) {
+            ev.preventDefault();
+            handleConfirmSave();
+          }
+        }
+
+        function closeModal() {
+          document.removeEventListener('keydown', handleKeyDown);
+          if (backdrop.parentNode) backdrop.remove();
+          if (activeNineSlicePresetModalCleanup === closeModal) {
+            activeNineSlicePresetModalCleanup = null;
+          }
+        }
+        activeNineSlicePresetModalCleanup = closeModal;
+        document.addEventListener('keydown', handleKeyDown);
+
+        async function handleConfirmSave() {
+          if (isSaving) return;
+          var presetName = nameField ? String(nameField.value || '').trim() : '';
+          if (!presetName) {
+            showModalError('请输入九图气泡预设名称');
+            if (nameField) nameField.focus();
+            return;
+          }
+          if (!S() || typeof S().saveDreamNineSlicePreset !== 'function') {
+            showModalError('存储模块未就绪，无法保存九图气泡预设');
+            return;
+          }
+          isSaving = true;
+          showModalError('');
+          if (confirmBtn) confirmBtn.disabled = true;
+          try {
+            var savedRecord = await S().saveDreamNineSlicePreset({
+              name: presetName,
+              config: Object.assign({}, snapshot)
+            });
+            closeModal();
+            await loadDreamNineSlicePresetLibrary(savedRecord.id);
+            notifyToast('已保存九图气泡预设「' + savedRecord.name + '」');
+          } catch (savePresetErr) {
+            showModalError(String((savePresetErr && savePresetErr.message) || '保存九图气泡预设失败，请重试'));
+          } finally {
+            isSaving = false;
+            if (confirmBtn) confirmBtn.disabled = false;
+          }
+        }
+
+        backdrop.addEventListener('click', function(ev) {
+          if (ev.target === backdrop) {
+            closeModal();
+          }
+        });
+        backdrop.querySelectorAll('[data-nsp-action]').forEach(function(btn) {
+          btn.addEventListener('click', function() {
+            var act = btn.getAttribute('data-nsp-action');
+            if (act === 'close' || act === 'cancel') {
+              closeModal();
+            } else if (act === 'confirm') {
+              handleConfirmSave();
+            }
+          });
+        });
+
+        if (nameField) {
+          setTimeout(function() {
+            try { nameField.focus(); } catch (_) {}
+          }, 0);
+        }
+      }
+
+      if (nineSlicePresetSaveBtn) {
+        nineSlicePresetSaveBtn.addEventListener('click', function() {
+          openSaveNineSlicePresetModal();
+        });
+      }
+
+      if (nineSlicePresetSelect) {
+        nineSlicePresetSelect.addEventListener('change', async function() {
+          var selectedId = String(nineSlicePresetSelect.value || '').trim();
+          if (!selectedId) return;
+
+          var presetRecord = null;
+          if (S() && typeof S().getDreamNineSlicePreset === 'function') {
+            try {
+              presetRecord = await S().getDreamNineSlicePreset(selectedId);
+            } catch (_) {}
+          }
+          if (!presetRecord) {
+            var localHit = loadedNineSlicePresets.find(function(item) { return item && item.id === selectedId; });
+            presetRecord = localHit ? JSON.parse(JSON.stringify(localHit)) : null;
+          }
+          if (!presetRecord || !presetRecord.config) {
+            notifyToast('未找到对应的九图气泡预设数据');
+            nineSlicePresetSelect.value = '';
+            return;
+          }
+
+          var snap = (S() && typeof S().normalizeDreamNineSlicePresetConfig === 'function')
+            ? S().normalizeDreamNineSlicePresetConfig(presetRecord.config)
+            : Object.assign({}, presetRecord.config);
+
+          // 预加载并验证所有关联的原图与裁剪结果素材，任一素材缺失时不破坏当前故事原有配置
+          var requiredAssetIds = [];
+          [
+            snap.userBubbleAssetId,
+            snap.userBubbleOriginalAssetId,
+            snap.aiBubbleAssetId,
+            snap.aiBubbleOriginalAssetId
+          ].forEach(function(bid) {
+            var cleanId = String(bid || '').trim();
+            if (cleanId && requiredAssetIds.indexOf(cleanId) === -1) {
+              requiredAssetIds.push(cleanId);
+            }
+          });
+          for (var ri = 0; ri < requiredAssetIds.length; ri++) {
+            var loadedBubbleEntry = await ensureDreamBubbleAssetLoaded(requiredAssetIds[ri], layer);
+            if (!layer.isConnected) return;
+            if (!loadedBubbleEntry || !loadedBubbleEntry.dataUrl) {
+              notifyToast('加载失败：九图预设「' + presetRecord.name + '」关联的图片素材已缺失，原有气泡未受影响');
+              nineSlicePresetSelect.value = '';
+              return;
+            }
+          }
+
+          if (typeof activeCropModalCleanup === 'function') {
+            try { activeCropModalCleanup(); } catch (_) {}
+            activeCropModalCleanup = null;
+          }
+
+          // 1. 仅更新当前表单中的九图异形气泡状态，绝不改动普通气泡、字体、背景、头像与自定义 CSS
+          formNineSliceState = {
+            nineSliceEnabled: !!snap.nineSliceEnabled,
+            nineSliceActiveTab: formNineSliceState.nineSliceActiveTab || 'user',
+            userBubbleAssetId: snap.userBubbleAssetId || '',
+            userBubbleAssetName: snap.userBubbleAssetName || '',
+            userBubbleAssetSize: snap.userBubbleAssetSize || 0,
+            userBubbleAssetWidth: snap.userBubbleAssetWidth || 0,
+            userBubbleAssetHeight: snap.userBubbleAssetHeight || 0,
+            userBubbleOriginalAssetId: snap.userBubbleOriginalAssetId || snap.userBubbleAssetId || '',
+            userBubbleOriginalWidth: snap.userBubbleOriginalWidth || snap.userBubbleAssetWidth || 0,
+            userBubbleOriginalHeight: snap.userBubbleOriginalHeight || snap.userBubbleAssetHeight || 0,
+            userBubbleCropRect: snap.userBubbleCropRect ? Object.assign({}, snap.userBubbleCropRect) : null,
+            userBubbleSlice: snap.userBubbleSlice ? Object.assign({}, snap.userBubbleSlice) : null,
+            userBubblePadding: snap.userBubblePadding ? Object.assign({}, snap.userBubblePadding) : null,
+            aiBubbleAssetId: snap.aiBubbleAssetId || '',
+            aiBubbleAssetName: snap.aiBubbleAssetName || '',
+            aiBubbleAssetSize: snap.aiBubbleAssetSize || 0,
+            aiBubbleAssetWidth: snap.aiBubbleAssetWidth || 0,
+            aiBubbleAssetHeight: snap.aiBubbleAssetHeight || 0,
+            aiBubbleOriginalAssetId: snap.aiBubbleOriginalAssetId || snap.aiBubbleAssetId || '',
+            aiBubbleOriginalWidth: snap.aiBubbleOriginalWidth || snap.aiBubbleAssetWidth || 0,
+            aiBubbleOriginalHeight: snap.aiBubbleOriginalHeight || snap.aiBubbleAssetHeight || 0,
+            aiBubbleCropRect: snap.aiBubbleCropRect ? Object.assign({}, snap.aiBubbleCropRect) : null,
+            aiBubbleSlice: snap.aiBubbleSlice ? Object.assign({}, snap.aiBubbleSlice) : null,
+            aiBubblePadding: snap.aiBubblePadding ? Object.assign({}, snap.aiBubblePadding) : null
+          };
+
+          syncNineSliceManagementUI();
+          syncAppearancePreviewStyles(getFormAppearanceConfig());
+
+          // 2. 将九图配置独立复制到当前故事自己的 appearanceConfig 中（仅替换九图字段），与预设库解耦
+          var prevAppCfg = storySession.appearanceConfig;
+          var nextStoryAppCfg;
+          if (S() && typeof S().applyDreamNineSlicePresetToAppearanceConfig === 'function') {
+            nextStoryAppCfg = S().applyDreamNineSlicePresetToAppearanceConfig(prevAppCfg, snap);
+          } else {
+            var clonedBase = normalizeLocalDreamAppearanceConfig(prevAppCfg);
+            clonedBase.nineSliceEnabled = formNineSliceState.nineSliceEnabled;
+            clonedBase.userBubbleAssetId = formNineSliceState.userBubbleAssetId;
+            clonedBase.userBubbleAssetName = formNineSliceState.userBubbleAssetName;
+            clonedBase.userBubbleAssetSize = formNineSliceState.userBubbleAssetSize;
+            clonedBase.userBubbleAssetWidth = formNineSliceState.userBubbleAssetWidth;
+            clonedBase.userBubbleAssetHeight = formNineSliceState.userBubbleAssetHeight;
+            clonedBase.userBubbleOriginalAssetId = formNineSliceState.userBubbleOriginalAssetId;
+            clonedBase.userBubbleOriginalWidth = formNineSliceState.userBubbleOriginalWidth;
+            clonedBase.userBubbleOriginalHeight = formNineSliceState.userBubbleOriginalHeight;
+            clonedBase.userBubbleCropRect = formNineSliceState.userBubbleCropRect ? Object.assign({}, formNineSliceState.userBubbleCropRect) : null;
+            clonedBase.userBubbleSlice = formNineSliceState.userBubbleSlice ? Object.assign({}, formNineSliceState.userBubbleSlice) : null;
+            clonedBase.userBubblePadding = formNineSliceState.userBubblePadding ? Object.assign({}, formNineSliceState.userBubblePadding) : null;
+            clonedBase.aiBubbleAssetId = formNineSliceState.aiBubbleAssetId;
+            clonedBase.aiBubbleAssetName = formNineSliceState.aiBubbleAssetName;
+            clonedBase.aiBubbleAssetSize = formNineSliceState.aiBubbleAssetSize;
+            clonedBase.aiBubbleAssetWidth = formNineSliceState.aiBubbleAssetWidth;
+            clonedBase.aiBubbleAssetHeight = formNineSliceState.aiBubbleAssetHeight;
+            clonedBase.aiBubbleOriginalAssetId = formNineSliceState.aiBubbleOriginalAssetId;
+            clonedBase.aiBubbleOriginalWidth = formNineSliceState.aiBubbleOriginalWidth;
+            clonedBase.aiBubbleOriginalHeight = formNineSliceState.aiBubbleOriginalHeight;
+            clonedBase.aiBubbleCropRect = formNineSliceState.aiBubbleCropRect ? Object.assign({}, formNineSliceState.aiBubbleCropRect) : null;
+            clonedBase.aiBubbleSlice = formNineSliceState.aiBubbleSlice ? Object.assign({}, formNineSliceState.aiBubbleSlice) : null;
+            clonedBase.aiBubblePadding = formNineSliceState.aiBubblePadding ? Object.assign({}, formNineSliceState.aiBubblePadding) : null;
+            nextStoryAppCfg = normalizeLocalDreamAppearanceConfig(clonedBase);
+          }
+
+          storySession.appearanceConfig = nextStoryAppCfg;
+          try {
+            await persistDreamStorySession(storySession);
+            committedUserBubbleAssetId = nextStoryAppCfg.userBubbleAssetId || '';
+            committedUserBubbleOriginalAssetId = nextStoryAppCfg.userBubbleOriginalAssetId || committedUserBubbleAssetId || '';
+            committedAiBubbleAssetId = nextStoryAppCfg.aiBubbleAssetId || '';
+            committedAiBubbleOriginalAssetId = nextStoryAppCfg.aiBubbleOriginalAssetId || committedAiBubbleAssetId || '';
+            await cleanupDiscardedTempBubbleAssets([
+              committedUserBubbleAssetId,
+              committedUserBubbleOriginalAssetId,
+              committedAiBubbleAssetId,
+              committedAiBubbleOriginalAssetId
+            ]);
+            notifyToast('已应用九图气泡预设「' + presetRecord.name + '」');
+          } catch (applyErr) {
+            storySession.appearanceConfig = prevAppCfg;
+            notifyToast('应用九图气泡预设失败：' + ((applyErr && applyErr.message) || '未知错误'));
+          }
+        });
+      }
+
+      loadDreamNineSlicePresetLibrary('');
+
+      // ===== 高级美化（自定义 CSS）独立预设库（跨故事共享，快照保存，仅覆盖 customCss） =====
+      function extractCurrentCustomCssSnapshot() {
+        var rawCss = customCssArea ? String(customCssArea.value || '') : '';
+        if (S() && typeof S().normalizeDreamCssPresetConfig === 'function') {
+          return String(S().normalizeDreamCssPresetConfig({ customCss: rawCss }).customCss || '');
+        }
+        return sanitizeDreamCustomCssText(rawCss);
+      }
+
+      function renderCssPresetSelectOptions(selectedId) {
+        if (!cssPresetSelect) return;
+        cssPresetSelect.innerHTML = '';
+        var placeholderOpt = document.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.textContent = loadedCssPresets.length > 0
+          ? '-- 选择已保存的 CSS 预设（' + loadedCssPresets.length + '）--'
+          : '-- 暂无已保存的 CSS 预设 --';
+        cssPresetSelect.appendChild(placeholderOpt);
+        loadedCssPresets.forEach(function(preset) {
+          if (!preset || !preset.id || !preset.name) return;
+          var opt = document.createElement('option');
+          opt.value = preset.id;
+          opt.textContent = preset.name;
+          cssPresetSelect.appendChild(opt);
+        });
+        cssPresetSelect.value = selectedId || '';
+      }
+
+      async function loadDreamCssPresetLibrary(selectedId) {
+        if (!cssPresetSelect) return;
+        try {
+          var list = (S() && typeof S().listDreamCssPresets === 'function')
+            ? await S().listDreamCssPresets()
+            : [];
+          if (!layer.isConnected) return;
+          loadedCssPresets = Array.isArray(list) ? list : [];
+          renderCssPresetSelectOptions(selectedId || '');
+        } catch (err) {
+          console.warn('[DreamCssPreset] 加载 CSS 预设失败:', err);
+          if (!layer.isConnected) return;
+          loadedCssPresets = [];
+          renderCssPresetSelectOptions('');
+        }
+      }
+
+      function openSaveCssPresetModal() {
+        var rawAtOpen = customCssArea ? String(customCssArea.value || '') : '';
+        if (!rawAtOpen.trim()) {
+          notifyToast('当前自定义 CSS 为空，请先输入有效 CSS 后再保存预设');
+          if (customCssArea) {
+            try { customCssArea.focus(); } catch (_) {}
+          }
+          return;
+        }
+        // 在弹窗打开瞬间捕获独立不可变 CSS 快照，后续不直接引用编辑器内容
+        var cssSnapshot = String(extractCurrentCustomCssSnapshot());
+        if (!cssSnapshot) {
+          notifyToast('当前自定义 CSS 内容无效或已被安全过滤为空，无法保存预设');
+          if (customCssArea) {
+            try { customCssArea.focus(); } catch (_) {}
+          }
+          return;
+        }
+
+        if (typeof activeCssPresetModalCleanup === 'function') {
+          try { activeCssPresetModalCleanup(); } catch (_) {}
+          activeCssPresetModalCleanup = null;
+        }
+
+        var lineCount = cssSnapshot.split('\n').length;
+        var charCount = cssSnapshot.length;
+        var previewSnippet = cssSnapshot.length > 360 ? (cssSnapshot.slice(0, 360) + '\n...') : cssSnapshot;
+
+        var backdrop = document.createElement('div');
+        backdrop.className = 'aiw-dream-bubble-preset-backdrop';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.setAttribute('aria-label', '保存自定义 CSS 预设');
+
+        backdrop.innerHTML =
+          '<div class="aiw-dream-bubble-preset-modal">' +
+            '<div class="aiw-dream-bubble-preset-modal-head">' +
+              '<div class="aiw-dream-bubble-preset-modal-title"><i class="fa-solid fa-code"></i> 保存自定义 CSS 预设</div>' +
+              '<button type="button" class="aiw-circle-btn" data-cp-action="close" aria-label="关闭" style="width:30px;height:30px;"><i class="fa-solid fa-xmark"></i></button>' +
+            '</div>' +
+            '<div class="aiw-dream-bubble-preset-modal-body">' +
+              '<div class="aiw-dream-css-preset-summary">' +
+                '<div class="aiw-dream-css-preset-meta">' +
+                  '<span><i class="fa-regular fa-file-code"></i> 当前 CSS 快照预览</span>' +
+                  '<span>' + lineCount + ' 行 · ' + charCount + ' 字符</span>' +
+                '</div>' +
+                '<pre class="aiw-dream-css-preset-code">' + escapeHtml(previewSnippet) + '</pre>' +
+              '</div>' +
+              '<div class="aiw-dream-bubble-preset-note">' +
+                '<i class="fa-solid fa-circle-info"></i>' +
+                '<span>仅保存自定义 CSS 文本独立快照，不影响字体、背景、头像、普通气泡与九图气泡</span>' +
+              '</div>' +
+              '<div class="aiw-field-group" style="margin-bottom:0;">' +
+                '<label class="aiw-field-label" for="aiw-dream-css-preset-name-input">CSS 预设名称</label>' +
+                '<input type="text" class="aiw-field-input" id="aiw-dream-css-preset-name-input" maxlength="40" placeholder="例如：暗夜星光边框、玻璃拟态排版、羊皮纸古风">' +
+              '</div>' +
+              '<div class="aiw-dream-bubble-preset-err" id="aiw-dream-css-preset-err" hidden></div>' +
+            '</div>' +
+            '<div class="aiw-dream-bubble-preset-modal-foot">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-cp-action="cancel">取消</button>' +
+              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-cp-action="confirm"><i class="fa-solid fa-check"></i> 确认保存</button>' +
+            '</div>' +
+          '</div>';
+
+        document.body.appendChild(backdrop);
+
+        var nameField = backdrop.querySelector('#aiw-dream-css-preset-name-input');
+        var errBox = backdrop.querySelector('#aiw-dream-css-preset-err');
+        var confirmBtn = backdrop.querySelector('[data-cp-action="confirm"]');
+        var isSaving = false;
+
+        function showModalError(msg) {
+          if (!errBox) return;
+          if (!msg) {
+            errBox.hidden = true;
+            errBox.textContent = '';
+            return;
+          }
+          errBox.hidden = false;
+          errBox.textContent = msg;
+        }
+
+        function handleKeyDown(ev) {
+          if (ev.key === 'Escape') {
+            ev.preventDefault();
+            closeModal();
+          } else if (ev.key === 'Enter' && document.activeElement === nameField) {
+            ev.preventDefault();
+            handleConfirmSave();
+          }
+        }
+
+        function closeModal() {
+          document.removeEventListener('keydown', handleKeyDown);
+          if (backdrop.parentNode) backdrop.remove();
+          if (activeCssPresetModalCleanup === closeModal) {
+            activeCssPresetModalCleanup = null;
+          }
+        }
+        activeCssPresetModalCleanup = closeModal;
+        document.addEventListener('keydown', handleKeyDown);
+
+        async function handleConfirmSave() {
+          if (isSaving) return;
+          var presetName = nameField ? String(nameField.value || '').trim() : '';
+          if (!presetName) {
+            showModalError('请输入 CSS 预设名称');
+            if (nameField) nameField.focus();
+            return;
+          }
+          var nameLower = presetName.toLowerCase();
+          var dupHit = loadedCssPresets.find(function(item) {
+            return item && String(item.name || '').trim().toLowerCase() === nameLower;
+          });
+          if (dupHit) {
+            showModalError('已存在同名 CSS 预设「' + presetName + '」，请更换名称');
+            if (nameField) {
+              nameField.focus();
+              try { nameField.select(); } catch (_) {}
+            }
+            return;
+          }
+          if (!S() || typeof S().saveDreamCssPreset !== 'function') {
+            showModalError('存储模块未就绪，无法保存 CSS 预设');
+            return;
+          }
+          isSaving = true;
+          showModalError('');
+          if (confirmBtn) confirmBtn.disabled = true;
+          try {
+            var savedRecord = await S().saveDreamCssPreset({
+              name: presetName,
+              customCss: cssSnapshot
+            });
+            closeModal();
+            await loadDreamCssPresetLibrary(savedRecord.id);
+            notifyToast('已保存 CSS 预设「' + savedRecord.name + '」');
+          } catch (savePresetErr) {
+            showModalError(String((savePresetErr && savePresetErr.message) || '保存 CSS 预设失败，请重试'));
+            if (nameField) nameField.focus();
+          } finally {
+            isSaving = false;
+            if (confirmBtn) confirmBtn.disabled = false;
+          }
+        }
+
+        backdrop.addEventListener('click', function(ev) {
+          if (ev.target === backdrop) {
+            closeModal();
+          }
+        });
+        backdrop.querySelectorAll('[data-cp-action]').forEach(function(btn) {
+          btn.addEventListener('click', function() {
+            var act = btn.getAttribute('data-cp-action');
+            if (act === 'close' || act === 'cancel') {
+              closeModal();
+            } else if (act === 'confirm') {
+              handleConfirmSave();
+            }
+          });
+        });
+
+        if (nameField) {
+          setTimeout(function() {
+            try { nameField.focus(); } catch (_) {}
+          }, 0);
+        }
+      }
+
+      async function applySelectedCssPreset(selectedId) {
+        var pid = String(selectedId || '').trim();
+        if (!pid) {
+          notifyToast('请先在下拉列表中选择一个 CSS 预设');
+          if (cssPresetSelect) {
+            try { cssPresetSelect.focus(); } catch (_) {}
+          }
+          return;
+        }
+
+        var presetRecord = null;
+        if (S() && typeof S().getDreamCssPreset === 'function') {
+          try {
+            presetRecord = await S().getDreamCssPreset(pid);
+          } catch (_) {}
+        }
+        if (!presetRecord) {
+          var localHit = loadedCssPresets.find(function(item) { return item && item.id === pid; });
+          presetRecord = localHit ? JSON.parse(JSON.stringify(localHit)) : null;
+        }
+        if (!presetRecord || !presetRecord.config || !String(presetRecord.config.customCss || '').trim()) {
+          notifyToast('未找到对应的 CSS 预设数据');
+          if (cssPresetSelect) cssPresetSelect.value = '';
+          return;
+        }
+
+        var snap = (S() && typeof S().normalizeDreamCssPresetConfig === 'function')
+          ? S().normalizeDreamCssPresetConfig(presetRecord.config)
+          : { customCss: sanitizeDreamCustomCssText(presetRecord.config.customCss) };
+
+        if (!snap.customCss) {
+          notifyToast('该 CSS 预设内容无效，原有样式未受影响');
+          if (cssPresetSelect) cssPresetSelect.value = '';
+          return;
+        }
+
+        // 1. 仅更新当前故事的自定义 CSS 编辑器，绝不改动字体、背景、头像、普通气泡与九图气泡
+        if (customCssArea) {
+          customCssArea.value = String(snap.customCss);
+        }
+        syncAppearancePreviewStyles(getFormAppearanceConfig());
+
+        // 2. 将 CSS 文本独立复制到当前故事自己的 appearanceConfig 中（仅替换 customCss），与预设库完全解耦
+        var prevAppCfg = storySession.appearanceConfig;
+        var nextStoryAppCfg;
+        if (S() && typeof S().applyDreamCssPresetToAppearanceConfig === 'function') {
+          nextStoryAppCfg = S().applyDreamCssPresetToAppearanceConfig(prevAppCfg, snap);
+        } else {
+          var clonedBase = normalizeLocalDreamAppearanceConfig(prevAppCfg);
+          clonedBase.customCss = String(snap.customCss);
+          nextStoryAppCfg = normalizeLocalDreamAppearanceConfig(clonedBase);
+        }
+
+        storySession.appearanceConfig = nextStoryAppCfg;
+        try {
+          await persistDreamStorySession(storySession);
+          if (cssPresetSelect) cssPresetSelect.value = pid;
+          notifyToast('已应用 CSS 预设「' + presetRecord.name + '」到当前故事');
+        } catch (applyErr) {
+          storySession.appearanceConfig = prevAppCfg;
+          notifyToast('应用 CSS 预设失败：' + ((applyErr && applyErr.message) || '未知错误'));
+        }
+      }
+
+      if (cssPresetSaveBtn) {
+        cssPresetSaveBtn.addEventListener('click', function() {
+          openSaveCssPresetModal();
+        });
+      }
+
+      if (cssPresetApplyBtn) {
+        cssPresetApplyBtn.addEventListener('click', function() {
+          applySelectedCssPreset(cssPresetSelect ? cssPresetSelect.value : '');
+        });
+      }
+
+      if (cssPresetSelect) {
+        cssPresetSelect.addEventListener('change', function() {
+          var selectedId = String(cssPresetSelect.value || '').trim();
+          if (!selectedId) return;
+          applySelectedCssPreset(selectedId);
+        });
+      }
+
+      loadDreamCssPresetLibrary('');
 
       // 一、上传本地字体文件
       if (fontUploadBtn && fontFileInput) {
@@ -7544,6 +9587,7 @@
               fontFormat: formatInfo.format,
               fontFamily: '"' + familyName + '", system-ui, sans-serif'
             };
+            if (fontPresetSelect) fontPresetSelect.value = '';
 
             syncFontManagementUI();
             syncAppearancePreviewStyles(getFormAppearanceConfig());
@@ -7639,6 +9683,7 @@
               fontFormat: detectedInfo.format,
               fontFamily: '"' + urlFamilyName + '", system-ui, sans-serif'
             };
+            if (fontPresetSelect) fontPresetSelect.value = '';
 
             syncFontManagementUI();
             syncAppearancePreviewStyles(getFormAppearanceConfig());
@@ -7668,6 +9713,7 @@
             fontFamily: ''
           };
           if (fontUrlInput) fontUrlInput.value = '';
+          if (fontPresetSelect) fontPresetSelect.value = '';
           syncFontManagementUI();
           syncAppearancePreviewStyles(getFormAppearanceConfig());
           if (hadCustomFont) {
@@ -7688,6 +9734,16 @@
         'aiw-dream-app-bubble-col-asst': true,
         'aiw-dream-app-bubble-radius': true
       };
+      var bgFieldIds = {
+        'aiw-dream-app-bg-color': true,
+        'aiw-dream-app-bg-img': true,
+        'aiw-dream-app-bg-op': true
+      };
+      var avatarFieldIds = {
+        'aiw-dream-app-show-avatars': true,
+        'aiw-dream-app-avatar-shape': true,
+        'aiw-dream-app-avatar-size': true
+      };
       colorPickers.forEach(function(pickerEl) {
         var handleColorPick = function() {
           var targetId = pickerEl.getAttribute('data-dream-color-picker-for');
@@ -7697,6 +9753,9 @@
           }
           if (bubblePresetSelect && targetId && ordinaryBubbleFieldIds[targetId]) {
             bubblePresetSelect.value = '';
+          }
+          if (bgPresetSelect && targetId && bgFieldIds[targetId]) {
+            bgPresetSelect.value = '';
           }
           syncColorSwatchesAndPresetCards();
           syncAppearancePreviewStyles(getFormAppearanceConfig());
@@ -7711,7 +9770,13 @@
       layer.querySelectorAll('input, select, textarea').forEach(function(el) {
         if (
           el === fileInput ||
+          el === bgPresetSelect ||
+          el === bgFileInput ||
+          el === avatarPresetSelect ||
+          el === nineSlicePresetSelect ||
+          el === cssPresetSelect ||
           el === bubblePresetSelect ||
+          el === fontPresetSelect ||
           el === fontFileInput ||
           el === fontUrlInput ||
           el === userAvatarFileInput ||
@@ -7727,8 +9792,22 @@
           return;
         }
         var handleLivePreviewUpdate = function() {
+          if (el === bgImgInput && formBgAssetState.backgroundImageAssetId) {
+            formBgAssetState.backgroundImageAssetId = '';
+            formBgAssetState.backgroundImageName = '';
+            syncBgInputPlaceholder();
+          }
           if (bubblePresetSelect && el.id && ordinaryBubbleFieldIds[el.id]) {
             bubblePresetSelect.value = '';
+          }
+          if (bgPresetSelect && el.id && bgFieldIds[el.id]) {
+            bgPresetSelect.value = '';
+          }
+          if (avatarPresetSelect && el.id && avatarFieldIds[el.id]) {
+            avatarPresetSelect.value = '';
+          }
+          if (cssPresetSelect && el === customCssArea) {
+            cssPresetSelect.value = '';
           }
           syncColorSwatchesAndPresetCards();
           syncAppearancePreviewStyles(getFormAppearanceConfig());
@@ -7772,6 +9851,7 @@
             notifyToast('保存失败，原有图片与配置已保留：' + ((saveErr && saveErr.message) || '未知错误'));
             return;
           }
+          committedBgAssetId = finalCfg.backgroundImageAssetId || '';
           committedFontAssetId = finalCfg.fontAssetId || '';
           committedUserAvatarAssetId = finalCfg.userAvatarAssetId || '';
           committedAiAvatarAssetId = finalCfg.aiAvatarAssetId || '';
@@ -7779,6 +9859,7 @@
           committedUserBubbleOriginalAssetId = finalCfg.userBubbleOriginalAssetId || committedUserBubbleAssetId || '';
           committedAiBubbleAssetId = finalCfg.aiBubbleAssetId || '';
           committedAiBubbleOriginalAssetId = finalCfg.aiBubbleOriginalAssetId || committedAiBubbleAssetId || '';
+          await cleanupDiscardedTempBgAssets(committedBgAssetId);
           await cleanupDiscardedTempFontAssets(committedFontAssetId);
           await cleanupDiscardedTempAvatarAssets([committedUserAvatarAssetId, committedAiAvatarAssetId]);
           await cleanupDiscardedTempBubbleAssets([
@@ -7799,6 +9880,7 @@
         resetBtn.addEventListener('click', async function() {
           var defCfg = DREAM_THEME_PRESETS[0];
           currentThemeId = defCfg.id;
+          await cleanupDiscardedTempBgAssets('');
           await cleanupDiscardedTempFontAssets('');
           await cleanupDiscardedTempAvatarAssets([]);
           await cleanupDiscardedTempBubbleAssets([]);

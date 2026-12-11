@@ -49,7 +49,19 @@
     DREAM_BUBBLE_ASSET_PREFIX: 'aiw_dream_bubble_asset:',
     DREAM_BUBBLE_INDEX: 'aiw_dream_bubble_index_v1',
     DREAM_BUBBLE_PRESET_IDS: 'aiw_dream_bubble_preset_ids_v1',
-    DREAM_BUBBLE_PRESET_PREFIX: 'aiw_dream_bubble_preset:'
+    DREAM_BUBBLE_PRESET_PREFIX: 'aiw_dream_bubble_preset:',
+    DREAM_FONT_PRESET_IDS: 'aiw_dream_font_preset_ids_v1',
+    DREAM_FONT_PRESET_PREFIX: 'aiw_dream_font_preset:',
+    DREAM_BG_ASSET_PREFIX: 'aiw_dream_bg_asset:',
+    DREAM_BG_INDEX: 'aiw_dream_bg_index_v1',
+    DREAM_BG_PRESET_IDS: 'aiw_dream_bg_preset_ids_v1',
+    DREAM_BG_PRESET_PREFIX: 'aiw_dream_bg_preset:',
+    DREAM_AVATAR_PRESET_IDS: 'aiw_dream_avatar_preset_ids_v1',
+    DREAM_AVATAR_PRESET_PREFIX: 'aiw_dream_avatar_preset:',
+    DREAM_NINESLICE_PRESET_IDS: 'aiw_dream_nineslice_preset_ids_v1',
+    DREAM_NINESLICE_PRESET_PREFIX: 'aiw_dream_nineslice_preset:',
+    DREAM_CSS_PRESET_IDS: 'aiw_dream_css_preset_ids_v1',
+    DREAM_CSS_PRESET_PREFIX: 'aiw_dream_css_preset:'
   };
 
   var MEMORY_STRATEGY_PRESETS = {
@@ -5324,21 +5336,57 @@
     saveDreamFontAsset: saveDreamFontAsset,
     getDreamFontAsset: getDreamFontAsset,
     deleteDreamFontAsset: deleteDreamFontAsset,
+    isDreamFontAssetReferenced: isDreamFontAssetReferenced,
+    deleteDreamFontAssetIfUnreferenced: deleteDreamFontAssetIfUnreferenced,
     deleteDreamFontAssetsByStoryId: deleteDreamFontAssetsByStoryId,
+    normalizeDreamFontPresetConfig: normalizeDreamFontPresetConfig,
+    applyDreamFontPresetToAppearanceConfig: applyDreamFontPresetToAppearanceConfig,
+    listDreamFontPresets: listDreamFontPresets,
+    getDreamFontPreset: getDreamFontPreset,
+    saveDreamFontPreset: saveDreamFontPreset,
+    saveDreamBgAsset: saveDreamBgAsset,
+    getDreamBgAsset: getDreamBgAsset,
+    deleteDreamBgAsset: deleteDreamBgAsset,
+    isDreamBgAssetReferenced: isDreamBgAssetReferenced,
+    deleteDreamBgAssetIfUnreferenced: deleteDreamBgAssetIfUnreferenced,
+    deleteDreamBgAssetsByStoryId: deleteDreamBgAssetsByStoryId,
+    normalizeDreamBgPresetConfig: normalizeDreamBgPresetConfig,
+    applyDreamBgPresetToAppearanceConfig: applyDreamBgPresetToAppearanceConfig,
+    listDreamBgPresets: listDreamBgPresets,
+    getDreamBgPreset: getDreamBgPreset,
+    saveDreamBgPreset: saveDreamBgPreset,
     saveDreamAvatarAsset: saveDreamAvatarAsset,
     getDreamAvatarAsset: getDreamAvatarAsset,
     deleteDreamAvatarAsset: deleteDreamAvatarAsset,
+    isDreamAvatarAssetReferenced: isDreamAvatarAssetReferenced,
+    deleteDreamAvatarAssetIfUnreferenced: deleteDreamAvatarAssetIfUnreferenced,
     deleteDreamAvatarAssetsByStoryId: deleteDreamAvatarAssetsByStoryId,
+    normalizeDreamAvatarPresetConfig: normalizeDreamAvatarPresetConfig,
+    applyDreamAvatarPresetToAppearanceConfig: applyDreamAvatarPresetToAppearanceConfig,
+    listDreamAvatarPresets: listDreamAvatarPresets,
+    getDreamAvatarPreset: getDreamAvatarPreset,
+    saveDreamAvatarPreset: saveDreamAvatarPreset,
     saveDreamBubbleAsset: saveDreamBubbleAsset,
     getDreamBubbleAsset: getDreamBubbleAsset,
     deleteDreamBubbleAsset: deleteDreamBubbleAsset,
+    isDreamBubbleAssetReferenced: isDreamBubbleAssetReferenced,
     deleteDreamBubbleAssetIfUnreferenced: deleteDreamBubbleAssetIfUnreferenced,
     deleteDreamBubbleAssetsByStoryId: deleteDreamBubbleAssetsByStoryId,
+    normalizeDreamNineSlicePresetConfig: normalizeDreamNineSlicePresetConfig,
+    applyDreamNineSlicePresetToAppearanceConfig: applyDreamNineSlicePresetToAppearanceConfig,
+    listDreamNineSlicePresets: listDreamNineSlicePresets,
+    getDreamNineSlicePreset: getDreamNineSlicePreset,
+    saveDreamNineSlicePreset: saveDreamNineSlicePreset,
     normalizeDreamBubblePresetConfig: normalizeDreamBubblePresetConfig,
     applyDreamBubblePresetToAppearanceConfig: applyDreamBubblePresetToAppearanceConfig,
     listDreamBubblePresets: listDreamBubblePresets,
     getDreamBubblePreset: getDreamBubblePreset,
-    saveDreamBubblePreset: saveDreamBubblePreset
+    saveDreamBubblePreset: saveDreamBubblePreset,
+    normalizeDreamCssPresetConfig: normalizeDreamCssPresetConfig,
+    applyDreamCssPresetToAppearanceConfig: applyDreamCssPresetToAppearanceConfig,
+    listDreamCssPresets: listDreamCssPresets,
+    getDreamCssPreset: getDreamCssPreset,
+    saveDreamCssPreset: saveDreamCssPreset
   };
 
   // ===== 织梦（Dream Weave）独立故事存档存储实现（与原聊天及记忆完全隔离） =====
@@ -5746,7 +5794,7 @@
       : '';
     if (oldFontAssetId && oldFontAssetId !== newFontAssetId) {
       try {
-        await deleteDreamFontAsset(oldFontAssetId);
+        await deleteDreamFontAssetIfUnreferenced(oldFontAssetId, { excludeStoryId: normalized.id });
       } catch (_) {}
     }
     var oldUserAvatarAssetId = existing && existing.appearanceConfig && existing.appearanceConfig.userAvatarAssetId
@@ -5755,20 +5803,20 @@
     var newUserAvatarAssetId = normalized.appearanceConfig && normalized.appearanceConfig.userAvatarAssetId
       ? String(normalized.appearanceConfig.userAvatarAssetId).trim()
       : '';
-    if (oldUserAvatarAssetId && oldUserAvatarAssetId !== newUserAvatarAssetId) {
-      try {
-        await deleteDreamAvatarAsset(oldUserAvatarAssetId);
-      } catch (_) {}
-    }
     var oldAiAvatarAssetId = existing && existing.appearanceConfig && existing.appearanceConfig.aiAvatarAssetId
       ? String(existing.appearanceConfig.aiAvatarAssetId).trim()
       : '';
     var newAiAvatarAssetId = normalized.appearanceConfig && normalized.appearanceConfig.aiAvatarAssetId
       ? String(normalized.appearanceConfig.aiAvatarAssetId).trim()
       : '';
-    if (oldAiAvatarAssetId && oldAiAvatarAssetId !== newAiAvatarAssetId) {
+    if (oldUserAvatarAssetId && oldUserAvatarAssetId !== newUserAvatarAssetId && oldUserAvatarAssetId !== newAiAvatarAssetId) {
       try {
-        await deleteDreamAvatarAsset(oldAiAvatarAssetId);
+        await deleteDreamAvatarAssetIfUnreferenced(oldUserAvatarAssetId, { excludeStoryId: normalized.id });
+      } catch (_) {}
+    }
+    if (oldAiAvatarAssetId && oldAiAvatarAssetId !== newAiAvatarAssetId && oldAiAvatarAssetId !== newUserAvatarAssetId) {
+      try {
+        await deleteDreamAvatarAssetIfUnreferenced(oldAiAvatarAssetId, { excludeStoryId: normalized.id });
       } catch (_) {}
     }
     var oldBubbleAssetIds = collectStoryBubbleAssetIds(existing);
@@ -5785,6 +5833,17 @@
         } catch (_) {}
       }
     }
+    var oldBgAssetId = existing && existing.appearanceConfig && existing.appearanceConfig.backgroundImageAssetId
+      ? String(existing.appearanceConfig.backgroundImageAssetId).trim()
+      : '';
+    var newBgAssetId = normalized.appearanceConfig && normalized.appearanceConfig.backgroundImageAssetId
+      ? String(normalized.appearanceConfig.backgroundImageAssetId).trim()
+      : '';
+    if (oldBgAssetId && oldBgAssetId !== newBgAssetId) {
+      try {
+        await deleteDreamBgAssetIfUnreferenced(oldBgAssetId, { excludeStoryId: normalized.id });
+      } catch (_) {}
+    }
     await dbPutConfig(KEYS.DREAM_STORY_PREFIX + normalized.id, normalized);
     var ids = await listDreamStoryIds();
     if (ids.indexOf(normalized.id) === -1) {
@@ -5796,6 +5855,7 @@
 
   var _dreamFontMemoryFallback = {};
   var _dreamAvatarMemoryFallback = {};
+  var _dreamBgMemoryFallback = {};
 
   function generateDreamFontAssetId(storyId) {
     var cleanSid = String(storyId || 'story').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'story';
@@ -5861,14 +5921,14 @@
     };
     await dbPutConfig(KEYS.DREAM_AVATAR_INDEX, avatarIndex);
 
-    return assetRecord;
+    return deepClone(assetRecord);
   }
 
   async function getDreamAvatarAsset(avatarAssetId) {
     var aid = String(avatarAssetId || '').trim();
     if (!aid) return null;
     if (_dreamAvatarMemoryFallback[aid] && _dreamAvatarMemoryFallback[aid].dataUrl) {
-      return _dreamAvatarMemoryFallback[aid];
+      return deepClone(_dreamAvatarMemoryFallback[aid]);
     }
     var dbRef = await waitForConfigDB(1000);
     if (dbRef && dbRef.config) {
@@ -5880,7 +5940,7 @@
           : await op();
         if (row && row.value && row.value.dataUrl) {
           _dreamAvatarMemoryFallback[aid] = row.value;
-          return row.value;
+          return deepClone(row.value);
         }
       } catch (err) {
         console.warn('[AiWorkspaceStorage] getDreamAvatarAsset error:', aid, err);
@@ -5915,6 +5975,104 @@
     return true;
   }
 
+  async function readDreamAvatarPresetKey(key) {
+    var dbRef = await waitForConfigDB(800);
+    if (dbRef && dbRef.config) {
+      try {
+        var op = function() { return dbRef.config.get(key); };
+        var row = typeof global.runWanWanDBRead === 'function'
+          ? await global.runWanWanDBRead(op)
+          : await op();
+        if (row && row.value !== undefined) {
+          return deepClone(row.value);
+        }
+        return undefined;
+      } catch (err) {
+        console.warn('[AiWorkspaceStorage] readDreamAvatarPresetKey fallback:', key, err);
+      }
+    }
+    return dbGetConfig(key);
+  }
+
+  async function writeDreamAvatarPresetKey(key, value) {
+    var payload = deepClone(value);
+    var dbRef = await waitForConfigDB(1200);
+    if (dbRef && dbRef.config) {
+      var op = function() {
+        return dbRef.config.put({ key: key, value: payload });
+      };
+      if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+        await global.runWanWanDBIdempotentWrite(op);
+      } else {
+        await op();
+      }
+      return payload;
+    }
+    return dbPutConfig(key, payload);
+  }
+
+  async function isDreamAvatarAssetReferenced(avatarAssetId, options) {
+    var aid = String(avatarAssetId || '').trim();
+    if (!aid) return false;
+    var opts = options && typeof options === 'object' ? options : {};
+    var excludeSid = String(opts.excludeStoryId || '').trim();
+    var excludePid = String(opts.excludePresetId || '').trim();
+
+    try {
+      var storyIds = await listDreamStoryIds();
+      for (var i = 0; i < storyIds.length; i++) {
+        var sid = String(storyIds[i] || '').trim();
+        if (!sid || (excludeSid && sid === excludeSid)) continue;
+        var st = null;
+        try {
+          st = await dbGetConfig(KEYS.DREAM_STORY_PREFIX + sid);
+        } catch (_) {}
+        var stApp = st && st.appearanceConfig && typeof st.appearanceConfig === 'object'
+          ? st.appearanceConfig
+          : null;
+        if (!stApp) continue;
+        var stUserAid = stApp.userAvatarAssetId ? String(stApp.userAvatarAssetId).trim() : '';
+        var stAiAid = stApp.aiAvatarAssetId ? String(stApp.aiAvatarAssetId).trim() : '';
+        if (stUserAid === aid || stAiAid === aid) {
+          return true;
+        }
+      }
+    } catch (_) {}
+
+    try {
+      var presetIds = await readDreamAvatarPresetKey(KEYS.DREAM_AVATAR_PRESET_IDS);
+      if (Array.isArray(presetIds)) {
+        for (var j = 0; j < presetIds.length; j++) {
+          var pid = String(presetIds[j] || '').trim();
+          if (!pid || (excludePid && pid === excludePid)) continue;
+          var rawPreset = null;
+          try {
+            rawPreset = await readDreamAvatarPresetKey(KEYS.DREAM_AVATAR_PRESET_PREFIX + pid);
+          } catch (_) {}
+          var pCfg = rawPreset && rawPreset.config && typeof rawPreset.config === 'object'
+            ? rawPreset.config
+            : rawPreset;
+          if (!pCfg) continue;
+          var pUserAid = pCfg.userAvatarAssetId ? String(pCfg.userAvatarAssetId).trim() : '';
+          var pAiAid = pCfg.aiAvatarAssetId ? String(pCfg.aiAvatarAssetId).trim() : '';
+          if (pUserAid === aid || pAiAid === aid) {
+            return true;
+          }
+        }
+      }
+    } catch (_) {}
+
+    return false;
+  }
+
+  async function deleteDreamAvatarAssetIfUnreferenced(avatarAssetId, options) {
+    var aid = String(avatarAssetId || '').trim();
+    if (!aid) return false;
+    var stillUsed = await isDreamAvatarAssetReferenced(aid, options);
+    if (stillUsed) return false;
+    return deleteDreamAvatarAsset(aid);
+  }
+
   async function deleteDreamAvatarAssetsByStoryId(storyId, extraAssetIds) {
     var sid = String(storyId || '').trim();
     var toDelete = {};
@@ -5937,10 +6095,218 @@
       }
     } catch (_) {}
     var idsToRemove = Object.keys(toDelete).filter(Boolean);
+    var removedCount = 0;
     for (var i = 0; i < idsToRemove.length; i++) {
-      await deleteDreamAvatarAsset(idsToRemove[i]);
+      var deleted = await deleteDreamAvatarAssetIfUnreferenced(idsToRemove[i], { excludeStoryId: sid });
+      if (deleted) removedCount++;
     }
-    return idsToRemove.length;
+    return removedCount;
+  }
+
+  function generateDreamAvatarPresetId() {
+    return 'dream_ap_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function normalizeDreamAvatarPresetConfig(raw) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var showAvatars = src.showAvatars === true || src.showAvatars === 'true';
+
+    var avatarShape = cleanDreamAppearanceString(src.avatarShape, 'circle');
+    if (avatarShape !== 'circle' && avatarShape !== 'rounded' && avatarShape !== 'square') {
+      avatarShape = 'circle';
+    }
+
+    var avatarSize = cleanDreamAppearanceString(src.avatarSize, '36px');
+    if (!/^\d+(\.\d+)?(px|rem|em|%)$/i.test(avatarSize)) {
+      avatarSize = '36px';
+    }
+
+    function normalizeRoleAvatar(sourceTypeVal, assetIdVal, urlVal, nameVal, defaultName) {
+      var rawSrc = cleanDreamAppearanceString(sourceTypeVal, '').toLowerCase();
+      var sourceType = (rawSrc === 'upload' || rawSrc === 'url') ? rawSrc : '';
+      var assetId = cleanDreamAppearanceString(assetIdVal, '');
+      var rawUrl = cleanDreamAppearanceString(urlVal, '');
+      // 严格只接受持久化 http/https URL，拒绝临时 blob: URL 或内联 Base64 进入预设字段
+      var remoteUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+      var name = cleanDreamAppearanceString(nameVal, '').slice(0, 80).trim();
+
+      if (!sourceType) {
+        if (assetId) sourceType = 'upload';
+        else if (remoteUrl) sourceType = 'url';
+      }
+
+      if (sourceType === 'upload') {
+        remoteUrl = '';
+        if (!assetId) {
+          sourceType = '';
+          name = '';
+        } else if (!name) {
+          name = defaultName;
+        }
+      } else if (sourceType === 'url') {
+        assetId = '';
+        if (!remoteUrl) {
+          sourceType = '';
+          name = '';
+        } else if (!name) {
+          name = defaultName;
+        }
+      } else {
+        assetId = '';
+        remoteUrl = '';
+        name = '';
+      }
+
+      return {
+        sourceType: sourceType,
+        assetId: assetId,
+        url: remoteUrl,
+        name: name
+      };
+    }
+
+    var userAva = normalizeRoleAvatar(
+      src.userAvatarSourceType,
+      src.userAvatarAssetId,
+      src.userAvatarUrl,
+      src.userAvatarName,
+      '自定义用户头像'
+    );
+    var aiAva = normalizeRoleAvatar(
+      src.aiAvatarSourceType,
+      src.aiAvatarAssetId,
+      src.aiAvatarUrl,
+      src.aiAvatarName,
+      '自定义 AI 头像'
+    );
+
+    return {
+      showAvatars: showAvatars,
+      avatarShape: avatarShape,
+      avatarSize: avatarSize,
+      userAvatarSourceType: userAva.sourceType,
+      userAvatarAssetId: userAva.assetId,
+      userAvatarUrl: userAva.url,
+      userAvatarName: userAva.name,
+      aiAvatarSourceType: aiAva.sourceType,
+      aiAvatarAssetId: aiAva.assetId,
+      aiAvatarUrl: aiAva.url,
+      aiAvatarName: aiAva.name
+    };
+  }
+
+  function normalizeDreamAvatarPresetRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = String(raw.id || '').trim();
+    var name = cleanDreamAppearanceString(raw.name, '').slice(0, 40).trim();
+    if (!id || !name) return null;
+    var now = Date.now();
+    var createdAt = Number(raw.createdAt) || now;
+    var updatedAt = Number(raw.updatedAt) || createdAt;
+    var cfgSource = raw.config && typeof raw.config === 'object' ? raw.config : raw;
+    return {
+      id: id,
+      name: name,
+      schemaVersion: 1,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      config: normalizeDreamAvatarPresetConfig(cfgSource)
+    };
+  }
+
+  function applyDreamAvatarPresetToAppearanceConfig(baseAppearanceConfig, presetOrConfig) {
+    var baseNorm = normalizeLocalDreamAppearanceConfig(baseAppearanceConfig);
+    var cfgSource = presetOrConfig && typeof presetOrConfig === 'object'
+      ? (presetOrConfig.config && typeof presetOrConfig.config === 'object' ? presetOrConfig.config : presetOrConfig)
+      : {};
+    var snap = normalizeDreamAvatarPresetConfig(cfgSource);
+    var merged = deepClone(baseNorm);
+    // 严格仅替换头像相关字段，绝不改动背景、字体、字号、普通气泡、气泡圆角、信息栏、九图异形气泡与高级 CSS
+    merged.showAvatars = snap.showAvatars;
+    merged.avatarShape = snap.avatarShape;
+    merged.avatarSize = snap.avatarSize;
+    merged.userAvatarSourceType = snap.userAvatarSourceType;
+    merged.userAvatarAssetId = snap.userAvatarAssetId;
+    merged.userAvatarUrl = snap.userAvatarUrl;
+    merged.userAvatarName = snap.userAvatarName;
+    merged.aiAvatarSourceType = snap.aiAvatarSourceType;
+    merged.aiAvatarAssetId = snap.aiAvatarAssetId;
+    merged.aiAvatarUrl = snap.aiAvatarUrl;
+    merged.aiAvatarName = snap.aiAvatarName;
+    return normalizeLocalDreamAppearanceConfig(merged);
+  }
+
+  async function listDreamAvatarPresets() {
+    var ids = await readDreamAvatarPresetKey(KEYS.DREAM_AVATAR_PRESET_IDS);
+    if (!Array.isArray(ids) || ids.length === 0) return [];
+    var seen = {};
+    var results = [];
+    for (var i = 0; i < ids.length; i++) {
+      var pid = String(ids[i] || '').trim();
+      if (!pid || seen[pid]) continue;
+      seen[pid] = true;
+      var raw = await readDreamAvatarPresetKey(KEYS.DREAM_AVATAR_PRESET_PREFIX + pid);
+      var norm = normalizeDreamAvatarPresetRecord(raw);
+      if (norm) results.push(norm);
+    }
+    results.sort(function(a, b) {
+      return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+    });
+    return deepClone(results);
+  }
+
+  async function getDreamAvatarPreset(presetId) {
+    var pid = String(presetId || '').trim();
+    if (!pid) return null;
+    var raw = await readDreamAvatarPresetKey(KEYS.DREAM_AVATAR_PRESET_PREFIX + pid);
+    var norm = normalizeDreamAvatarPresetRecord(raw);
+    return norm ? deepClone(norm) : null;
+  }
+
+  async function saveDreamAvatarPreset(params) {
+    var p = params && typeof params === 'object' ? params : {};
+    var name = cleanDreamAppearanceString(p.name, '').slice(0, 40).trim();
+    if (!name) {
+      throw new Error('请输入头像预设名称');
+    }
+    var cfgSource = p.config && typeof p.config === 'object'
+      ? p.config
+      : (p.appearanceConfig && typeof p.appearanceConfig === 'object' ? p.appearanceConfig : {});
+    var snapshot = normalizeDreamAvatarPresetConfig(cfgSource);
+    if (snapshot.userAvatarSourceType === 'upload') {
+      var existingUserAsset = await getDreamAvatarAsset(snapshot.userAvatarAssetId);
+      if (!existingUserAsset || !existingUserAsset.dataUrl) {
+        throw new Error('当前用户本地头像资源未持久保存或已失效，请重新上传后再保存预设');
+      }
+    }
+    if (snapshot.aiAvatarSourceType === 'upload') {
+      var existingAiAsset = await getDreamAvatarAsset(snapshot.aiAvatarAssetId);
+      if (!existingAiAsset || !existingAiAsset.dataUrl) {
+        throw new Error('当前 AI 本地头像资源未持久保存或已失效，请重新上传后再保存预设');
+      }
+    }
+    var now = Date.now();
+    var presetId = generateDreamAvatarPresetId();
+    var record = {
+      id: presetId,
+      name: name,
+      schemaVersion: 1,
+      createdAt: now,
+      updatedAt: now,
+      config: snapshot
+    };
+
+    await writeDreamAvatarPresetKey(KEYS.DREAM_AVATAR_PRESET_PREFIX + presetId, record);
+
+    var existingIds = await readDreamAvatarPresetKey(KEYS.DREAM_AVATAR_PRESET_IDS);
+    var nextIds = Array.isArray(existingIds) ? existingIds.slice() : [];
+    nextIds = nextIds.filter(function(item) {
+      return String(item || '').trim() && String(item || '').trim() !== presetId;
+    });
+    nextIds.unshift(presetId);
+    await writeDreamAvatarPresetKey(KEYS.DREAM_AVATAR_PRESET_IDS, nextIds);
+
+    return deepClone(record);
   }
 
   var _dreamBubbleMemoryFallback = {};
@@ -5970,6 +6336,42 @@
     return Object.keys(seen);
   }
 
+  async function readDreamNineSlicePresetKey(key) {
+    var dbRef = await waitForConfigDB(800);
+    if (dbRef && dbRef.config) {
+      try {
+        var op = function() { return dbRef.config.get(key); };
+        var row = typeof global.runWanWanDBRead === 'function'
+          ? await global.runWanWanDBRead(op)
+          : await op();
+        if (row && row.value !== undefined) {
+          return deepClone(row.value);
+        }
+        return undefined;
+      } catch (err) {
+        console.warn('[AiWorkspaceStorage] readDreamNineSlicePresetKey fallback:', key, err);
+      }
+    }
+    return dbGetConfig(key);
+  }
+
+  async function writeDreamNineSlicePresetKey(key, value) {
+    var payload = deepClone(value);
+    var dbRef = await waitForConfigDB(1200);
+    if (dbRef && dbRef.config) {
+      var op = function() {
+        return dbRef.config.put({ key: key, value: payload });
+      };
+      if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+        await global.runWanWanDBIdempotentWrite(op);
+      } else {
+        await op();
+      }
+      return payload;
+    }
+    return dbPutConfig(key, payload);
+  }
+
   async function isDreamBubbleAssetReferencedByOtherStories(bubbleAssetId, excludeStoryId) {
     var bid = String(bubbleAssetId || '').trim();
     if (!bid) return false;
@@ -5990,6 +6392,55 @@
         }
       }
     } catch (_) {}
+    return false;
+  }
+
+  async function isDreamBubbleAssetReferencedByNineSlicePresets(bubbleAssetId, excludePresetId) {
+    var bid = String(bubbleAssetId || '').trim();
+    if (!bid) return false;
+    var excludePid = String(excludePresetId || '').trim();
+    try {
+      var presetIds = await readDreamNineSlicePresetKey(KEYS.DREAM_NINESLICE_PRESET_IDS);
+      if (Array.isArray(presetIds)) {
+        for (var i = 0; i < presetIds.length; i++) {
+          var pid = String(presetIds[i] || '').trim();
+          if (!pid || (excludePid && pid === excludePid)) continue;
+          var rawPreset = null;
+          try {
+            rawPreset = await readDreamNineSlicePresetKey(KEYS.DREAM_NINESLICE_PRESET_PREFIX + pid);
+          } catch (_) {}
+          if (!rawPreset) continue;
+          var pCfg = rawPreset.config && typeof rawPreset.config === 'object' ? rawPreset.config : rawPreset;
+          var refIds = collectStoryBubbleAssetIds(pCfg);
+          if (refIds.indexOf(bid) !== -1) {
+            return true;
+          }
+          if (Array.isArray(rawPreset.referencedAssetIds) && rawPreset.referencedAssetIds.indexOf(bid) !== -1) {
+            return true;
+          }
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  async function isDreamBubbleAssetReferenced(bubbleAssetId, excludeStoryIdOrOpts) {
+    var bid = String(bubbleAssetId || '').trim();
+    if (!bid) return false;
+    var excludeSid = '';
+    var excludePid = '';
+    if (excludeStoryIdOrOpts && typeof excludeStoryIdOrOpts === 'object') {
+      excludeSid = String(excludeStoryIdOrOpts.excludeStoryId || '').trim();
+      excludePid = String(excludeStoryIdOrOpts.excludePresetId || '').trim();
+    } else if (typeof excludeStoryIdOrOpts === 'string') {
+      excludeSid = excludeStoryIdOrOpts.trim();
+    }
+    if (await isDreamBubbleAssetReferencedByOtherStories(bid, excludeSid)) {
+      return true;
+    }
+    if (await isDreamBubbleAssetReferencedByNineSlicePresets(bid, excludePid)) {
+      return true;
+    }
     return false;
   }
 
@@ -6057,14 +6508,14 @@
     };
     await dbPutConfig(KEYS.DREAM_BUBBLE_INDEX, bubbleIndex);
 
-    return assetRecord;
+    return deepClone(assetRecord);
   }
 
   async function getDreamBubbleAsset(bubbleAssetId) {
     var bid = String(bubbleAssetId || '').trim();
     if (!bid) return null;
     if (_dreamBubbleMemoryFallback[bid] && _dreamBubbleMemoryFallback[bid].dataUrl) {
-      return _dreamBubbleMemoryFallback[bid];
+      return deepClone(_dreamBubbleMemoryFallback[bid]);
     }
     var dbRef = await waitForConfigDB(1000);
     if (dbRef && dbRef.config) {
@@ -6076,7 +6527,7 @@
           : await op();
         if (row && row.value && row.value.dataUrl) {
           _dreamBubbleMemoryFallback[bid] = row.value;
-          return row.value;
+          return deepClone(row.value);
         }
       } catch (err) {
         console.warn('[AiWorkspaceStorage] getDreamBubbleAsset error:', bid, err);
@@ -6111,10 +6562,10 @@
     return true;
   }
 
-  async function deleteDreamBubbleAssetIfUnreferenced(bubbleAssetId, excludeStoryId) {
+  async function deleteDreamBubbleAssetIfUnreferenced(bubbleAssetId, excludeStoryIdOrOpts) {
     var bid = String(bubbleAssetId || '').trim();
     if (!bid) return false;
-    var stillUsed = await isDreamBubbleAssetReferencedByOtherStories(bid, excludeStoryId);
+    var stillUsed = await isDreamBubbleAssetReferenced(bid, excludeStoryIdOrOpts);
     if (stillUsed) return false;
     return deleteDreamBubbleAsset(bid);
   }
@@ -6143,10 +6594,187 @@
     var idsToRemove = Object.keys(toDelete).filter(Boolean);
     var removedCount = 0;
     for (var i = 0; i < idsToRemove.length; i++) {
-      var deleted = await deleteDreamBubbleAssetIfUnreferenced(idsToRemove[i], sid);
+      var deleted = await deleteDreamBubbleAssetIfUnreferenced(idsToRemove[i], { excludeStoryId: sid });
       if (deleted) removedCount++;
     }
     return removedCount;
+  }
+
+  // ===== 织梦九图异形气泡独立预设库（跨故事共享，保存用户与 AI 双方完整配置及 IndexedDB 素材引用） =====
+  function generateDreamNineSlicePresetId() {
+    return 'dream_ns_preset_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function sanitizeDreamNineSliceAssetId(rawVal) {
+    var s = cleanDreamAppearanceString(rawVal, '');
+    if (!s) return '';
+    // 严格拒绝临时 blob: URL、内联 data: URL 或远程 URL 冒充持久素材 ID
+    if (/^(blob:|data:|https?:)/i.test(s)) {
+      return '';
+    }
+    return s;
+  }
+
+  function normalizeDreamNineSlicePresetConfig(raw) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var cleanedInput = Object.assign({}, src, {
+      userBubbleAssetId: sanitizeDreamNineSliceAssetId(src.userBubbleAssetId),
+      userBubbleOriginalAssetId: sanitizeDreamNineSliceAssetId(src.userBubbleOriginalAssetId),
+      aiBubbleAssetId: sanitizeDreamNineSliceAssetId(src.aiBubbleAssetId),
+      aiBubbleOriginalAssetId: sanitizeDreamNineSliceAssetId(src.aiBubbleOriginalAssetId)
+    });
+    var norm = normalizeLocalDreamAppearanceConfig(cleanedInput);
+    return {
+      nineSliceEnabled: !!norm.nineSliceEnabled,
+      userBubbleAssetId: norm.userBubbleAssetId || '',
+      userBubbleAssetName: norm.userBubbleAssetName || '',
+      userBubbleAssetSize: Number(norm.userBubbleAssetSize) || 0,
+      userBubbleAssetWidth: Number(norm.userBubbleAssetWidth) || 0,
+      userBubbleAssetHeight: Number(norm.userBubbleAssetHeight) || 0,
+      userBubbleOriginalAssetId: norm.userBubbleOriginalAssetId || '',
+      userBubbleOriginalWidth: Number(norm.userBubbleOriginalWidth) || 0,
+      userBubbleOriginalHeight: Number(norm.userBubbleOriginalHeight) || 0,
+      userBubbleCropRect: norm.userBubbleCropRect ? deepClone(norm.userBubbleCropRect) : null,
+      userBubbleSlice: norm.userBubbleSlice ? deepClone(norm.userBubbleSlice) : null,
+      userBubblePadding: norm.userBubblePadding ? deepClone(norm.userBubblePadding) : null,
+      aiBubbleAssetId: norm.aiBubbleAssetId || '',
+      aiBubbleAssetName: norm.aiBubbleAssetName || '',
+      aiBubbleAssetSize: Number(norm.aiBubbleAssetSize) || 0,
+      aiBubbleAssetWidth: Number(norm.aiBubbleAssetWidth) || 0,
+      aiBubbleAssetHeight: Number(norm.aiBubbleAssetHeight) || 0,
+      aiBubbleOriginalAssetId: norm.aiBubbleOriginalAssetId || '',
+      aiBubbleOriginalWidth: Number(norm.aiBubbleOriginalWidth) || 0,
+      aiBubbleOriginalHeight: Number(norm.aiBubbleOriginalHeight) || 0,
+      aiBubbleCropRect: norm.aiBubbleCropRect ? deepClone(norm.aiBubbleCropRect) : null,
+      aiBubbleSlice: norm.aiBubbleSlice ? deepClone(norm.aiBubbleSlice) : null,
+      aiBubblePadding: norm.aiBubblePadding ? deepClone(norm.aiBubblePadding) : null
+    };
+  }
+
+  function normalizeDreamNineSlicePresetRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = String(raw.id || '').trim();
+    var name = cleanDreamAppearanceString(raw.name, '').slice(0, 40).trim();
+    if (!id || !name) return null;
+    var now = Date.now();
+    var createdAt = Number(raw.createdAt) || now;
+    var updatedAt = Number(raw.updatedAt) || createdAt;
+    var cfgSource = raw.config && typeof raw.config === 'object' ? raw.config : raw;
+    var normCfg = normalizeDreamNineSlicePresetConfig(cfgSource);
+    return {
+      id: id,
+      name: name,
+      schemaVersion: 1,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      referencedAssetIds: collectStoryBubbleAssetIds(normCfg),
+      config: normCfg
+    };
+  }
+
+  function applyDreamNineSlicePresetToAppearanceConfig(baseAppearanceConfig, presetOrConfig) {
+    var baseNorm = normalizeLocalDreamAppearanceConfig(baseAppearanceConfig);
+    var cfgSource = presetOrConfig && typeof presetOrConfig === 'object'
+      ? (presetOrConfig.config && typeof presetOrConfig.config === 'object' ? presetOrConfig.config : presetOrConfig)
+      : {};
+    var snap = normalizeDreamNineSlicePresetConfig(cfgSource);
+    var merged = deepClone(baseNorm);
+    // 严格仅替换九图异形气泡相关字段，绝不改动普通消息气泡、字体、背景、头像与自定义 CSS
+    merged.nineSliceEnabled = !!snap.nineSliceEnabled;
+    merged.userBubbleAssetId = snap.userBubbleAssetId;
+    merged.userBubbleAssetName = snap.userBubbleAssetName;
+    merged.userBubbleAssetSize = snap.userBubbleAssetSize;
+    merged.userBubbleAssetWidth = snap.userBubbleAssetWidth;
+    merged.userBubbleAssetHeight = snap.userBubbleAssetHeight;
+    merged.userBubbleOriginalAssetId = snap.userBubbleOriginalAssetId;
+    merged.userBubbleOriginalWidth = snap.userBubbleOriginalWidth;
+    merged.userBubbleOriginalHeight = snap.userBubbleOriginalHeight;
+    merged.userBubbleCropRect = snap.userBubbleCropRect ? deepClone(snap.userBubbleCropRect) : null;
+    merged.userBubbleSlice = snap.userBubbleSlice ? deepClone(snap.userBubbleSlice) : null;
+    merged.userBubblePadding = snap.userBubblePadding ? deepClone(snap.userBubblePadding) : null;
+    merged.aiBubbleAssetId = snap.aiBubbleAssetId;
+    merged.aiBubbleAssetName = snap.aiBubbleAssetName;
+    merged.aiBubbleAssetSize = snap.aiBubbleAssetSize;
+    merged.aiBubbleAssetWidth = snap.aiBubbleAssetWidth;
+    merged.aiBubbleAssetHeight = snap.aiBubbleAssetHeight;
+    merged.aiBubbleOriginalAssetId = snap.aiBubbleOriginalAssetId;
+    merged.aiBubbleOriginalWidth = snap.aiBubbleOriginalWidth;
+    merged.aiBubbleOriginalHeight = snap.aiBubbleOriginalHeight;
+    merged.aiBubbleCropRect = snap.aiBubbleCropRect ? deepClone(snap.aiBubbleCropRect) : null;
+    merged.aiBubbleSlice = snap.aiBubbleSlice ? deepClone(snap.aiBubbleSlice) : null;
+    merged.aiBubblePadding = snap.aiBubblePadding ? deepClone(snap.aiBubblePadding) : null;
+    return normalizeLocalDreamAppearanceConfig(merged);
+  }
+
+  async function listDreamNineSlicePresets() {
+    var ids = await readDreamNineSlicePresetKey(KEYS.DREAM_NINESLICE_PRESET_IDS);
+    if (!Array.isArray(ids) || ids.length === 0) return [];
+    var seen = {};
+    var results = [];
+    for (var i = 0; i < ids.length; i++) {
+      var pid = String(ids[i] || '').trim();
+      if (!pid || seen[pid]) continue;
+      seen[pid] = true;
+      var raw = await readDreamNineSlicePresetKey(KEYS.DREAM_NINESLICE_PRESET_PREFIX + pid);
+      var norm = normalizeDreamNineSlicePresetRecord(raw);
+      if (norm) results.push(norm);
+    }
+    results.sort(function(a, b) {
+      return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+    });
+    return deepClone(results);
+  }
+
+  async function getDreamNineSlicePreset(presetId) {
+    var pid = String(presetId || '').trim();
+    if (!pid) return null;
+    var raw = await readDreamNineSlicePresetKey(KEYS.DREAM_NINESLICE_PRESET_PREFIX + pid);
+    var norm = normalizeDreamNineSlicePresetRecord(raw);
+    return norm ? deepClone(norm) : null;
+  }
+
+  async function saveDreamNineSlicePreset(params) {
+    var p = params && typeof params === 'object' ? params : {};
+    var name = cleanDreamAppearanceString(p.name, '').slice(0, 40).trim();
+    if (!name) {
+      throw new Error('请输入九图气泡预设名称');
+    }
+    var cfgSource = p.config && typeof p.config === 'object'
+      ? p.config
+      : (p.appearanceConfig && typeof p.appearanceConfig === 'object' ? p.appearanceConfig : {});
+    var snapshot = normalizeDreamNineSlicePresetConfig(cfgSource);
+    var refIds = collectStoryBubbleAssetIds(snapshot);
+    // 校验所有引用的原图与裁剪结果均已持久化存在于 IndexedDB（禁止仅保存失效 ID 或 Blob URL）
+    for (var i = 0; i < refIds.length; i++) {
+      var bid = refIds[i];
+      var existingAsset = await getDreamBubbleAsset(bid);
+      if (!existingAsset || !existingAsset.dataUrl || String(existingAsset.dataUrl).indexOf('data:image/') !== 0) {
+        throw new Error('九图气泡关联的本地图片素材未持久保存或已失效，请重新上传后再保存预设');
+      }
+    }
+    var now = Date.now();
+    var presetId = generateDreamNineSlicePresetId();
+    var record = {
+      id: presetId,
+      name: name,
+      schemaVersion: 1,
+      createdAt: now,
+      updatedAt: now,
+      referencedAssetIds: refIds,
+      config: snapshot
+    };
+
+    await writeDreamNineSlicePresetKey(KEYS.DREAM_NINESLICE_PRESET_PREFIX + presetId, record);
+
+    var existingIds = await readDreamNineSlicePresetKey(KEYS.DREAM_NINESLICE_PRESET_IDS);
+    var nextIds = Array.isArray(existingIds) ? existingIds.slice() : [];
+    nextIds = nextIds.filter(function(item) {
+      return String(item || '').trim() && String(item || '').trim() !== presetId;
+    });
+    nextIds.unshift(presetId);
+    await writeDreamNineSlicePresetKey(KEYS.DREAM_NINESLICE_PRESET_IDS, nextIds);
+
+    return deepClone(record);
   }
 
   // ===== 织梦普通消息气泡预设库（独立持久化于 IndexedDB，仅包含普通气泡样式参数快照） =====
@@ -6355,6 +6983,194 @@
     return deepClone(record);
   }
 
+  // ===== 织梦高级美化（自定义 CSS）独立预设库（跨故事共享，严格隔离，仅覆盖 customCss） =====
+  function generateDreamCssPresetId() {
+    return 'dream_css_preset_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function normalizeDreamCssPresetName(rawName) {
+    if (rawName === undefined || rawName === null) return '';
+    var trimmed = String(rawName).trim();
+    if (!trimmed || trimmed === 'undefined' || trimmed === 'null' || trimmed === '[object Object]') {
+      return '';
+    }
+    return trimmed.slice(0, 40).trim();
+  }
+
+  function normalizeDreamCssPresetConfig(raw) {
+    var rawCss = '';
+    if (typeof raw === 'string') {
+      rawCss = raw;
+    } else if (raw && typeof raw === 'object') {
+      if (raw.customCss !== undefined && raw.customCss !== null) {
+        rawCss = raw.customCss;
+      } else if (raw.css !== undefined && raw.css !== null) {
+        rawCss = raw.css;
+      }
+    }
+    var cleanCss = sanitizeDreamCustomCssText(rawCss);
+    return {
+      customCss: cleanCss
+    };
+  }
+
+  function normalizeDreamCssPresetRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = String(raw.id || '').trim();
+    var name = normalizeDreamCssPresetName(raw.name);
+    if (!id || !name) return null;
+    var cfgSource = raw.config && typeof raw.config === 'object'
+      ? raw.config
+      : { customCss: raw.customCss !== undefined ? raw.customCss : raw.css };
+    var config = normalizeDreamCssPresetConfig(cfgSource);
+    if (!config.customCss) return null;
+    var now = Date.now();
+    return {
+      id: id,
+      name: name,
+      schemaVersion: 1,
+      createdAt: Number(raw.createdAt) || now,
+      updatedAt: Number(raw.updatedAt) || Number(raw.createdAt) || now,
+      config: config
+    };
+  }
+
+  function applyDreamCssPresetToAppearanceConfig(baseAppearanceConfig, presetOrConfig) {
+    var baseNorm = normalizeLocalDreamAppearanceConfig(baseAppearanceConfig);
+    var cfgSource = presetOrConfig && typeof presetOrConfig === 'object'
+      ? (presetOrConfig.config && typeof presetOrConfig.config === 'object' ? presetOrConfig.config : presetOrConfig)
+      : presetOrConfig;
+    var snap = normalizeDreamCssPresetConfig(cfgSource);
+    var merged = deepClone(baseNorm);
+    merged.customCss = snap.customCss;
+    return normalizeLocalDreamAppearanceConfig(merged);
+  }
+
+  async function readDreamCssPresetKey(key) {
+    var dbRef = await waitForConfigDB(800);
+    if (dbRef && dbRef.config) {
+      try {
+        var op = function() { return dbRef.config.get(key); };
+        var row = typeof global.runWanWanDBRead === 'function'
+          ? await global.runWanWanDBRead(op)
+          : await op();
+        if (row && row.value !== undefined) {
+          return deepClone(row.value);
+        }
+        return undefined;
+      } catch (err) {
+        console.warn('[AiWorkspaceStorage] readDreamCssPresetKey fallback:', key, err);
+      }
+    }
+    return dbGetConfig(key);
+  }
+
+  async function writeDreamCssPresetKey(key, value) {
+    var payload = deepClone(value);
+    var dbRef = await waitForConfigDB(1200);
+    if (dbRef && dbRef.config) {
+      var op = function() {
+        return dbRef.config.put({ key: key, value: payload });
+      };
+      if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+        await global.runWanWanDBIdempotentWrite(op);
+      } else {
+        await op();
+      }
+      return payload;
+    }
+    return dbPutConfig(key, payload);
+  }
+
+  async function listDreamCssPresets() {
+    var ids = await readDreamCssPresetKey(KEYS.DREAM_CSS_PRESET_IDS);
+    if (!Array.isArray(ids) || ids.length === 0) return [];
+    var seen = {};
+    var results = [];
+    for (var i = 0; i < ids.length; i++) {
+      var pid = String(ids[i] || '').trim();
+      if (!pid || seen[pid]) continue;
+      seen[pid] = true;
+      var raw = await readDreamCssPresetKey(KEYS.DREAM_CSS_PRESET_PREFIX + pid);
+      var norm = normalizeDreamCssPresetRecord(raw);
+      if (norm) results.push(norm);
+    }
+    results.sort(function(a, b) {
+      return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+    });
+    return deepClone(results);
+  }
+
+  async function getDreamCssPreset(presetId) {
+    var pid = String(presetId || '').trim();
+    if (!pid) return null;
+    var raw = await readDreamCssPresetKey(KEYS.DREAM_CSS_PRESET_PREFIX + pid);
+    var norm = normalizeDreamCssPresetRecord(raw);
+    return norm ? deepClone(norm) : null;
+  }
+
+  async function saveDreamCssPreset(params) {
+    var p = params && typeof params === 'object' ? params : {};
+    var name = normalizeDreamCssPresetName(p.name);
+    if (!name) {
+      throw new Error('请输入 CSS 预设名称');
+    }
+
+    var rawCss = '';
+    if (p.customCss !== undefined && p.customCss !== null) {
+      rawCss = String(p.customCss);
+    } else if (p.css !== undefined && p.css !== null) {
+      rawCss = String(p.css);
+    } else if (p.config && typeof p.config === 'object' && p.config.customCss !== undefined && p.config.customCss !== null) {
+      rawCss = String(p.config.customCss);
+    } else if (p.appearanceConfig && typeof p.appearanceConfig === 'object' && p.appearanceConfig.customCss !== undefined && p.appearanceConfig.customCss !== null) {
+      rawCss = String(p.appearanceConfig.customCss);
+    }
+
+    if (!rawCss.trim()) {
+      throw new Error('自定义 CSS 内容不能为空，请先填写有效 CSS');
+    }
+
+    var snapshot = normalizeDreamCssPresetConfig({ customCss: rawCss });
+    if (!snapshot.customCss) {
+      throw new Error('自定义 CSS 内容无效或已被安全过滤为空，无法保存预设');
+    }
+
+    var existingList = await listDreamCssPresets();
+    var nameLower = name.toLowerCase();
+    for (var i = 0; i < existingList.length; i++) {
+      var existing = existingList[i];
+      if (existing && String(existing.name || '').trim().toLowerCase() === nameLower) {
+        throw new Error('已存在同名 CSS 预设「' + name + '」，请更换名称');
+      }
+    }
+
+    var now = Date.now();
+    var presetId = generateDreamCssPresetId();
+    var record = {
+      id: presetId,
+      name: name,
+      schemaVersion: 1,
+      createdAt: now,
+      updatedAt: now,
+      config: {
+        customCss: String(snapshot.customCss)
+      }
+    };
+
+    await writeDreamCssPresetKey(KEYS.DREAM_CSS_PRESET_PREFIX + presetId, record);
+
+    var existingIds = await readDreamCssPresetKey(KEYS.DREAM_CSS_PRESET_IDS);
+    var nextIds = Array.isArray(existingIds) ? existingIds.slice() : [];
+    nextIds = nextIds.filter(function(item) {
+      return String(item || '').trim() && String(item || '').trim() !== presetId;
+    });
+    nextIds.unshift(presetId);
+    await writeDreamCssPresetKey(KEYS.DREAM_CSS_PRESET_IDS, nextIds);
+
+    return deepClone(record);
+  }
+
   async function saveDreamFontAsset(params) {
     var p = params && typeof params === 'object' ? params : {};
     var storyId = String(p.storyId || '').trim();
@@ -6489,6 +7305,63 @@
     return true;
   }
 
+  async function isDreamFontAssetReferenced(fontAssetId, options) {
+    var fid = String(fontAssetId || '').trim();
+    if (!fid) return false;
+    var opts = options && typeof options === 'object' ? options : {};
+    var excludeSid = String(opts.excludeStoryId || '').trim();
+    var excludePid = String(opts.excludePresetId || '').trim();
+
+    try {
+      var storyIds = await listDreamStoryIds();
+      for (var i = 0; i < storyIds.length; i++) {
+        var sid = String(storyIds[i] || '').trim();
+        if (!sid || (excludeSid && sid === excludeSid)) continue;
+        var st = null;
+        try {
+          st = await dbGetConfig(KEYS.DREAM_STORY_PREFIX + sid);
+        } catch (_) {}
+        var stFid = st && st.appearanceConfig && st.appearanceConfig.fontAssetId
+          ? String(st.appearanceConfig.fontAssetId).trim()
+          : '';
+        if (stFid === fid) {
+          return true;
+        }
+      }
+    } catch (_) {}
+
+    try {
+      var presetIds = await readDreamFontPresetKey(KEYS.DREAM_FONT_PRESET_IDS);
+      if (Array.isArray(presetIds)) {
+        for (var j = 0; j < presetIds.length; j++) {
+          var pid = String(presetIds[j] || '').trim();
+          if (!pid || (excludePid && pid === excludePid)) continue;
+          var rawPreset = null;
+          try {
+            rawPreset = await readDreamFontPresetKey(KEYS.DREAM_FONT_PRESET_PREFIX + pid);
+          } catch (_) {}
+          var pCfg = rawPreset && rawPreset.config && typeof rawPreset.config === 'object'
+            ? rawPreset.config
+            : rawPreset;
+          var pFid = pCfg && pCfg.fontAssetId ? String(pCfg.fontAssetId).trim() : '';
+          if (pFid === fid) {
+            return true;
+          }
+        }
+      }
+    } catch (_) {}
+
+    return false;
+  }
+
+  async function deleteDreamFontAssetIfUnreferenced(fontAssetId, options) {
+    var fid = String(fontAssetId || '').trim();
+    if (!fid) return false;
+    var stillUsed = await isDreamFontAssetReferenced(fid, options);
+    if (stillUsed) return false;
+    return deleteDreamFontAsset(fid);
+  }
+
   async function deleteDreamFontAssetsByStoryId(storyId, extraFontAssetId) {
     var sid = String(storyId || '').trim();
     var toDelete = {};
@@ -6507,10 +7380,628 @@
       }
     } catch (_) {}
     var idsToRemove = Object.keys(toDelete).filter(Boolean);
+    var removedCount = 0;
     for (var i = 0; i < idsToRemove.length; i++) {
-      await deleteDreamFontAsset(idsToRemove[i]);
+      var deleted = await deleteDreamFontAssetIfUnreferenced(idsToRemove[i], { excludeStoryId: sid });
+      if (deleted) removedCount++;
     }
-    return idsToRemove.length;
+    return removedCount;
+  }
+
+  // ===== 织梦字体预设库（跨故事共享，IndexedDB 持久化，仅含正文字体配置快照） =====
+  function generateDreamFontPresetId() {
+    return 'dream_font_preset_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function normalizeDreamFontPresetConfig(raw) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var rawSourceType = cleanDreamAppearanceString(src.fontSourceType, '').toLowerCase();
+    var fontSourceType = (rawSourceType === 'upload' || rawSourceType === 'url') ? rawSourceType : '';
+    var fontName = cleanDreamAppearanceString(src.fontName, '').slice(0, 80).trim();
+    var fontAssetId = cleanDreamAppearanceString(src.fontAssetId, '');
+    var rawUrl = cleanDreamAppearanceString(src.fontUrl, '');
+    // 严格禁止保存临时 Blob URL 或 DataURL 作为远程字体 URL
+    var fontUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+    var fontFormat = cleanDreamAppearanceString(src.fontFormat, '').toLowerCase();
+    if (['truetype', 'opentype', 'woff', 'woff2'].indexOf(fontFormat) === -1) {
+      fontFormat = '';
+    }
+    var fontFamily = cleanDreamAppearanceString(src.fontFamily, '').slice(0, 160).trim();
+
+    if (!fontSourceType) {
+      if (fontAssetId) {
+        fontSourceType = 'upload';
+      } else if (fontUrl) {
+        fontSourceType = 'url';
+      }
+    }
+
+    if (fontSourceType === 'upload') {
+      fontUrl = '';
+      if (!fontAssetId) {
+        fontSourceType = '';
+        fontName = '';
+        fontFormat = '';
+        fontFamily = '';
+      } else if (!fontName) {
+        fontName = '本地字体';
+      }
+    } else if (fontSourceType === 'url') {
+      fontAssetId = '';
+      if (!fontUrl) {
+        fontSourceType = '';
+        fontName = '';
+        fontFormat = '';
+        fontFamily = '';
+      } else if (!fontName) {
+        fontName = '远程字体';
+      }
+    } else {
+      fontAssetId = '';
+      fontUrl = '';
+      fontFormat = '';
+      fontFamily = '';
+      fontName = fontName || '默认系统字体';
+    }
+
+    return {
+      fontSourceType: fontSourceType,
+      fontName: fontName,
+      fontAssetId: fontAssetId,
+      fontUrl: fontUrl,
+      fontFormat: fontFormat,
+      fontFamily: fontFamily
+    };
+  }
+
+  function normalizeDreamFontPresetRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = String(raw.id || '').trim();
+    var name = cleanDreamAppearanceString(raw.name, '').slice(0, 40).trim();
+    if (!id || !name) return null;
+    var now = Date.now();
+    var createdAt = Number(raw.createdAt) || now;
+    var updatedAt = Number(raw.updatedAt) || createdAt;
+    var cfgSource = raw.config && typeof raw.config === 'object' ? raw.config : raw;
+    return {
+      id: id,
+      name: name,
+      schemaVersion: 1,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      config: normalizeDreamFontPresetConfig(cfgSource)
+    };
+  }
+
+  function applyDreamFontPresetToAppearanceConfig(baseAppearanceConfig, presetOrConfig) {
+    var baseNorm = normalizeLocalDreamAppearanceConfig(baseAppearanceConfig);
+    var cfgSource = presetOrConfig && typeof presetOrConfig === 'object'
+      ? (presetOrConfig.config && typeof presetOrConfig.config === 'object' ? presetOrConfig.config : presetOrConfig)
+      : {};
+    var snap = normalizeDreamFontPresetConfig(cfgSource);
+    var merged = deepClone(baseNorm);
+    // 严格仅替换正文字体相关字段，绝不改动字号、背景、头像、消息气泡、九图异形气泡与自定义 CSS
+    merged.fontSourceType = snap.fontSourceType;
+    merged.fontName = snap.fontSourceType ? snap.fontName : '';
+    merged.fontAssetId = snap.fontAssetId;
+    merged.fontUrl = snap.fontUrl;
+    merged.fontFormat = snap.fontFormat;
+    merged.fontFamily = snap.fontFamily;
+    return normalizeLocalDreamAppearanceConfig(merged);
+  }
+
+  async function readDreamFontPresetKey(key) {
+    var dbRef = await waitForConfigDB(800);
+    if (dbRef && dbRef.config) {
+      try {
+        var op = function() { return dbRef.config.get(key); };
+        var row = typeof global.runWanWanDBRead === 'function'
+          ? await global.runWanWanDBRead(op)
+          : await op();
+        if (row && row.value !== undefined) {
+          return deepClone(row.value);
+        }
+        return undefined;
+      } catch (err) {
+        console.warn('[AiWorkspaceStorage] readDreamFontPresetKey fallback:', key, err);
+      }
+    }
+    return dbGetConfig(key);
+  }
+
+  async function writeDreamFontPresetKey(key, value) {
+    var payload = deepClone(value);
+    var dbRef = await waitForConfigDB(1200);
+    if (dbRef && dbRef.config) {
+      var op = function() {
+        return dbRef.config.put({ key: key, value: payload });
+      };
+      if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+        await global.runWanWanDBIdempotentWrite(op);
+      } else {
+        await op();
+      }
+      return payload;
+    }
+    return dbPutConfig(key, payload);
+  }
+
+  async function listDreamFontPresets() {
+    var ids = await readDreamFontPresetKey(KEYS.DREAM_FONT_PRESET_IDS);
+    if (!Array.isArray(ids) || ids.length === 0) return [];
+    var seen = {};
+    var results = [];
+    for (var i = 0; i < ids.length; i++) {
+      var pid = String(ids[i] || '').trim();
+      if (!pid || seen[pid]) continue;
+      seen[pid] = true;
+      var raw = await readDreamFontPresetKey(KEYS.DREAM_FONT_PRESET_PREFIX + pid);
+      var norm = normalizeDreamFontPresetRecord(raw);
+      if (norm) results.push(norm);
+    }
+    results.sort(function(a, b) {
+      return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+    });
+    return deepClone(results);
+  }
+
+  async function getDreamFontPreset(presetId) {
+    var pid = String(presetId || '').trim();
+    if (!pid) return null;
+    var raw = await readDreamFontPresetKey(KEYS.DREAM_FONT_PRESET_PREFIX + pid);
+    var norm = normalizeDreamFontPresetRecord(raw);
+    return norm ? deepClone(norm) : null;
+  }
+
+  async function saveDreamFontPreset(params) {
+    var p = params && typeof params === 'object' ? params : {};
+    var name = cleanDreamAppearanceString(p.name, '').slice(0, 40).trim();
+    if (!name) {
+      throw new Error('请输入字体预设名称');
+    }
+    var cfgSource = p.config && typeof p.config === 'object'
+      ? p.config
+      : (p.appearanceConfig && typeof p.appearanceConfig === 'object' ? p.appearanceConfig : {});
+    var snapshot = normalizeDreamFontPresetConfig(cfgSource);
+    if (snapshot.fontSourceType === 'upload') {
+      var existingAsset = await getDreamFontAsset(snapshot.fontAssetId);
+      if (!existingAsset || !existingAsset.dataUrl) {
+        throw new Error('当前本地字体资源未持久保存或已失效，请重新上传字体后再保存预设');
+      }
+    }
+    var now = Date.now();
+    var presetId = generateDreamFontPresetId();
+    var record = {
+      id: presetId,
+      name: name,
+      schemaVersion: 1,
+      createdAt: now,
+      updatedAt: now,
+      config: snapshot
+    };
+
+    await writeDreamFontPresetKey(KEYS.DREAM_FONT_PRESET_PREFIX + presetId, record);
+
+    var existingIds = await readDreamFontPresetKey(KEYS.DREAM_FONT_PRESET_IDS);
+    var nextIds = Array.isArray(existingIds) ? existingIds.slice() : [];
+    nextIds = nextIds.filter(function(item) {
+      return String(item || '').trim() && String(item || '').trim() !== presetId;
+    });
+    nextIds.unshift(presetId);
+    await writeDreamFontPresetKey(KEYS.DREAM_FONT_PRESET_IDS, nextIds);
+
+    return deepClone(record);
+  }
+
+  // ===== 织梦聊天背景图片持久化资源与独立背景预设库（IndexedDB 存储，跨故事/预设引用保护） =====
+  function generateDreamBgAssetId(storyId) {
+    var cleanSid = String(storyId || 'story').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'story';
+    return 'dream_bg_' + cleanSid + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function generateDreamBgPresetId() {
+    return 'dream_bg_preset_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  async function saveDreamBgAsset(params) {
+    var p = params && typeof params === 'object' ? params : {};
+    var storyId = String(p.storyId || '').trim();
+    var bgId = String(p.id || '').trim() || generateDreamBgAssetId(storyId);
+    var fileName = cleanDreamAppearanceString(p.fileName || p.originalName, '聊天背景图片').slice(0, 80).trim();
+    var mimeType = cleanDreamAppearanceString(p.mimeType, 'image/png');
+    var dataUrl = String(p.dataUrl || '').trim();
+    if (!dataUrl || dataUrl.indexOf('data:image/') !== 0) {
+      throw new Error('背景图片数据无效，无法保存到本地资源库');
+    }
+    var now = Date.now();
+    var assetRecord = {
+      id: bgId,
+      storyId: storyId,
+      fileName: fileName,
+      mimeType: mimeType,
+      size: Number(p.size) || dataUrl.length,
+      dataUrl: dataUrl,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    _dreamBgMemoryFallback[bgId] = assetRecord;
+
+    // 直接写入 IndexedDB (db.config)，绝不将背景图片 Base64 写入 localStorage
+    var dbRef = await waitForConfigDB(1200);
+    if (dbRef && dbRef.config) {
+      var key = KEYS.DREAM_BG_ASSET_PREFIX + bgId;
+      var op = function() {
+        return dbRef.config.put({ key: key, value: assetRecord });
+      };
+      if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+        await global.runWanWanDBIdempotentWrite(op);
+      } else {
+        await op();
+      }
+    }
+
+    var bgIndex = (await dbGetConfig(KEYS.DREAM_BG_INDEX)) || {};
+    if (typeof bgIndex !== 'object' || Array.isArray(bgIndex)) {
+      bgIndex = {};
+    }
+    bgIndex[bgId] = {
+      id: bgId,
+      storyId: storyId,
+      fileName: fileName,
+      mimeType: mimeType,
+      size: assetRecord.size,
+      createdAt: now
+    };
+    await dbPutConfig(KEYS.DREAM_BG_INDEX, bgIndex);
+
+    return deepClone(assetRecord);
+  }
+
+  async function getDreamBgAsset(bgAssetId) {
+    var bid = String(bgAssetId || '').trim();
+    if (!bid) return null;
+    if (_dreamBgMemoryFallback[bid] && _dreamBgMemoryFallback[bid].dataUrl) {
+      return deepClone(_dreamBgMemoryFallback[bid]);
+    }
+    var dbRef = await waitForConfigDB(1000);
+    if (dbRef && dbRef.config) {
+      try {
+        var key = KEYS.DREAM_BG_ASSET_PREFIX + bid;
+        var op = function() { return dbRef.config.get(key); };
+        var row = typeof global.runWanWanDBRead === 'function'
+          ? await global.runWanWanDBRead(op)
+          : await op();
+        if (row && row.value && row.value.dataUrl) {
+          _dreamBgMemoryFallback[bid] = row.value;
+          return deepClone(row.value);
+        }
+      } catch (err) {
+        console.warn('[AiWorkspaceStorage] getDreamBgAsset error:', bid, err);
+      }
+    }
+    return null;
+  }
+
+  async function deleteDreamBgAsset(bgAssetId) {
+    var bid = String(bgAssetId || '').trim();
+    if (!bid) return false;
+    delete _dreamBgMemoryFallback[bid];
+    var dbRef = await waitForConfigDB(1000);
+    if (dbRef && dbRef.config) {
+      try {
+        var key = KEYS.DREAM_BG_ASSET_PREFIX + bid;
+        var op = function() { return dbRef.config.delete(key); };
+        if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+          await global.runWanWanDBIdempotentWrite(op);
+        } else {
+          await op();
+        }
+      } catch (_) {}
+    }
+    try {
+      var bgIndex = await dbGetConfig(KEYS.DREAM_BG_INDEX);
+      if (bgIndex && typeof bgIndex === 'object' && bgIndex[bid]) {
+        delete bgIndex[bid];
+        await dbPutConfig(KEYS.DREAM_BG_INDEX, bgIndex);
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  async function isDreamBgAssetReferenced(bgAssetId, options) {
+    var bid = String(bgAssetId || '').trim();
+    if (!bid) return false;
+    var opts = options && typeof options === 'object' ? options : {};
+    var excludeSid = String(opts.excludeStoryId || '').trim();
+    var excludePid = String(opts.excludePresetId || '').trim();
+
+    try {
+      var storyIds = await listDreamStoryIds();
+      for (var i = 0; i < storyIds.length; i++) {
+        var sid = String(storyIds[i] || '').trim();
+        if (!sid || (excludeSid && sid === excludeSid)) continue;
+        var st = null;
+        try {
+          st = await dbGetConfig(KEYS.DREAM_STORY_PREFIX + sid);
+        } catch (_) {}
+        var stBid = st && st.appearanceConfig && st.appearanceConfig.backgroundImageAssetId
+          ? String(st.appearanceConfig.backgroundImageAssetId).trim()
+          : '';
+        if (stBid === bid) {
+          return true;
+        }
+      }
+    } catch (_) {}
+
+    try {
+      var presetIds = await readDreamBgPresetKey(KEYS.DREAM_BG_PRESET_IDS);
+      if (Array.isArray(presetIds)) {
+        for (var j = 0; j < presetIds.length; j++) {
+          var pid = String(presetIds[j] || '').trim();
+          if (!pid || (excludePid && pid === excludePid)) continue;
+          var rawPreset = null;
+          try {
+            rawPreset = await readDreamBgPresetKey(KEYS.DREAM_BG_PRESET_PREFIX + pid);
+          } catch (_) {}
+          var pCfg = rawPreset && rawPreset.config && typeof rawPreset.config === 'object'
+            ? rawPreset.config
+            : rawPreset;
+          var pBid = pCfg && pCfg.backgroundImageAssetId ? String(pCfg.backgroundImageAssetId).trim() : '';
+          if (pBid === bid) {
+            return true;
+          }
+        }
+      }
+    } catch (_) {}
+
+    return false;
+  }
+
+  async function deleteDreamBgAssetIfUnreferenced(bgAssetId, options) {
+    var bid = String(bgAssetId || '').trim();
+    if (!bid) return false;
+    var stillUsed = await isDreamBgAssetReferenced(bid, options);
+    if (stillUsed) return false;
+    return deleteDreamBgAsset(bid);
+  }
+
+  async function deleteDreamBgAssetsByStoryId(storyId, extraBgAssetId) {
+    var sid = String(storyId || '').trim();
+    var toDelete = {};
+    if (extraBgAssetId) {
+      toDelete[String(extraBgAssetId).trim()] = true;
+    }
+    try {
+      var bgIndex = await dbGetConfig(KEYS.DREAM_BG_INDEX);
+      if (bgIndex && typeof bgIndex === 'object') {
+        Object.keys(bgIndex).forEach(function(bid) {
+          var item = bgIndex[bid];
+          if (item && sid && String(item.storyId || '').trim() === sid) {
+            toDelete[bid] = true;
+          }
+        });
+      }
+    } catch (_) {}
+    var idsToRemove = Object.keys(toDelete).filter(Boolean);
+    var removedCount = 0;
+    for (var i = 0; i < idsToRemove.length; i++) {
+      var deleted = await deleteDreamBgAssetIfUnreferenced(idsToRemove[i], { excludeStoryId: sid });
+      if (deleted) removedCount++;
+    }
+    return removedCount;
+  }
+
+  function sanitizeDreamBgPresetColor(rawVal) {
+    var s = cleanDreamAppearanceString(rawVal, '');
+    if (!s) return '';
+    if (/^(data:|blob:|https?:)/i.test(s) || /url\s*\(/i.test(s)) {
+      return '';
+    }
+    return s.length > 80 ? s.slice(0, 80).trim() : s;
+  }
+
+  function normalizeDreamBgPresetConfig(raw) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var backgroundColor = sanitizeDreamBgPresetColor(src.backgroundColor);
+
+    var rawOpacity = src.bgOpacity !== undefined && src.bgOpacity !== null && src.bgOpacity !== ''
+      ? Number(src.bgOpacity)
+      : 1;
+    var bgOpacity = Number.isFinite(rawOpacity) ? Math.max(0, Math.min(1, rawOpacity)) : 1;
+
+    var bgDisplayMode = cleanDreamAppearanceString(src.bgDisplayMode, 'cover');
+    if (bgDisplayMode !== 'cover' && bgDisplayMode !== 'contain' && bgDisplayMode !== 'repeat' && bgDisplayMode !== 'center') {
+      bgDisplayMode = 'cover';
+    }
+
+    var rawSourceType = cleanDreamAppearanceString(src.backgroundImageSourceType, '').toLowerCase();
+    var sourceType = (rawSourceType === 'upload' || rawSourceType === 'url') ? rawSourceType : '';
+    var assetId = cleanDreamAppearanceString(src.backgroundImageAssetId, '');
+    var imageName = cleanDreamAppearanceString(src.backgroundImageName, '').slice(0, 80).trim();
+    var rawUrl = cleanDreamAppearanceString(
+      src.backgroundImageUrl !== undefined ? src.backgroundImageUrl : src.backgroundImage,
+      ''
+    );
+    // 严格只接受持久化远程 http/https URL，拒绝临时 blob: URL、页面临时路径或内联 Base64 进入预设字段
+    var remoteUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+
+    if (!sourceType) {
+      if (assetId) {
+        sourceType = 'upload';
+      } else if (remoteUrl) {
+        sourceType = 'url';
+      }
+    }
+
+    if (sourceType === 'upload') {
+      remoteUrl = '';
+      if (!assetId) {
+        sourceType = '';
+        imageName = '';
+      } else if (!imageName) {
+        imageName = '本地背景图片';
+      }
+    } else if (sourceType === 'url') {
+      assetId = '';
+      imageName = '';
+      if (!remoteUrl) {
+        sourceType = '';
+      }
+    } else {
+      assetId = '';
+      imageName = '';
+      remoteUrl = '';
+    }
+
+    return {
+      backgroundColor: backgroundColor,
+      backgroundImageSourceType: sourceType,
+      backgroundImageAssetId: assetId,
+      backgroundImageName: imageName,
+      backgroundImageUrl: remoteUrl,
+      bgOpacity: bgOpacity,
+      bgDisplayMode: bgDisplayMode
+    };
+  }
+
+  function normalizeDreamBgPresetRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = String(raw.id || '').trim();
+    var name = cleanDreamAppearanceString(raw.name, '').slice(0, 40).trim();
+    if (!id || !name) return null;
+    var now = Date.now();
+    var createdAt = Number(raw.createdAt) || now;
+    var updatedAt = Number(raw.updatedAt) || createdAt;
+    var cfgSource = raw.config && typeof raw.config === 'object' ? raw.config : raw;
+    return {
+      id: id,
+      name: name,
+      schemaVersion: 1,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      config: normalizeDreamBgPresetConfig(cfgSource)
+    };
+  }
+
+  function applyDreamBgPresetToAppearanceConfig(baseAppearanceConfig, presetOrConfig) {
+    var baseNorm = normalizeLocalDreamAppearanceConfig(baseAppearanceConfig);
+    var cfgSource = presetOrConfig && typeof presetOrConfig === 'object'
+      ? (presetOrConfig.config && typeof presetOrConfig.config === 'object' ? presetOrConfig.config : presetOrConfig)
+      : {};
+    var snap = normalizeDreamBgPresetConfig(cfgSource);
+    var merged = deepClone(baseNorm);
+    // 严格仅替换背景相关字段，绝不改动字体、头像、普通气泡、九图异形气泡与高级 CSS
+    merged.backgroundColor = snap.backgroundColor;
+    merged.backgroundImage = snap.backgroundImageSourceType === 'url' ? snap.backgroundImageUrl : '';
+    merged.backgroundImageAssetId = snap.backgroundImageSourceType === 'upload' ? snap.backgroundImageAssetId : '';
+    merged.backgroundImageName = snap.backgroundImageSourceType === 'upload' ? snap.backgroundImageName : '';
+    merged.bgOpacity = snap.bgOpacity;
+    merged.bgDisplayMode = snap.bgDisplayMode;
+    return normalizeLocalDreamAppearanceConfig(merged);
+  }
+
+  async function readDreamBgPresetKey(key) {
+    var dbRef = await waitForConfigDB(800);
+    if (dbRef && dbRef.config) {
+      try {
+        var op = function() { return dbRef.config.get(key); };
+        var row = typeof global.runWanWanDBRead === 'function'
+          ? await global.runWanWanDBRead(op)
+          : await op();
+        if (row && row.value !== undefined) {
+          return deepClone(row.value);
+        }
+        return undefined;
+      } catch (err) {
+        console.warn('[AiWorkspaceStorage] readDreamBgPresetKey fallback:', key, err);
+      }
+    }
+    return dbGetConfig(key);
+  }
+
+  async function writeDreamBgPresetKey(key, value) {
+    var payload = deepClone(value);
+    var dbRef = await waitForConfigDB(1200);
+    if (dbRef && dbRef.config) {
+      var op = function() {
+        return dbRef.config.put({ key: key, value: payload });
+      };
+      if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+        await global.runWanWanDBIdempotentWrite(op);
+      } else {
+        await op();
+      }
+      return payload;
+    }
+    return dbPutConfig(key, payload);
+  }
+
+  async function listDreamBgPresets() {
+    var ids = await readDreamBgPresetKey(KEYS.DREAM_BG_PRESET_IDS);
+    if (!Array.isArray(ids) || ids.length === 0) return [];
+    var seen = {};
+    var results = [];
+    for (var i = 0; i < ids.length; i++) {
+      var pid = String(ids[i] || '').trim();
+      if (!pid || seen[pid]) continue;
+      seen[pid] = true;
+      var raw = await readDreamBgPresetKey(KEYS.DREAM_BG_PRESET_PREFIX + pid);
+      var norm = normalizeDreamBgPresetRecord(raw);
+      if (norm) results.push(norm);
+    }
+    results.sort(function(a, b) {
+      return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+    });
+    return deepClone(results);
+  }
+
+  async function getDreamBgPreset(presetId) {
+    var pid = String(presetId || '').trim();
+    if (!pid) return null;
+    var raw = await readDreamBgPresetKey(KEYS.DREAM_BG_PRESET_PREFIX + pid);
+    var norm = normalizeDreamBgPresetRecord(raw);
+    return norm ? deepClone(norm) : null;
+  }
+
+  async function saveDreamBgPreset(params) {
+    var p = params && typeof params === 'object' ? params : {};
+    var name = cleanDreamAppearanceString(p.name, '').slice(0, 40).trim();
+    if (!name) {
+      throw new Error('请输入背景预设名称');
+    }
+    var cfgSource = p.config && typeof p.config === 'object'
+      ? p.config
+      : (p.appearanceConfig && typeof p.appearanceConfig === 'object' ? p.appearanceConfig : {});
+    var snapshot = normalizeDreamBgPresetConfig(cfgSource);
+    if (snapshot.backgroundImageSourceType === 'upload') {
+      var existingAsset = await getDreamBgAsset(snapshot.backgroundImageAssetId);
+      if (!existingAsset || !existingAsset.dataUrl) {
+        throw new Error('当前本地背景图片资源未持久保存或已失效，请重新上传后再保存预设');
+      }
+    }
+    var now = Date.now();
+    var presetId = generateDreamBgPresetId();
+    var record = {
+      id: presetId,
+      name: name,
+      schemaVersion: 1,
+      createdAt: now,
+      updatedAt: now,
+      config: snapshot
+    };
+
+    await writeDreamBgPresetKey(KEYS.DREAM_BG_PRESET_PREFIX + presetId, record);
+
+    var existingIds = await readDreamBgPresetKey(KEYS.DREAM_BG_PRESET_IDS);
+    var nextIds = Array.isArray(existingIds) ? existingIds.slice() : [];
+    nextIds = nextIds.filter(function(item) {
+      return String(item || '').trim() && String(item || '').trim() !== presetId;
+    });
+    nextIds.unshift(presetId);
+    await writeDreamBgPresetKey(KEYS.DREAM_BG_PRESET_IDS, nextIds);
+
+    return deepClone(record);
   }
 
   async function deleteDreamStory(storyId) {
@@ -6523,6 +8014,9 @@
     var linkedFontAssetId = existing && existing.appearanceConfig && existing.appearanceConfig.fontAssetId
       ? String(existing.appearanceConfig.fontAssetId).trim()
       : '';
+    var linkedBgAssetId = existing && existing.appearanceConfig && existing.appearanceConfig.backgroundImageAssetId
+      ? String(existing.appearanceConfig.backgroundImageAssetId).trim()
+      : '';
     var linkedUserAvatarId = existing && existing.appearanceConfig && existing.appearanceConfig.userAvatarAssetId
       ? String(existing.appearanceConfig.userAvatarAssetId).trim()
       : '';
@@ -6532,6 +8026,9 @@
     var linkedBubbleIds = collectStoryBubbleAssetIds(existing);
     try {
       await deleteDreamFontAssetsByStoryId(sid, linkedFontAssetId);
+    } catch (_) {}
+    try {
+      await deleteDreamBgAssetsByStoryId(sid, linkedBgAssetId);
     } catch (_) {}
     try {
       await deleteDreamAvatarAssetsByStoryId(sid, [linkedUserAvatarId, linkedAiAvatarId]);
@@ -6887,6 +8384,8 @@
       themeName: cleanDreamAppearanceString(src.themeName || src.name, '默认主题'),
       backgroundColor: cleanDreamAppearanceString(src.backgroundColor, ''),
       backgroundImage: cleanDreamAppearanceString(src.backgroundImage, ''),
+      backgroundImageAssetId: cleanDreamAppearanceString(src.backgroundImageAssetId, ''),
+      backgroundImageName: cleanDreamAppearanceString(src.backgroundImageName, ''),
       bgOpacity: bgOpacity,
       bgDisplayMode: bgDisplayMode,
       textColor: cleanDreamAppearanceString(src.textColor, ''),
