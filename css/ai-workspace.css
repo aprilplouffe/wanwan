@@ -8485,5 +8485,32 @@
   }
 }
 
+.aiw-dream-nineslice-preview-inner {
+  position: relative;
+  width: 100%;
+  min-height: 140px;
+  max-height: 240px;
+  border-radius: 10px;
+  border: 1px dashed var(--aiw-border, rgba(148, 163, 184, 0.35));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background-image: linear-gradient(45deg, #e5e7eb 25%, transparent 25%), linear-gradient(-45deg, #e5e7eb 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e5e7eb 75%), linear-gradient(-45deg, transparent 75%, #e5e7eb 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+  background-color: #f8fafc;
+  padding: 12px;
+}
+.aiw-dream-nineslice-preview-inner img {
+  max-width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  display: block;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+
+
 
 

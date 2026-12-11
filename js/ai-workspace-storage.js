@@ -45,7 +45,9 @@
     DREAM_FONT_ASSET_PREFIX: 'aiw_dream_font_asset:',
     DREAM_FONT_INDEX: 'aiw_dream_font_index_v1',
     DREAM_AVATAR_ASSET_PREFIX: 'aiw_dream_avatar_asset:',
-    DREAM_AVATAR_INDEX: 'aiw_dream_avatar_index_v1'
+    DREAM_AVATAR_INDEX: 'aiw_dream_avatar_index_v1',
+    DREAM_BUBBLE_ASSET_PREFIX: 'aiw_dream_bubble_asset:',
+    DREAM_BUBBLE_INDEX: 'aiw_dream_bubble_index_v1'
   };
 
   var MEMORY_STRATEGY_PRESETS = {
@@ -5324,7 +5326,11 @@
     saveDreamAvatarAsset: saveDreamAvatarAsset,
     getDreamAvatarAsset: getDreamAvatarAsset,
     deleteDreamAvatarAsset: deleteDreamAvatarAsset,
-    deleteDreamAvatarAssetsByStoryId: deleteDreamAvatarAssetsByStoryId
+    deleteDreamAvatarAssetsByStoryId: deleteDreamAvatarAssetsByStoryId,
+    saveDreamBubbleAsset: saveDreamBubbleAsset,
+    getDreamBubbleAsset: getDreamBubbleAsset,
+    deleteDreamBubbleAsset: deleteDreamBubbleAsset,
+    deleteDreamBubbleAssetsByStoryId: deleteDreamBubbleAssetsByStoryId
   };
 
   // ===== 织梦（Dream Weave）独立故事存档存储实现（与原聊天及记忆完全隔离） =====
@@ -5757,6 +5763,28 @@
         await deleteDreamAvatarAsset(oldAiAvatarAssetId);
       } catch (_) {}
     }
+    var oldUserBubbleAssetId = existing && existing.appearanceConfig && existing.appearanceConfig.userBubbleAssetId
+      ? String(existing.appearanceConfig.userBubbleAssetId).trim()
+      : '';
+    var newUserBubbleAssetId = normalized.appearanceConfig && normalized.appearanceConfig.userBubbleAssetId
+      ? String(normalized.appearanceConfig.userBubbleAssetId).trim()
+      : '';
+    if (oldUserBubbleAssetId && oldUserBubbleAssetId !== newUserBubbleAssetId) {
+      try {
+        await deleteDreamBubbleAsset(oldUserBubbleAssetId);
+      } catch (_) {}
+    }
+    var oldAiBubbleAssetId = existing && existing.appearanceConfig && existing.appearanceConfig.aiBubbleAssetId
+      ? String(existing.appearanceConfig.aiBubbleAssetId).trim()
+      : '';
+    var newAiBubbleAssetId = normalized.appearanceConfig && normalized.appearanceConfig.aiBubbleAssetId
+      ? String(normalized.appearanceConfig.aiBubbleAssetId).trim()
+      : '';
+    if (oldAiBubbleAssetId && oldAiBubbleAssetId !== newAiBubbleAssetId) {
+      try {
+        await deleteDreamBubbleAsset(oldAiBubbleAssetId);
+      } catch (_) {}
+    }
     await dbPutConfig(KEYS.DREAM_STORY_PREFIX + normalized.id, normalized);
     var ids = await listDreamStoryIds();
     if (ids.indexOf(normalized.id) === -1) {
@@ -5911,6 +5939,154 @@
     var idsToRemove = Object.keys(toDelete).filter(Boolean);
     for (var i = 0; i < idsToRemove.length; i++) {
       await deleteDreamAvatarAsset(idsToRemove[i]);
+    }
+    return idsToRemove.length;
+  }
+
+  var _dreamBubbleMemoryFallback = {};
+
+  function generateDreamBubbleAssetId(storyId, role) {
+    var cleanSid = String(storyId || 'story').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'story';
+    var cleanRole = role === 'ai' ? 'ai' : 'user';
+    return 'dream_bubble_' + cleanRole + '_' + cleanSid + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  async function saveDreamBubbleAsset(params) {
+    var p = params && typeof params === 'object' ? params : {};
+    var storyId = String(p.storyId || '').trim();
+    var role = String(p.role || 'user').toLowerCase() === 'ai' ? 'ai' : 'user';
+    var bubbleId = String(p.id || '').trim() || generateDreamBubbleAssetId(storyId, role);
+    var fileName = cleanDreamAppearanceString(p.fileName || p.originalName, role === 'ai' ? 'AI气泡九图图片' : '用户气泡九图图片');
+    var mimeType = cleanDreamAppearanceString(p.mimeType, 'image/png');
+    var dataUrl = String(p.dataUrl || '').trim();
+    var width = Number(p.width) || 0;
+    var height = Number(p.height) || 0;
+    var now = Date.now();
+
+    var assetRecord = {
+      id: bubbleId,
+      storyId: storyId,
+      role: role,
+      fileName: fileName,
+      mimeType: mimeType,
+      size: Number(p.size) || dataUrl.length,
+      width: width,
+      height: height,
+      dataUrl: dataUrl,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    _dreamBubbleMemoryFallback[bubbleId] = assetRecord;
+
+    var dbRef = await waitForConfigDB(1200);
+    if (dbRef && dbRef.config) {
+      var key = KEYS.DREAM_BUBBLE_ASSET_PREFIX + bubbleId;
+      var op = function() {
+        return dbRef.config.put({ key: key, value: assetRecord });
+      };
+      if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+        await global.runWanWanDBIdempotentWrite(op);
+      } else {
+        await op();
+      }
+    }
+
+    var bubbleIndex = (await dbGetConfig(KEYS.DREAM_BUBBLE_INDEX)) || {};
+    if (typeof bubbleIndex !== 'object' || Array.isArray(bubbleIndex)) {
+      bubbleIndex = {};
+    }
+    bubbleIndex[bubbleId] = {
+      id: bubbleId,
+      storyId: storyId,
+      role: role,
+      fileName: fileName,
+      mimeType: mimeType,
+      size: assetRecord.size,
+      width: width,
+      height: height,
+      createdAt: now
+    };
+    await dbPutConfig(KEYS.DREAM_BUBBLE_INDEX, bubbleIndex);
+
+    return assetRecord;
+  }
+
+  async function getDreamBubbleAsset(bubbleAssetId) {
+    var bid = String(bubbleAssetId || '').trim();
+    if (!bid) return null;
+    if (_dreamBubbleMemoryFallback[bid] && _dreamBubbleMemoryFallback[bid].dataUrl) {
+      return _dreamBubbleMemoryFallback[bid];
+    }
+    var dbRef = await waitForConfigDB(1000);
+    if (dbRef && dbRef.config) {
+      try {
+        var key = KEYS.DREAM_BUBBLE_ASSET_PREFIX + bid;
+        var op = function() { return dbRef.config.get(key); };
+        var row = typeof global.runWanWanDBRead === 'function'
+          ? await global.runWanWanDBRead(op)
+          : await op();
+        if (row && row.value && row.value.dataUrl) {
+          _dreamBubbleMemoryFallback[bid] = row.value;
+          return row.value;
+        }
+      } catch (err) {
+        console.warn('[AiWorkspaceStorage] getDreamBubbleAsset error:', bid, err);
+      }
+    }
+    return null;
+  }
+
+  async function deleteDreamBubbleAsset(bubbleAssetId) {
+    var bid = String(bubbleAssetId || '').trim();
+    if (!bid) return false;
+    delete _dreamBubbleMemoryFallback[bid];
+    var dbRef = await waitForConfigDB(1000);
+    if (dbRef && dbRef.config) {
+      try {
+        var key = KEYS.DREAM_BUBBLE_ASSET_PREFIX + bid;
+        var op = function() { return dbRef.config.delete(key); };
+        if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+          await global.runWanWanDBIdempotentWrite(op);
+        } else {
+          await op();
+        }
+      } catch (_) {}
+    }
+    try {
+      var bubbleIndex = await dbGetConfig(KEYS.DREAM_BUBBLE_INDEX);
+      if (bubbleIndex && typeof bubbleIndex === 'object' && bubbleIndex[bid]) {
+        delete bubbleIndex[bid];
+        await dbPutConfig(KEYS.DREAM_BUBBLE_INDEX, bubbleIndex);
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  async function deleteDreamBubbleAssetsByStoryId(storyId, extraAssetIds) {
+    var sid = String(storyId || '').trim();
+    var toDelete = {};
+    if (Array.isArray(extraAssetIds)) {
+      extraAssetIds.forEach(function(id) {
+        if (id) toDelete[String(id).trim()] = true;
+      });
+    } else if (extraAssetIds) {
+      toDelete[String(extraAssetIds).trim()] = true;
+    }
+    try {
+      var bubbleIndex = await dbGetConfig(KEYS.DREAM_BUBBLE_INDEX);
+      if (bubbleIndex && typeof bubbleIndex === 'object') {
+        Object.keys(bubbleIndex).forEach(function(bid) {
+          var item = bubbleIndex[bid];
+          if (item && sid && String(item.storyId || '').trim() === sid) {
+            toDelete[bid] = true;
+          }
+        });
+      }
+    } catch (_) {}
+    var idsToRemove = Object.keys(toDelete).filter(Boolean);
+    for (var i = 0; i < idsToRemove.length; i++) {
+      await deleteDreamBubbleAsset(idsToRemove[i]);
     }
     return idsToRemove.length;
   }
@@ -6089,11 +6265,20 @@
     var linkedAiAvatarId = existing && existing.appearanceConfig && existing.appearanceConfig.aiAvatarAssetId
       ? String(existing.appearanceConfig.aiAvatarAssetId).trim()
       : '';
+    var linkedUserBubbleId = existing && existing.appearanceConfig && existing.appearanceConfig.userBubbleAssetId
+      ? String(existing.appearanceConfig.userBubbleAssetId).trim()
+      : '';
+    var linkedAiBubbleId = existing && existing.appearanceConfig && existing.appearanceConfig.aiBubbleAssetId
+      ? String(existing.appearanceConfig.aiBubbleAssetId).trim()
+      : '';
     try {
       await deleteDreamFontAssetsByStoryId(sid, linkedFontAssetId);
     } catch (_) {}
     try {
       await deleteDreamAvatarAssetsByStoryId(sid, [linkedUserAvatarId, linkedAiAvatarId]);
+    } catch (_) {}
+    try {
+      await deleteDreamBubbleAssetsByStoryId(sid, [linkedUserBubbleId, linkedAiBubbleId]);
     } catch (_) {}
     var ids = await listDreamStoryIds();
     var nextIds = ids.filter(function(item) {
@@ -6295,6 +6480,17 @@
       aiAvatarName = '';
     }
 
+    var nineSliceEnabled = src.nineSliceEnabled === true || src.nineSliceEnabled === 'true';
+    var nineSliceActiveTab = cleanDreamAppearanceString(src.nineSliceActiveTab, 'user').toLowerCase() === 'ai' ? 'ai' : 'user';
+    var userBubbleAssetId = cleanDreamAppearanceString(src.userBubbleAssetId, '');
+    var userBubbleAssetName = cleanDreamAppearanceString(src.userBubbleAssetName, '');
+    var userBubbleAssetSize = Number(src.userBubbleAssetSize) || 0;
+    var aiBubbleAssetId = cleanDreamAppearanceString(src.aiBubbleAssetId, '');
+    var aiBubbleAssetName = cleanDreamAppearanceString(src.aiBubbleAssetName, '');
+    var aiBubbleAssetSize = Number(src.aiBubbleAssetSize) || 0;
+    if (userBubbleAssetId && !userBubbleAssetName) userBubbleAssetName = '用户九图气泡';
+    if (aiBubbleAssetId && !aiBubbleAssetName) aiBubbleAssetName = 'AI九图气泡';
+
     return {
       themeId: cleanDreamAppearanceString(src.themeId || src.id, 'default'),
       themeName: cleanDreamAppearanceString(src.themeName || src.name, '默认主题'),
@@ -6335,6 +6531,14 @@
       aiAvatarAssetId: aiAvatarAssetId,
       aiAvatarUrl: aiAvatarUrl,
       aiAvatarName: aiAvatarName,
+      nineSliceEnabled: nineSliceEnabled,
+      nineSliceActiveTab: nineSliceActiveTab,
+      userBubbleAssetId: userBubbleAssetId,
+      userBubbleAssetName: userBubbleAssetName,
+      userBubbleAssetSize: userBubbleAssetSize,
+      aiBubbleAssetId: aiBubbleAssetId,
+      aiBubbleAssetName: aiBubbleAssetName,
+      aiBubbleAssetSize: aiBubbleAssetSize,
       messageSpacing: messageSpacing,
       layoutMode: cleanDreamAppearanceString(src.layoutMode, 'standard'),
       showStatusBar: src.showStatusBar !== false && src.showStatusBar !== 'false',
