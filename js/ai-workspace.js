@@ -1028,6 +1028,9 @@
       aiTextColor: aiTextColor,
       bubbleColorAssistant: aiTextColor,
       bubbleRadius: String(src.bubbleRadius || '14px').trim(),
+      bubbleShape: String(src.bubbleShape || 'tail').trim(),
+      bubblePadding: String(src.bubblePadding || '12px 15px').trim(),
+      bubbleMaxWidth: String(src.bubbleMaxWidth || '86%').trim(),
       avatarShape: String(src.avatarShape || 'circle').trim(),
       avatarSize: String(src.avatarSize || '36px').trim(),
       showAvatars: showAvatars,
@@ -4490,6 +4493,15 @@
                 '</div>' +
               '</div>' +
             '</div>' +
+            '<div class="aiw-dream-bubble-preset-bar">' +
+              '<div class="aiw-dream-bubble-preset-select-wrap">' +
+                '<label class="aiw-dream-bubble-preset-label" for="aiw-dream-bubble-preset-select"><i class="fa-solid fa-swatchbook"></i> 气泡预设</label>' +
+                '<select class="aiw-field-input aiw-dream-bubble-preset-select" id="aiw-dream-bubble-preset-select">' +
+                  '<option value="">-- 暂无已保存的气泡预设 --</option>' +
+                '</select>' +
+              '</div>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm aiw-dream-bubble-preset-save-btn" id="aiw-dream-bubble-preset-save-btn"><i class="fa-regular fa-bookmark"></i> 保存预设</button>' +
+            '</div>' +
             '<div class="aiw-dream-bubble-group">' +
               '<div class="aiw-dream-bubble-group-title"><i class="fa-solid fa-user"></i> 用户消息气泡</div>' +
               '<div class="aiw-dream-app-grid-2">' +
@@ -5132,6 +5144,8 @@
       var fontSourceBadgeEl = layer.querySelector('#aiw-dream-app-font-source-badge');
       var fontFeedbackEl = layer.querySelector('#aiw-dream-app-font-feedback');
       var fontSizeSel = layer.querySelector('#aiw-dream-app-fontsize');
+      var bubblePresetSelect = layer.querySelector('#aiw-dream-bubble-preset-select');
+      var bubblePresetSaveBtn = layer.querySelector('#aiw-dream-bubble-preset-save-btn');
       var bubbleBgUserInput = layer.querySelector('#aiw-dream-app-bubble-bg-user');
       var bubbleColUserInput = layer.querySelector('#aiw-dream-app-bubble-col-user');
       var bubbleBgAsstInput = layer.querySelector('#aiw-dream-app-bubble-bg-asst');
@@ -5175,6 +5189,13 @@
       var previewBgBadgeEl = layer.querySelector('#aiw-dream-app-preview-bg-badge');
       var initialNormApp = normalizeLocalDreamAppearanceConfig(storySession.appearanceConfig);
       var currentThemeId = initialNormApp.themeId || 'default';
+      var formBubbleExtraState = {
+        bubbleShape: initialNormApp.bubbleShape || 'tail',
+        bubblePadding: initialNormApp.bubblePadding || '12px 15px',
+        bubbleMaxWidth: initialNormApp.bubbleMaxWidth || '86%'
+      };
+      var loadedBubblePresets = [];
+      var activeBubblePresetModalCleanup = null;
       var committedFontAssetId = initialNormApp.fontAssetId || '';
       var uncommittedFontAssetIds = [];
       var committedUserAvatarAssetId = initialNormApp.userAvatarAssetId || '';
@@ -5779,6 +5800,10 @@
           try { activeCropModalCleanup(); } catch (_) {}
           activeCropModalCleanup = null;
         }
+        if (typeof activeBubblePresetModalCleanup === 'function') {
+          try { activeBubblePresetModalCleanup(); } catch (_) {}
+          activeBubblePresetModalCleanup = null;
+        }
         await cleanupDiscardedTempBubbleAssets([]);
       };
 
@@ -6020,6 +6045,9 @@
           aiTextColor: aiTextColVal,
           bubbleColorAssistant: aiTextColVal,
           bubbleRadius: bubbleRadiusInput ? bubbleRadiusInput.value : '14px',
+          bubbleShape: formBubbleExtraState.bubbleShape || 'tail',
+          bubblePadding: formBubbleExtraState.bubblePadding || '12px 15px',
+          bubbleMaxWidth: formBubbleExtraState.bubbleMaxWidth || '86%',
           avatarShape: avatarShapeSel ? avatarShapeSel.value : 'circle',
           avatarSize: avatarSizeInput ? avatarSizeInput.value : '36px',
           showAvatars: showAvatarsChk ? showAvatarsChk.checked : false,
@@ -6148,6 +6176,12 @@
         if (bubbleBgAsstInput) bubbleBgAsstInput.value = norm.aiBubbleColor || norm.bubbleBgAssistant || '';
         if (bubbleColAsstInput) bubbleColAsstInput.value = norm.aiTextColor || norm.bubbleColorAssistant || '';
         if (bubbleRadiusInput) bubbleRadiusInput.value = norm.bubbleRadius;
+        formBubbleExtraState = {
+          bubbleShape: norm.bubbleShape || 'tail',
+          bubblePadding: norm.bubblePadding || '12px 15px',
+          bubbleMaxWidth: norm.bubbleMaxWidth || '86%'
+        };
+        if (bubblePresetSelect) bubblePresetSelect.value = '';
         if (avatarShapeSel) avatarShapeSel.value = norm.avatarShape;
         if (avatarSizeInput) avatarSizeInput.value = norm.avatarSize;
         if (msgSpacingInput) msgSpacingInput.value = norm.messageSpacing;
@@ -6157,12 +6191,296 @@
         syncColorSwatchesAndPresetCards();
       }
 
-      // 进入界面美化设置页时，立即将当前故事已保存的 appearanceConfig 同步到上方聊天预览区域与色块
+      // ===== 普通消息气泡独立预设库（共享预设库，快照保存，独立复制到当前故事） =====
+      function extractCurrentOrdinaryBubbleSnapshot() {
+        var rawObj = {
+          userBubbleColor: bubbleBgUserInput ? bubbleBgUserInput.value : '',
+          userTextColor: bubbleColUserInput ? bubbleColUserInput.value : '',
+          aiBubbleColor: bubbleBgAsstInput ? bubbleBgAsstInput.value : '',
+          aiTextColor: bubbleColAsstInput ? bubbleColAsstInput.value : '',
+          bubbleRadius: bubbleRadiusInput ? bubbleRadiusInput.value : '14px',
+          bubbleShape: formBubbleExtraState.bubbleShape || 'tail',
+          bubblePadding: formBubbleExtraState.bubblePadding || '12px 15px',
+          bubbleMaxWidth: formBubbleExtraState.bubbleMaxWidth || '86%'
+        };
+        if (S() && typeof S().normalizeDreamBubblePresetConfig === 'function') {
+          return S().normalizeDreamBubblePresetConfig(rawObj);
+        }
+        return {
+          userBubbleColor: String(rawObj.userBubbleColor || '').trim(),
+          userTextColor: String(rawObj.userTextColor || '').trim(),
+          aiBubbleColor: String(rawObj.aiBubbleColor || '').trim(),
+          aiTextColor: String(rawObj.aiTextColor || '').trim(),
+          bubbleRadius: String(rawObj.bubbleRadius || '14px').trim() || '14px',
+          bubbleShape: String(rawObj.bubbleShape || 'tail').trim() || 'tail',
+          bubblePadding: String(rawObj.bubblePadding || '12px 15px').trim() || '12px 15px',
+          bubbleMaxWidth: String(rawObj.bubbleMaxWidth || '86%').trim() || '86%'
+        };
+      }
+
+      function renderBubblePresetSelectOptions(selectedId) {
+        if (!bubblePresetSelect) return;
+        bubblePresetSelect.innerHTML = '';
+        var placeholderOpt = document.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.textContent = loadedBubblePresets.length > 0
+          ? '-- 选择已保存的气泡预设（' + loadedBubblePresets.length + '）--'
+          : '-- 暂无已保存的气泡预设 --';
+        bubblePresetSelect.appendChild(placeholderOpt);
+        loadedBubblePresets.forEach(function(preset) {
+          if (!preset || !preset.id || !preset.name) return;
+          var opt = document.createElement('option');
+          opt.value = preset.id;
+          opt.textContent = preset.name;
+          bubblePresetSelect.appendChild(opt);
+        });
+        bubblePresetSelect.value = selectedId || '';
+      }
+
+      async function loadDreamBubblePresetLibrary(selectedId) {
+        if (!bubblePresetSelect) return;
+        try {
+          var list = (S() && typeof S().listDreamBubblePresets === 'function')
+            ? await S().listDreamBubblePresets()
+            : [];
+          if (!layer.isConnected) return;
+          loadedBubblePresets = Array.isArray(list) ? list : [];
+          renderBubblePresetSelectOptions(selectedId || '');
+        } catch (err) {
+          console.warn('[DreamBubblePreset] 加载气泡预设失败:', err);
+          if (!layer.isConnected) return;
+          loadedBubblePresets = [];
+          renderBubblePresetSelectOptions('');
+        }
+      }
+
+      function openSaveBubblePresetModal() {
+        var snapshot = extractCurrentOrdinaryBubbleSnapshot();
+        if (typeof activeBubblePresetModalCleanup === 'function') {
+          try { activeBubblePresetModalCleanup(); } catch (_) {}
+          activeBubblePresetModalCleanup = null;
+        }
+
+        var backdrop = document.createElement('div');
+        backdrop.className = 'aiw-dream-bubble-preset-backdrop';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.setAttribute('aria-label', '保存消息气泡预设');
+
+        var userBgStyle = snapshot.userBubbleColor ? ('background-color:' + escapeHtml(snapshot.userBubbleColor) + ';') : 'background-color:#342f49;';
+        var userColStyle = snapshot.userTextColor ? ('color:' + escapeHtml(snapshot.userTextColor) + ';') : 'color:#ffffff;';
+        var aiBgStyle = snapshot.aiBubbleColor ? ('background-color:' + escapeHtml(snapshot.aiBubbleColor) + ';') : 'background-color:#2a253b;';
+        var aiColStyle = snapshot.aiTextColor ? ('color:' + escapeHtml(snapshot.aiTextColor) + ';') : 'color:#e2d8f8;';
+        var radiusStyle = 'border-radius:' + escapeHtml(snapshot.bubbleRadius || '14px') + ';';
+
+        backdrop.innerHTML =
+          '<div class="aiw-dream-bubble-preset-modal">' +
+            '<div class="aiw-dream-bubble-preset-modal-head">' +
+              '<div class="aiw-dream-bubble-preset-modal-title"><i class="fa-regular fa-bookmark"></i> 保存消息气泡预设</div>' +
+              '<button type="button" class="aiw-circle-btn" data-bp-action="close" aria-label="关闭" style="width:30px;height:30px;"><i class="fa-solid fa-xmark"></i></button>' +
+            '</div>' +
+            '<div class="aiw-dream-bubble-preset-modal-body">' +
+              '<div class="aiw-dream-bubble-preset-preview">' +
+                '<div class="aiw-dream-bubble-preset-chip" style="' + aiBgStyle + aiColStyle + radiusStyle + '">AI 气泡效果</div>' +
+                '<div class="aiw-dream-bubble-preset-chip" style="' + userBgStyle + userColStyle + radiusStyle + '">用户气泡效果</div>' +
+              '</div>' +
+              '<div class="aiw-dream-bubble-preset-meta">' +
+                '<span>将保存当前普通消息气泡的颜色、圆角等样式快照</span>' +
+                '<span>圆角：' + escapeHtml(snapshot.bubbleRadius || '14px') + '</span>' +
+              '</div>' +
+              '<div class="aiw-dream-app-field">' +
+                '<label class="aiw-field-label" for="aiw-dream-bubble-preset-name-input">预设名称</label>' +
+                '<input type="text" class="aiw-field-input" id="aiw-dream-bubble-preset-name-input" maxlength="40" placeholder="例如：焦糖暖光、夜色紫韵、奶油薄荷">' +
+              '</div>' +
+              '<div class="aiw-dream-bubble-preset-error" data-bp-error hidden></div>' +
+            '</div>' +
+            '<div class="aiw-dream-bubble-preset-modal-foot">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-bp-action="cancel">取消</button>' +
+              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-bp-action="confirm"><i class="fa-solid fa-check"></i> 确认保存</button>' +
+            '</div>' +
+          '</div>';
+
+        layer.appendChild(backdrop);
+
+        var nameField = backdrop.querySelector('#aiw-dream-bubble-preset-name-input');
+        var errBox = backdrop.querySelector('[data-bp-error]');
+        var confirmBtn = backdrop.querySelector('[data-bp-action="confirm"]');
+        var isSaving = false;
+
+        function showModalError(msg) {
+          if (!errBox) return;
+          if (!msg) {
+            errBox.hidden = true;
+            errBox.textContent = '';
+            return;
+          }
+          errBox.hidden = false;
+          errBox.textContent = msg;
+        }
+
+        function handleKeyDown(ev) {
+          if (ev.key === 'Escape') {
+            ev.preventDefault();
+            closeModal();
+          } else if (ev.key === 'Enter' && document.activeElement === nameField) {
+            ev.preventDefault();
+            handleConfirmSave();
+          }
+        }
+
+        function closeModal() {
+          document.removeEventListener('keydown', handleKeyDown);
+          if (backdrop.parentNode) backdrop.remove();
+          if (activeBubblePresetModalCleanup === closeModal) {
+            activeBubblePresetModalCleanup = null;
+          }
+        }
+        activeBubblePresetModalCleanup = closeModal;
+        document.addEventListener('keydown', handleKeyDown);
+
+        async function handleConfirmSave() {
+          if (isSaving) return;
+          var presetName = nameField ? String(nameField.value || '').trim() : '';
+          if (!presetName) {
+            showModalError('请输入预设名称');
+            if (nameField) nameField.focus();
+            return;
+          }
+          if (!S() || typeof S().saveDreamBubblePreset !== 'function') {
+            showModalError('存储模块未就绪，无法保存气泡预设');
+            return;
+          }
+          isSaving = true;
+          showModalError('');
+          if (confirmBtn) confirmBtn.disabled = true;
+          try {
+            var savedRecord = await S().saveDreamBubblePreset({
+              name: presetName,
+              config: Object.assign({}, snapshot)
+            });
+            closeModal();
+            await loadDreamBubblePresetLibrary(savedRecord.id);
+            notifyToast('已保存消息气泡预设「' + savedRecord.name + '」');
+          } catch (savePresetErr) {
+            showModalError(String((savePresetErr && savePresetErr.message) || '保存气泡预设失败，请重试'));
+          } finally {
+            isSaving = false;
+            if (confirmBtn) confirmBtn.disabled = false;
+          }
+        }
+
+        backdrop.addEventListener('click', function(ev) {
+          if (ev.target === backdrop) {
+            closeModal();
+          }
+        });
+        backdrop.querySelectorAll('[data-bp-action]').forEach(function(btn) {
+          btn.addEventListener('click', function() {
+            var act = btn.getAttribute('data-bp-action');
+            if (act === 'close' || act === 'cancel') {
+              closeModal();
+            } else if (act === 'confirm') {
+              handleConfirmSave();
+            }
+          });
+        });
+
+        if (nameField) {
+          setTimeout(function() {
+            try { nameField.focus(); } catch (_) {}
+          }, 0);
+        }
+      }
+
+      if (bubblePresetSaveBtn) {
+        bubblePresetSaveBtn.addEventListener('click', function() {
+          openSaveBubblePresetModal();
+        });
+      }
+
+      if (bubblePresetSelect) {
+        bubblePresetSelect.addEventListener('change', async function() {
+          var selectedId = String(bubblePresetSelect.value || '').trim();
+          if (!selectedId) return;
+
+          var presetRecord = null;
+          if (S() && typeof S().getDreamBubblePreset === 'function') {
+            try {
+              presetRecord = await S().getDreamBubblePreset(selectedId);
+            } catch (_) {}
+          }
+          if (!presetRecord) {
+            var localHit = loadedBubblePresets.find(function(item) { return item && item.id === selectedId; });
+            presetRecord = localHit ? JSON.parse(JSON.stringify(localHit)) : null;
+          }
+          if (!presetRecord || !presetRecord.config) {
+            notifyToast('未找到对应的气泡预设数据');
+            bubblePresetSelect.value = '';
+            return;
+          }
+
+          var snap = (S() && typeof S().normalizeDreamBubblePresetConfig === 'function')
+            ? S().normalizeDreamBubblePresetConfig(presetRecord.config)
+            : Object.assign({}, presetRecord.config);
+
+          // 1. 仅更新当前表单中的普通消息气泡字段，绝不改动背景、字体、头像、九图异形气泡与自定义 CSS
+          if (bubbleBgUserInput) bubbleBgUserInput.value = snap.userBubbleColor || '';
+          if (bubbleColUserInput) bubbleColUserInput.value = snap.userTextColor || '';
+          if (bubbleBgAsstInput) bubbleBgAsstInput.value = snap.aiBubbleColor || '';
+          if (bubbleColAsstInput) bubbleColAsstInput.value = snap.aiTextColor || '';
+          if (bubbleRadiusInput) bubbleRadiusInput.value = snap.bubbleRadius || '14px';
+          formBubbleExtraState = {
+            bubbleShape: snap.bubbleShape || 'tail',
+            bubblePadding: snap.bubblePadding || '12px 15px',
+            bubbleMaxWidth: snap.bubbleMaxWidth || '86%'
+          };
+
+          syncColorSwatchesAndPresetCards();
+          syncAppearancePreviewStyles(getFormAppearanceConfig());
+
+          // 2. 将预设快照深拷贝合并到当前故事自己的 appearanceConfig 中（仅替换普通气泡字段），与预设库完全解耦
+          var prevAppCfg = storySession.appearanceConfig;
+          var nextStoryAppCfg;
+          if (S() && typeof S().applyDreamBubblePresetToAppearanceConfig === 'function') {
+            nextStoryAppCfg = S().applyDreamBubblePresetToAppearanceConfig(prevAppCfg, snap);
+          } else {
+            var clonedBase = normalizeLocalDreamAppearanceConfig(prevAppCfg);
+            clonedBase.userBubbleColor = snap.userBubbleColor || '';
+            clonedBase.bubbleBgUser = snap.userBubbleColor || '';
+            clonedBase.userTextColor = snap.userTextColor || '';
+            clonedBase.bubbleColorUser = snap.userTextColor || '';
+            clonedBase.aiBubbleColor = snap.aiBubbleColor || '';
+            clonedBase.bubbleBgAssistant = snap.aiBubbleColor || '';
+            clonedBase.aiTextColor = snap.aiTextColor || '';
+            clonedBase.bubbleColorAssistant = snap.aiTextColor || '';
+            clonedBase.bubbleRadius = snap.bubbleRadius || '14px';
+            clonedBase.bubbleShape = snap.bubbleShape || 'tail';
+            clonedBase.bubblePadding = snap.bubblePadding || '12px 15px';
+            clonedBase.bubbleMaxWidth = snap.bubbleMaxWidth || '86%';
+            nextStoryAppCfg = normalizeLocalDreamAppearanceConfig(clonedBase);
+          }
+
+          storySession.appearanceConfig = nextStoryAppCfg;
+          try {
+            await persistDreamStorySession(storySession);
+            var tipSuffix = formNineSliceState.nineSliceEnabled
+              ? '（当前已启用九图气泡，关闭九图后可查看普通气泡背景）'
+              : '';
+            notifyToast('已应用气泡预设「' + presetRecord.name + '」到当前故事' + tipSuffix);
+          } catch (applyErr) {
+            storySession.appearanceConfig = prevAppCfg;
+            notifyToast('应用气泡预设失败：' + ((applyErr && applyErr.message) || '未知错误'));
+          }
+        });
+      }
+
+      // 进入界面美化设置页时，立即将当前故事已保存的 appearanceConfig 同步到上方聊天预览区域与色块，并加载共享气泡预设库
       syncFontManagementUI();
       syncAvatarManagementUI();
       syncNineSliceManagementUI();
       syncColorSwatchesAndPresetCards();
       syncAppearancePreviewStyles(storySession.appearanceConfig);
+      loadDreamBubblePresetLibrary('');
 
       var bgUploadBtn = layer.querySelector('#aiw-dream-app-bg-upload-btn');
       var bgRemoveBtn = layer.querySelector('#aiw-dream-app-bg-remove-btn');
@@ -7363,12 +7681,22 @@
       }
 
       // 颜色选择器与对应的文本输入框双向同步，并立即刷新上方聊天预览
+      var ordinaryBubbleFieldIds = {
+        'aiw-dream-app-bubble-bg-user': true,
+        'aiw-dream-app-bubble-col-user': true,
+        'aiw-dream-app-bubble-bg-asst': true,
+        'aiw-dream-app-bubble-col-asst': true,
+        'aiw-dream-app-bubble-radius': true
+      };
       colorPickers.forEach(function(pickerEl) {
         var handleColorPick = function() {
           var targetId = pickerEl.getAttribute('data-dream-color-picker-for');
           var textEl = targetId ? layer.querySelector('#' + targetId) : null;
           if (textEl) {
             textEl.value = pickerEl.value;
+          }
+          if (bubblePresetSelect && targetId && ordinaryBubbleFieldIds[targetId]) {
+            bubblePresetSelect.value = '';
           }
           syncColorSwatchesAndPresetCards();
           syncAppearancePreviewStyles(getFormAppearanceConfig());
@@ -7383,6 +7711,7 @@
       layer.querySelectorAll('input, select, textarea').forEach(function(el) {
         if (
           el === fileInput ||
+          el === bubblePresetSelect ||
           el === fontFileInput ||
           el === fontUrlInput ||
           el === userAvatarFileInput ||
@@ -7398,6 +7727,9 @@
           return;
         }
         var handleLivePreviewUpdate = function() {
+          if (bubblePresetSelect && el.id && ordinaryBubbleFieldIds[el.id]) {
+            bubblePresetSelect.value = '';
+          }
           syncColorSwatchesAndPresetCards();
           syncAppearancePreviewStyles(getFormAppearanceConfig());
         };

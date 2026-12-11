@@ -47,7 +47,9 @@
     DREAM_AVATAR_ASSET_PREFIX: 'aiw_dream_avatar_asset:',
     DREAM_AVATAR_INDEX: 'aiw_dream_avatar_index_v1',
     DREAM_BUBBLE_ASSET_PREFIX: 'aiw_dream_bubble_asset:',
-    DREAM_BUBBLE_INDEX: 'aiw_dream_bubble_index_v1'
+    DREAM_BUBBLE_INDEX: 'aiw_dream_bubble_index_v1',
+    DREAM_BUBBLE_PRESET_IDS: 'aiw_dream_bubble_preset_ids_v1',
+    DREAM_BUBBLE_PRESET_PREFIX: 'aiw_dream_bubble_preset:'
   };
 
   var MEMORY_STRATEGY_PRESETS = {
@@ -5331,7 +5333,12 @@
     getDreamBubbleAsset: getDreamBubbleAsset,
     deleteDreamBubbleAsset: deleteDreamBubbleAsset,
     deleteDreamBubbleAssetIfUnreferenced: deleteDreamBubbleAssetIfUnreferenced,
-    deleteDreamBubbleAssetsByStoryId: deleteDreamBubbleAssetsByStoryId
+    deleteDreamBubbleAssetsByStoryId: deleteDreamBubbleAssetsByStoryId,
+    normalizeDreamBubblePresetConfig: normalizeDreamBubblePresetConfig,
+    applyDreamBubblePresetToAppearanceConfig: applyDreamBubblePresetToAppearanceConfig,
+    listDreamBubblePresets: listDreamBubblePresets,
+    getDreamBubblePreset: getDreamBubblePreset,
+    saveDreamBubblePreset: saveDreamBubblePreset
   };
 
   // ===== 织梦（Dream Weave）独立故事存档存储实现（与原聊天及记忆完全隔离） =====
@@ -6140,6 +6147,212 @@
       if (deleted) removedCount++;
     }
     return removedCount;
+  }
+
+  // ===== 织梦普通消息气泡预设库（独立持久化于 IndexedDB，仅包含普通气泡样式参数快照） =====
+  function generateDreamBubblePresetId() {
+    return 'dream_bubble_preset_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function sanitizeDreamBubblePresetScalar(rawVal, maxLen) {
+    if (rawVal === undefined || rawVal === null) return '';
+    var s = String(rawVal).trim();
+    if (!s) return '';
+    // 严格拒绝图片 DataURL、Blob URL 或远程 URL 进入普通气泡预设
+    if (/^(data:|blob:|https?:)/i.test(s) || /url\s*\(/i.test(s)) {
+      return '';
+    }
+    var limit = maxLen || 80;
+    return s.length > limit ? s.slice(0, limit).trim() : s;
+  }
+
+  function normalizeDreamBubblePresetConfig(raw) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var rawUserBg = src.userBubbleColor !== undefined ? src.userBubbleColor : src.bubbleBgUser;
+    if (!rawUserBg && src.bubbleBgUser) rawUserBg = src.bubbleBgUser;
+    var rawUserText = src.userTextColor !== undefined ? src.userTextColor : src.bubbleColorUser;
+    if (!rawUserText && src.bubbleColorUser) rawUserText = src.bubbleColorUser;
+    var rawAiBg = src.aiBubbleColor !== undefined
+      ? src.aiBubbleColor
+      : (src.bubbleBgAssistant !== undefined ? src.bubbleBgAssistant : src.bubbleBgAsst);
+    if (!rawAiBg && (src.bubbleBgAssistant || src.bubbleBgAsst)) {
+      rawAiBg = src.bubbleBgAssistant || src.bubbleBgAsst;
+    }
+    var rawAiText = src.aiTextColor !== undefined
+      ? src.aiTextColor
+      : (src.bubbleColorAssistant !== undefined ? src.bubbleColorAssistant : src.bubbleColorAsst);
+    if (!rawAiText && (src.bubbleColorAssistant || src.bubbleColorAsst)) {
+      rawAiText = src.bubbleColorAssistant || src.bubbleColorAsst;
+    }
+
+    var bubbleRadius = sanitizeDreamBubblePresetScalar(src.bubbleRadius, 32) || '14px';
+    if (!/^\d+(\.\d+)?(px|rem|em|%)$/i.test(bubbleRadius)) {
+      bubbleRadius = '14px';
+    }
+
+    var bubbleShape = sanitizeDreamBubblePresetScalar(src.bubbleShape, 24) || 'tail';
+    if (bubbleShape !== 'standard' && bubbleShape !== 'tail' && bubbleShape !== 'pill' && bubbleShape !== 'sharp') {
+      bubbleShape = 'tail';
+    }
+
+    var bubblePadding = sanitizeDreamBubblePresetScalar(src.bubblePadding, 40) || '12px 15px';
+    if (!/^\d+(\.\d+)?(px|rem|em)(\s+\d+(\.\d+)?(px|rem|em))?$/i.test(bubblePadding)) {
+      bubblePadding = '12px 15px';
+    }
+
+    var bubbleMaxWidth = sanitizeDreamBubblePresetScalar(src.bubbleMaxWidth, 32) || '86%';
+    if (!/^\d+(\.\d+)?(%|px|rem|em)$/i.test(bubbleMaxWidth)) {
+      bubbleMaxWidth = '86%';
+    }
+
+    return {
+      userBubbleColor: sanitizeDreamBubblePresetScalar(rawUserBg, 80),
+      userTextColor: sanitizeDreamBubblePresetScalar(rawUserText, 80),
+      aiBubbleColor: sanitizeDreamBubblePresetScalar(rawAiBg, 80),
+      aiTextColor: sanitizeDreamBubblePresetScalar(rawAiText, 80),
+      bubbleRadius: bubbleRadius,
+      bubbleShape: bubbleShape,
+      bubblePadding: bubblePadding,
+      bubbleMaxWidth: bubbleMaxWidth
+    };
+  }
+
+  function normalizeDreamBubblePresetRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = String(raw.id || '').trim();
+    var name = cleanDreamAppearanceString(raw.name, '').slice(0, 40).trim();
+    if (!id || !name) return null;
+    var now = Date.now();
+    var createdAt = Number(raw.createdAt) || now;
+    var updatedAt = Number(raw.updatedAt) || createdAt;
+    var cfgSource = raw.config && typeof raw.config === 'object' ? raw.config : raw;
+    return {
+      id: id,
+      name: name,
+      schemaVersion: 1,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      config: normalizeDreamBubblePresetConfig(cfgSource)
+    };
+  }
+
+  function applyDreamBubblePresetToAppearanceConfig(baseAppearanceConfig, presetOrConfig) {
+    var baseNorm = normalizeLocalDreamAppearanceConfig(baseAppearanceConfig);
+    var cfgSource = presetOrConfig && typeof presetOrConfig === 'object'
+      ? (presetOrConfig.config && typeof presetOrConfig.config === 'object' ? presetOrConfig.config : presetOrConfig)
+      : {};
+    var snap = normalizeDreamBubblePresetConfig(cfgSource);
+    var merged = deepClone(baseNorm);
+    merged.userBubbleColor = snap.userBubbleColor;
+    merged.bubbleBgUser = snap.userBubbleColor;
+    merged.userTextColor = snap.userTextColor;
+    merged.bubbleColorUser = snap.userTextColor;
+    merged.aiBubbleColor = snap.aiBubbleColor;
+    merged.bubbleBgAssistant = snap.aiBubbleColor;
+    merged.aiTextColor = snap.aiTextColor;
+    merged.bubbleColorAssistant = snap.aiTextColor;
+    merged.bubbleRadius = snap.bubbleRadius;
+    merged.bubbleShape = snap.bubbleShape;
+    merged.bubblePadding = snap.bubblePadding;
+    merged.bubbleMaxWidth = snap.bubbleMaxWidth;
+    return normalizeLocalDreamAppearanceConfig(merged);
+  }
+
+  async function readDreamBubblePresetKey(key) {
+    var dbRef = await waitForConfigDB(800);
+    if (dbRef && dbRef.config) {
+      try {
+        var op = function() { return dbRef.config.get(key); };
+        var row = typeof global.runWanWanDBRead === 'function'
+          ? await global.runWanWanDBRead(op)
+          : await op();
+        if (row && row.value !== undefined) {
+          return deepClone(row.value);
+        }
+        return undefined;
+      } catch (err) {
+        console.warn('[AiWorkspaceStorage] readDreamBubblePresetKey fallback:', key, err);
+      }
+    }
+    return dbGetConfig(key);
+  }
+
+  async function writeDreamBubblePresetKey(key, value) {
+    var payload = deepClone(value);
+    var dbRef = await waitForConfigDB(1200);
+    if (dbRef && dbRef.config) {
+      var op = function() {
+        return dbRef.config.put({ key: key, value: payload });
+      };
+      if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+        await global.runWanWanDBIdempotentWrite(op);
+      } else {
+        await op();
+      }
+      return payload;
+    }
+    return dbPutConfig(key, payload);
+  }
+
+  async function listDreamBubblePresets() {
+    var ids = await readDreamBubblePresetKey(KEYS.DREAM_BUBBLE_PRESET_IDS);
+    if (!Array.isArray(ids) || ids.length === 0) return [];
+    var seen = {};
+    var results = [];
+    for (var i = 0; i < ids.length; i++) {
+      var pid = String(ids[i] || '').trim();
+      if (!pid || seen[pid]) continue;
+      seen[pid] = true;
+      var raw = await readDreamBubblePresetKey(KEYS.DREAM_BUBBLE_PRESET_PREFIX + pid);
+      var norm = normalizeDreamBubblePresetRecord(raw);
+      if (norm) results.push(norm);
+    }
+    results.sort(function(a, b) {
+      return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+    });
+    return deepClone(results);
+  }
+
+  async function getDreamBubblePreset(presetId) {
+    var pid = String(presetId || '').trim();
+    if (!pid) return null;
+    var raw = await readDreamBubblePresetKey(KEYS.DREAM_BUBBLE_PRESET_PREFIX + pid);
+    var norm = normalizeDreamBubblePresetRecord(raw);
+    return norm ? deepClone(norm) : null;
+  }
+
+  async function saveDreamBubblePreset(params) {
+    var p = params && typeof params === 'object' ? params : {};
+    var name = cleanDreamAppearanceString(p.name, '').slice(0, 40).trim();
+    if (!name) {
+      throw new Error('请输入气泡预设名称');
+    }
+    var cfgSource = p.config && typeof p.config === 'object'
+      ? p.config
+      : (p.appearanceConfig && typeof p.appearanceConfig === 'object' ? p.appearanceConfig : {});
+    var snapshot = normalizeDreamBubblePresetConfig(cfgSource);
+    var now = Date.now();
+    var presetId = generateDreamBubblePresetId();
+    var record = {
+      id: presetId,
+      name: name,
+      schemaVersion: 1,
+      createdAt: now,
+      updatedAt: now,
+      config: snapshot
+    };
+
+    await writeDreamBubblePresetKey(KEYS.DREAM_BUBBLE_PRESET_PREFIX + presetId, record);
+
+    var existingIds = await readDreamBubblePresetKey(KEYS.DREAM_BUBBLE_PRESET_IDS);
+    var nextIds = Array.isArray(existingIds) ? existingIds.slice() : [];
+    nextIds = nextIds.filter(function(item) {
+      return String(item || '').trim() && String(item || '').trim() !== presetId;
+    });
+    nextIds.unshift(presetId);
+    await writeDreamBubblePresetKey(KEYS.DREAM_BUBBLE_PRESET_IDS, nextIds);
+
+    return deepClone(record);
   }
 
   async function saveDreamFontAsset(params) {
