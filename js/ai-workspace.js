@@ -977,6 +977,17 @@
       aiAvatarName = '';
     }
 
+    var userBubbleAssetId = String(src.userBubbleAssetId || '').trim();
+    var userBubbleAssetName = String(src.userBubbleAssetName || '').trim();
+    var userBubbleAssetSize = Number(src.userBubbleAssetSize) || 0;
+    var userBubbleAssetWidth = userBubbleAssetId ? Math.max(0, Math.round(Number(src.userBubbleAssetWidth) || 0)) : 0;
+    var userBubbleAssetHeight = userBubbleAssetId ? Math.max(0, Math.round(Number(src.userBubbleAssetHeight) || 0)) : 0;
+    var aiBubbleAssetId = String(src.aiBubbleAssetId || '').trim();
+    var aiBubbleAssetName = String(src.aiBubbleAssetName || '').trim();
+    var aiBubbleAssetSize = Number(src.aiBubbleAssetSize) || 0;
+    var aiBubbleAssetWidth = aiBubbleAssetId ? Math.max(0, Math.round(Number(src.aiBubbleAssetWidth) || 0)) : 0;
+    var aiBubbleAssetHeight = aiBubbleAssetId ? Math.max(0, Math.round(Number(src.aiBubbleAssetHeight) || 0)) : 0;
+
     return {
       themeId: String(src.themeId || 'default').trim(),
       themeName: String(src.themeName || '默认主题').trim(),
@@ -1016,14 +1027,97 @@
       showInfoCard: src.showInfoCard !== false,
       nineSliceEnabled: src.nineSliceEnabled === true || src.nineSliceEnabled === 'true',
       nineSliceActiveTab: String(src.nineSliceActiveTab || 'user').trim().toLowerCase() === 'ai' ? 'ai' : 'user',
-      userBubbleAssetId: String(src.userBubbleAssetId || '').trim(),
-      userBubbleAssetName: String(src.userBubbleAssetName || '').trim(),
-      userBubbleAssetSize: Number(src.userBubbleAssetSize) || 0,
-      aiBubbleAssetId: String(src.aiBubbleAssetId || '').trim(),
-      aiBubbleAssetName: String(src.aiBubbleAssetName || '').trim(),
-      aiBubbleAssetSize: Number(src.aiBubbleAssetSize) || 0,
+      userBubbleAssetId: userBubbleAssetId,
+      userBubbleAssetName: userBubbleAssetName,
+      userBubbleAssetSize: userBubbleAssetSize,
+      userBubbleAssetWidth: userBubbleAssetWidth,
+      userBubbleAssetHeight: userBubbleAssetHeight,
+      userBubbleSlice: normalizeDreamBubbleSlice(src.userBubbleSlice, !!userBubbleAssetId, userBubbleAssetWidth, userBubbleAssetHeight),
+      aiBubbleAssetId: aiBubbleAssetId,
+      aiBubbleAssetName: aiBubbleAssetName,
+      aiBubbleAssetSize: aiBubbleAssetSize,
+      aiBubbleAssetWidth: aiBubbleAssetWidth,
+      aiBubbleAssetHeight: aiBubbleAssetHeight,
+      aiBubbleSlice: normalizeDreamBubbleSlice(src.aiBubbleSlice, !!aiBubbleAssetId, aiBubbleAssetWidth, aiBubbleAssetHeight),
       customCss: sanitizeDreamCustomCssText(src.customCss)
     };
+  }
+
+  function clampDreamNineSlice(rawSlice, width, height, changedEdge) {
+    var w = Math.max(0, Math.round(Number(width) || 0));
+    var h = Math.max(0, Math.round(Number(height) || 0));
+    var src = rawSlice && typeof rawSlice === 'object' ? rawSlice : {};
+    var left = Math.max(0, Math.round(Number(src.left) || 0));
+    var right = Math.max(0, Math.round(Number(src.right) || 0));
+    var top = Math.max(0, Math.round(Number(src.top) || 0));
+    var bottom = Math.max(0, Math.round(Number(src.bottom) || 0));
+
+    if (w > 0) {
+      var maxH = Math.max(0, w - 1);
+      if (changedEdge === 'left') {
+        right = Math.min(right, maxH);
+        left = Math.min(left, Math.max(0, maxH - right));
+      } else if (changedEdge === 'right') {
+        left = Math.min(left, maxH);
+        right = Math.min(right, Math.max(0, maxH - left));
+      } else {
+        left = Math.min(left, maxH);
+        right = Math.min(right, maxH);
+        if (left + right > maxH) {
+          var exX = left + right - maxH;
+          var halfX = Math.floor(exX / 2);
+          left = Math.max(0, left - halfX);
+          right = Math.max(0, right - (exX - halfX));
+          if (left + right > maxH) right = Math.max(0, maxH - left);
+        }
+      }
+    }
+
+    if (h > 0) {
+      var maxV = Math.max(0, h - 1);
+      if (changedEdge === 'top') {
+        bottom = Math.min(bottom, maxV);
+        top = Math.min(top, Math.max(0, maxV - bottom));
+      } else if (changedEdge === 'bottom') {
+        top = Math.min(top, maxV);
+        bottom = Math.min(bottom, Math.max(0, maxV - top));
+      } else {
+        top = Math.min(top, maxV);
+        bottom = Math.min(bottom, maxV);
+        if (top + bottom > maxV) {
+          var exY = top + bottom - maxV;
+          var halfY = Math.floor(exY / 2);
+          top = Math.max(0, top - halfY);
+          bottom = Math.max(0, bottom - (exY - halfY));
+          if (top + bottom > maxV) bottom = Math.max(0, maxV - top);
+        }
+      }
+    }
+
+    return { left: left, right: right, top: top, bottom: bottom };
+  }
+
+  function computeDefaultDreamNineSlice(width, height) {
+    var w = Math.max(0, Math.round(Number(width) || 0));
+    var h = Math.max(0, Math.round(Number(height) || 0));
+    return clampDreamNineSlice({
+      left: Math.round(w * 0.25),
+      right: Math.round(w * 0.25),
+      top: Math.round(h * 0.25),
+      bottom: Math.round(h * 0.25)
+    }, w, h);
+  }
+
+  function normalizeDreamBubbleSlice(rawSlice, hasAsset, width, height) {
+    if (!hasAsset || !rawSlice || typeof rawSlice !== 'object') return null;
+    var lRaw = Number(rawSlice.left);
+    var rRaw = Number(rawSlice.right);
+    var tRaw = Number(rawSlice.top);
+    var bRaw = Number(rawSlice.bottom);
+    if (!Number.isFinite(lRaw) || !Number.isFinite(rRaw) || !Number.isFinite(tRaw) || !Number.isFinite(bRaw)) {
+      return null;
+    }
+    return clampDreamNineSlice({ left: lRaw, right: rRaw, top: tRaw, bottom: bRaw }, width, height);
   }
 
   function sanitizeDreamCustomCssText(rawCss) {
@@ -1389,6 +1483,372 @@
   var _dreamFontLoadingPromises = {};
   var _dreamAvatarRuntimeCache = {};
   var _dreamAvatarLoadingPromises = {};
+  var _dreamBubbleRuntimeCache = {};
+  var _dreamBubbleLoadingPromises = {};
+
+  function verifyDreamBubbleImageLoad(srcUrl) {
+    return new Promise(function(resolve, reject) {
+      var s = String(srcUrl || '').trim();
+      if (!s) {
+        reject(new Error('气泡图片数据为空'));
+        return;
+      }
+      var img = new Image();
+      img.onload = function() {
+        var w = img.naturalWidth || img.width || 0;
+        var h = img.naturalHeight || img.height || 0;
+        if (!w || !h) {
+          reject(new Error('无法读取有效的气泡图片尺寸'));
+          return;
+        }
+        resolve({ width: w, height: h });
+      };
+      img.onerror = function() {
+        reject(new Error('气泡图片加载失败，请选择有效的 PNG 或 WebP 图片文件'));
+      };
+      img.src = s;
+    });
+  }
+
+  function notifyDreamBubbleAssetStateChanged(layerEl, bid, loadedOk) {
+    if (!layerEl || !layerEl.isConnected) return;
+    var latestCfg = layerEl._latestDreamAppearanceConfig || null;
+    var hasPreview = !!layerEl.querySelector('#aiw-dream-app-preview-main');
+    var hasStory = !!layerEl.querySelector('#aiw-dream-story-main');
+
+    // 防止旧异步请求覆盖新故事配置：仅当当前配置仍引用该素材（或处于美化设置页）时刷新对应区域
+    if (hasPreview && typeof layerEl._syncDreamNineSliceSettingUI === 'function') {
+      try {
+        layerEl._syncDreamNineSliceSettingUI();
+      } catch (_) {}
+    }
+
+    if (!hasPreview && !hasStory) return;
+    if (!latestCfg || (latestCfg.userBubbleAssetId !== bid && latestCfg.aiBubbleAssetId !== bid)) {
+      return;
+    }
+
+    if (loadedOk) {
+      applyDreamAppearanceStyles(layerEl, latestCfg);
+    } else {
+      applyDreamNineSliceStyles(layerEl, latestCfg);
+    }
+  }
+
+  function ensureDreamBubbleAssetLoaded(bubbleAssetId, layerEl) {
+    var bid = String(bubbleAssetId || '').trim();
+    if (!bid) return Promise.resolve(null);
+    if (_dreamBubbleRuntimeCache[bid]) {
+      if (_dreamBubbleRuntimeCache[bid].loadedOk && _dreamBubbleRuntimeCache[bid].dataUrl) {
+        return Promise.resolve(_dreamBubbleRuntimeCache[bid]);
+      }
+      if (_dreamBubbleRuntimeCache[bid].loadFailed) {
+        return Promise.resolve(null);
+      }
+    }
+    if (_dreamBubbleLoadingPromises[bid]) {
+      var existingPromise = _dreamBubbleLoadingPromises[bid];
+      if (layerEl && existingPromise._notifyLayers && existingPromise._notifyLayers.indexOf(layerEl) === -1) {
+        existingPromise._notifyLayers.push(layerEl);
+      }
+      return existingPromise;
+    }
+    if (!S() || typeof S().getDreamBubbleAsset !== 'function') {
+      return Promise.resolve(null);
+    }
+    var notifyLayers = layerEl ? [layerEl] : [];
+    function notifyAllWaitingLayers(loadedOk) {
+      notifyLayers.forEach(function(targetLayer) {
+        notifyDreamBubbleAssetStateChanged(targetLayer, bid, loadedOk);
+      });
+    }
+    var loadPromise = S().getDreamBubbleAsset(bid).then(async function(asset) {
+      if (!asset || !asset.dataUrl) {
+        _dreamBubbleRuntimeCache[bid] = { id: bid, loadedOk: false, loadFailed: true };
+        delete _dreamBubbleLoadingPromises[bid];
+        notifyAllWaitingLayers(false);
+        return null;
+      }
+      var verifiedDims = null;
+      try {
+        verifiedDims = await verifyDreamBubbleImageLoad(asset.dataUrl);
+      } catch (verifyErr) {
+        console.warn('[DreamNineSlice] persisted bubble asset failed image verification:', bid, verifyErr);
+        _dreamBubbleRuntimeCache[bid] = { id: bid, loadedOk: false, loadFailed: true };
+        delete _dreamBubbleLoadingPromises[bid];
+        notifyAllWaitingLayers(false);
+        return null;
+      }
+      var entry = {
+        id: bid,
+        role: asset.role || 'user',
+        fileName: asset.fileName || '九图气泡',
+        mimeType: asset.mimeType || 'image/png',
+        width: (verifiedDims && verifiedDims.width) || Number(asset.width) || 0,
+        height: (verifiedDims && verifiedDims.height) || Number(asset.height) || 0,
+        dataUrl: asset.dataUrl,
+        loadedOk: true,
+        loadFailed: false
+      };
+      _dreamBubbleRuntimeCache[bid] = entry;
+      delete _dreamBubbleLoadingPromises[bid];
+      notifyAllWaitingLayers(true);
+      return entry;
+    }).catch(function(err) {
+      _dreamBubbleRuntimeCache[bid] = { id: bid, loadedOk: false, loadFailed: true };
+      delete _dreamBubbleLoadingPromises[bid];
+      console.warn('[DreamNineSlice] load persisted bubble asset failed:', bid, err);
+      notifyAllWaitingLayers(false);
+      return null;
+    });
+    loadPromise._notifyLayers = notifyLayers;
+    _dreamBubbleLoadingPromises[bid] = loadPromise;
+    return loadPromise;
+  }
+
+  function computeDreamNineSliceDisplayMetrics(natW, natH, rawSlice, availContainerWidth) {
+    var w = Math.max(1, Math.round(Number(natW) || 0));
+    var h = Math.max(1, Math.round(Number(natH) || 0));
+    var slice = rawSlice ? clampDreamNineSlice(rawSlice, w, h) : computeDefaultDreamNineSlice(w, h);
+
+    var availW = Math.max(200, Math.round(Number(availContainerWidth) || 320));
+    var maxBubbleW = Math.floor(availW * 0.84);
+    var minReadableTextW = Math.min(120, Math.floor(availW * 0.44));
+    var maxFrameX = Math.max(24, Math.min(96, maxBubbleW - minReadableTextW));
+    var maxFrameY = 76;
+
+    // 统一比例缩放：确保四角保持原图原始长宽比不变形，同时限制高清大图与窄屏下边框不会挤占正文或重叠
+    var baseScale = Math.min(1, 88 / h, 192 / w);
+    var sumX = slice.left + slice.right;
+    var sumY = slice.top + slice.bottom;
+    var capScaleX = sumX > 0 ? (maxFrameX / sumX) : 1;
+    var capScaleY = sumY > 0 ? (maxFrameY / sumY) : 1;
+    var scale = Math.min(baseScale, capScaleX, capScaleY);
+
+    var bwTop = Number((slice.top * scale).toFixed(2));
+    var bwRight = Number((slice.right * scale).toFixed(2));
+    var bwBottom = Number((slice.bottom * scale).toFixed(2));
+    var bwLeft = Number((slice.left * scale).toFixed(2));
+
+    var padTop = Number(Math.max(2, 8 - bwTop).toFixed(2));
+    var padRight = Number(Math.max(4, 10 - bwRight).toFixed(2));
+    var padBottom = Number(Math.max(2, 8 - bwBottom).toFixed(2));
+    var padLeft = Number(Math.max(4, 10 - bwLeft).toFixed(2));
+
+    return {
+      slice: slice,
+      scale: scale,
+      bwTop: bwTop,
+      bwRight: bwRight,
+      bwBottom: bwBottom,
+      bwLeft: bwLeft,
+      padTop: padTop,
+      padRight: padRight,
+      padBottom: padBottom,
+      padLeft: padLeft,
+      borderWidthCss: bwTop + 'px ' + bwRight + 'px ' + bwBottom + 'px ' + bwLeft + 'px',
+      sliceCss: slice.top + ' ' + slice.right + ' ' + slice.bottom + ' ' + slice.left + ' fill',
+      paddingCss: padTop + 'px ' + padRight + 'px ' + padBottom + 'px ' + padLeft + 'px'
+    };
+  }
+
+  function applyDreamNineSliceStyles(layerEl, appCfg) {
+    if (!layerEl) return;
+    var previewMainEl = layerEl.querySelector('#aiw-dream-app-preview-main');
+    var storyMainEl = layerEl.querySelector('#aiw-dream-story-main');
+    var nsStyleId = 'aiw-dream-nineslice-style';
+    var nsStyleEl = layerEl.querySelector('#' + nsStyleId);
+    var legacyPreviewStyleEl = layerEl.querySelector('#aiw-dream-preview-nineslice-style');
+    if (legacyPreviewStyleEl) legacyPreviewStyleEl.remove();
+
+    // 严格仅作用于织梦聊天预览区（#aiw-dream-app-preview-main）与真实织梦剧情聊天区（#aiw-dream-story-main）
+    var targetContainers = [];
+    if (previewMainEl) targetContainers.push(previewMainEl);
+    if (storyMainEl) targetContainers.push(storyMainEl);
+    if (targetContainers.length === 0) {
+      if (nsStyleEl) nsStyleEl.remove();
+      return;
+    }
+
+    var cfg = normalizeLocalDreamAppearanceConfig(appCfg);
+    layerEl._latestDreamAppearanceConfig = cfg;
+    var enabled = !!cfg.nineSliceEnabled;
+    var anyActive = false;
+
+    var roles = [
+      {
+        key: 'user',
+        rowSel: '.is-user',
+        assetId: cfg.userBubbleAssetId || '',
+        width: cfg.userBubbleAssetWidth || 0,
+        height: cfg.userBubbleAssetHeight || 0,
+        slice: cfg.userBubbleSlice,
+        fallbackBg: cfg.userBubbleColor || cfg.bubbleBgUser || '',
+        cacheProp: '_nsUserAssetId',
+        metricsProp: '_nsUserMetricsKey'
+      },
+      {
+        key: 'ai',
+        rowSel: '.is-assistant',
+        assetId: cfg.aiBubbleAssetId || '',
+        width: cfg.aiBubbleAssetWidth || 0,
+        height: cfg.aiBubbleAssetHeight || 0,
+        slice: cfg.aiBubbleSlice,
+        fallbackBg: cfg.aiBubbleColor || cfg.bubbleBgAssistant || '',
+        cacheProp: '_nsAiAssetId',
+        metricsProp: '_nsAiMetricsKey'
+      }
+    ];
+
+    targetContainers.forEach(function(containerEl) {
+      if (!containerEl._nsResizeObserved && typeof ResizeObserver !== 'undefined') {
+        containerEl._nsResizeObserved = true;
+        var containerRo = new ResizeObserver(function() {
+          if (!layerEl.isConnected || !containerEl.isConnected) {
+            containerRo.disconnect();
+            return;
+          }
+          if (layerEl._latestDreamAppearanceConfig && layerEl._latestDreamAppearanceConfig.nineSliceEnabled) {
+            applyDreamNineSliceStyles(layerEl, layerEl._latestDreamAppearanceConfig);
+          }
+        });
+        containerRo.observe(containerEl);
+      }
+
+      var availW = containerEl.clientWidth || 320;
+
+      roles.forEach(function(r) {
+        var bubbleEls = containerEl.querySelectorAll('.aiw-msg-row' + r.rowSel + ' .aiw-msg-bubble');
+        var varPrefix = '--aiw-ns-' + r.key;
+        var isReady = false;
+        var cached = null;
+
+        if (enabled && r.assetId) {
+          cached = _dreamBubbleRuntimeCache[r.assetId];
+          if (cached && cached.loadedOk && !cached.loadFailed && cached.dataUrl) {
+            isReady = true;
+          } else if (!cached) {
+            ensureDreamBubbleAssetLoaded(r.assetId, layerEl);
+          }
+        }
+
+        if (isReady) {
+          var natW = Number(cached.width) || Number(r.width) || 0;
+          var natH = Number(cached.height) || Number(r.height) || 0;
+          if (natW > 0 && natH > 0) {
+            anyActive = true;
+            var metrics = computeDreamNineSliceDisplayMetrics(natW, natH, r.slice, availW);
+            if (containerEl[r.cacheProp] !== r.assetId) {
+              containerEl.style.setProperty(varPrefix + '-img', 'url("' + cached.dataUrl.replace(/"/g, '\\"') + '")');
+              containerEl[r.cacheProp] = r.assetId;
+            }
+            var metricsKey = metrics.borderWidthCss + '|' + metrics.sliceCss + '|' + metrics.paddingCss;
+            if (containerEl[r.metricsProp] !== metricsKey) {
+              containerEl.style.setProperty(varPrefix + '-bw', metrics.borderWidthCss);
+              containerEl.style.setProperty(varPrefix + '-slice', metrics.sliceCss);
+              containerEl.style.setProperty(varPrefix + '-pad', metrics.paddingCss);
+              containerEl[r.metricsProp] = metricsKey;
+            }
+            bubbleEls.forEach(function(el) {
+              el.classList.add('is-dream-nineslice-bubble');
+              el.style.backgroundColor = '';
+            });
+            return;
+          }
+        }
+
+        // 回退：关闭开关、未导入素材或加载失败时彻底清除该方九图变量与类名，恢复普通气泡
+        if (containerEl[r.cacheProp] || containerEl[r.metricsProp]) {
+          containerEl[r.cacheProp] = '';
+          containerEl[r.metricsProp] = '';
+          containerEl.style.removeProperty(varPrefix + '-img');
+          containerEl.style.removeProperty(varPrefix + '-bw');
+          containerEl.style.removeProperty(varPrefix + '-slice');
+          containerEl.style.removeProperty(varPrefix + '-pad');
+        }
+        bubbleEls.forEach(function(el) {
+          el.classList.remove('is-dream-nineslice-bubble');
+          el.style.backgroundColor = r.fallbackBg || '';
+        });
+      });
+    });
+
+    if (anyActive) {
+      if (!nsStyleEl) {
+        nsStyleEl = document.createElement('style');
+        nsStyleEl.id = nsStyleId;
+      }
+      // 始终确保九图 <style> 标签位于基础美化 <style> 之后、自定义 CSS <style> 之前，避免重复创建或被覆盖
+      var baseStyleEl = layerEl.querySelector('#aiw-dream-dynamic-theme-style');
+      var customStyleEl = layerEl.querySelector('#aiw-dream-custom-css-style');
+      if (customStyleEl && customStyleEl.parentNode === layerEl) {
+        if (nsStyleEl.parentNode !== layerEl || nsStyleEl.nextSibling !== customStyleEl) {
+          layerEl.insertBefore(nsStyleEl, customStyleEl);
+        }
+      } else if (baseStyleEl && baseStyleEl.parentNode === layerEl) {
+        if (nsStyleEl.parentNode !== layerEl || baseStyleEl.nextSibling !== nsStyleEl) {
+          if (baseStyleEl.nextSibling) {
+            layerEl.insertBefore(nsStyleEl, baseStyleEl.nextSibling);
+          } else {
+            layerEl.appendChild(nsStyleEl);
+          }
+        }
+      } else if (nsStyleEl.parentNode !== layerEl) {
+        layerEl.appendChild(nsStyleEl);
+      }
+
+      if (!nsStyleEl.textContent) {
+        nsStyleEl.textContent = [
+          '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-user .aiw-msg-bubble.is-dream-nineslice-bubble,',
+          '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-user .aiw-msg-bubble.is-dream-nineslice-bubble {',
+          '  background: transparent !important;',
+          '  background-color: transparent !important;',
+          '  border-radius: 0 !important;',
+          '  box-shadow: none !important;',
+          '  box-sizing: border-box !important;',
+          '  width: fit-content !important;',
+          '  max-width: 84% !important;',
+          '  min-width: 0 !important;',
+          '  border-style: solid !important;',
+          '  border-color: transparent !important;',
+          '  border-width: var(--aiw-ns-user-bw, 0px) !important;',
+          '  padding: var(--aiw-ns-user-pad, 6px 10px) !important;',
+          '  border-image-source: var(--aiw-ns-user-img, none) !important;',
+          '  border-image-slice: var(--aiw-ns-user-slice, 0 fill) !important;',
+          '  border-image-width: var(--aiw-ns-user-bw, 0px) !important;',
+          '  border-image-outset: 0 !important;',
+          '  border-image-repeat: stretch !important;',
+          '}',
+          '#aiw-dream-layer #aiw-dream-app-preview-main .aiw-msg-row.is-assistant .aiw-msg-bubble.is-dream-nineslice-bubble,',
+          '#aiw-dream-layer #aiw-dream-story-main .aiw-msg-row.is-assistant .aiw-msg-bubble.is-dream-nineslice-bubble {',
+          '  background: transparent !important;',
+          '  background-color: transparent !important;',
+          '  border-radius: 0 !important;',
+          '  box-shadow: none !important;',
+          '  box-sizing: border-box !important;',
+          '  width: fit-content !important;',
+          '  max-width: 88% !important;',
+          '  min-width: 0 !important;',
+          '  border-style: solid !important;',
+          '  border-color: transparent !important;',
+          '  border-width: var(--aiw-ns-ai-bw, 0px) !important;',
+          '  padding: var(--aiw-ns-ai-pad, 6px 10px) !important;',
+          '  border-image-source: var(--aiw-ns-ai-img, none) !important;',
+          '  border-image-slice: var(--aiw-ns-ai-slice, 0 fill) !important;',
+          '  border-image-width: var(--aiw-ns-ai-bw, 0px) !important;',
+          '  border-image-outset: 0 !important;',
+          '  border-image-repeat: stretch !important;',
+          '}'
+        ].join('\n');
+      }
+    } else if (nsStyleEl) {
+      nsStyleEl.remove();
+    }
+  }
+
+  function applyDreamPreviewNineSliceStyles(layerEl, appCfg) {
+    return applyDreamNineSliceStyles(layerEl, appCfg);
+  }
 
   function verifyDreamAvatarImageLoad(srcUrl) {
     return new Promise(function(resolve, reject) {
@@ -1661,6 +2121,10 @@
     if (!storyMainEl && !previewMainEl) {
       var staleStyle = layerEl.querySelector('#' + styleId);
       if (staleStyle) staleStyle.remove();
+      var staleNsStyle = layerEl.querySelector('#aiw-dream-nineslice-style');
+      if (staleNsStyle) staleNsStyle.remove();
+      var staleLegacyNsStyle = layerEl.querySelector('#aiw-dream-preview-nineslice-style');
+      if (staleLegacyNsStyle) staleLegacyNsStyle.remove();
       var staleCustomStyle = layerEl.querySelector('#' + customStyleId);
       if (staleCustomStyle) staleCustomStyle.remove();
       return;
@@ -1930,6 +2394,9 @@
 
     styleEl.textContent = cssRules.join('\n');
 
+    // 在织梦聊天预览区（#aiw-dream-app-preview-main）与真实剧情聊天区（#aiw-dream-story-main）复用同一套九图气泡渲染逻辑
+    applyDreamNineSliceStyles(layerEl, cfg);
+
     var scopedCustomCss = buildScopedDreamCustomCss(cfg.customCss);
     var customStyleEl = layerEl.querySelector('#' + customStyleId);
     if (scopedCustomCss) {
@@ -1937,7 +2404,7 @@
         customStyleEl = document.createElement('style');
         customStyleEl.id = customStyleId;
       }
-      // 始终确保自定义 CSS <style> 标签位于基础美化 <style> 标签之后，且挂载在不会被消息区 innerHTML 刷新的 #aiw-dream-layer 根节点下
+      // 始终确保自定义 CSS <style> 标签位于基础美化与九图预览 <style> 标签之后，且挂载在不会被消息区 innerHTML 刷新的 #aiw-dream-layer 根节点下
       if (customStyleEl.parentNode !== layerEl || layerEl.lastElementChild !== customStyleEl) {
         layerEl.appendChild(customStyleEl);
       }
@@ -3716,7 +4183,7 @@
             '</div>' +
             '<span class="aiw-mini-badge" id="aiw-dream-app-preview-bg-badge">' + escapeHtml(curApp.backgroundColor ? ('背景：' + curApp.backgroundColor) : '默认背景') + '</span>' +
           '</div>' +
-          '<div class="aiw-main aiw-dream-chat-scope" id="aiw-dream-app-preview-main" style="flex:unset;height:auto;max-height:220px;overflow-y:auto;padding:14px 16px;transition:background-color 0.15s ease;' + initialPreviewBgStyle + '">' +
+          '<div class="aiw-main aiw-dream-chat-scope" id="aiw-dream-app-preview-main" style="flex:unset;height:auto;max-height:280px;overflow-y:auto;padding:14px 16px;transition:background-color 0.15s ease;' + initialPreviewBgStyle + '">' +
             '<div class="aiw-message-list">' +
               '<div class="aiw-msg-row is-assistant">' +
                 '<div class="aiw-msg-bubble aiw-md-body"' + (function() {
@@ -3725,7 +4192,7 @@
                   if (curApp.aiTextColor || curApp.bubbleColorAssistant) parts.push('color:' + escapeHtml(curApp.aiTextColor || curApp.bubbleColorAssistant) + ';');
                   if (curApp.fontSize) parts.push('font-size:' + escapeHtml(curApp.fontSize) + ';');
                   return parts.length ? (' style="' + parts.join('') + '"') : '';
-                })() + '>夜色渐深，窗外的风轻轻拂过檐角。' + escapeHtml(roleName) + '抬眼望向你，目光在微光中格外清晰：「已经准备好了吗？我们的故事才刚刚开始。」</div>' +
+                })() + '><div class="aiw-md"><p class="aiw-md-p">夜色渐深，窗外的风轻轻拂过檐角。' + escapeHtml(roleName) + '抬眼望向你：「准备好了吗？」</p><blockquote class="aiw-md-quote">微光在桌面摇曳，故事的新篇章正悄然展开。</blockquote><ul class="aiw-md-list"><li>观察四周线索与角色神态</li><li>随时推进下一段剧情对话</li></ul></div></div>' +
               '</div>' +
               '<div class="aiw-msg-row is-user">' +
                 '<div class="aiw-msg-bubble"' + (function() {
@@ -3734,7 +4201,25 @@
                   if (curApp.userTextColor || curApp.bubbleColorUser) parts.push('color:' + escapeHtml(curApp.userTextColor || curApp.bubbleColorUser) + ';');
                   if (curApp.fontSize) parts.push('font-size:' + escapeHtml(curApp.fontSize) + ';');
                   return parts.length ? (' style="' + parts.join('') + '"') : '';
-                })() + '>嗯，我已经准备好了，继续往前走吧。</div>' +
+                })() + '>准备好了！</div>' +
+              '</div>' +
+              '<div class="aiw-msg-row is-assistant">' +
+                '<div class="aiw-msg-bubble aiw-md-body"' + (function() {
+                  var parts = [];
+                  if (curApp.aiBubbleColor || curApp.bubbleBgAssistant) parts.push('background-color:' + escapeHtml(curApp.aiBubbleColor || curApp.bubbleBgAssistant) + ';');
+                  if (curApp.aiTextColor || curApp.bubbleColorAssistant) parts.push('color:' + escapeHtml(curApp.aiTextColor || curApp.bubbleColorAssistant) + ';');
+                  if (curApp.fontSize) parts.push('font-size:' + escapeHtml(curApp.fontSize) + ';');
+                  return parts.length ? (' style="' + parts.join('') + '"') : '';
+                })() + '><div class="aiw-md"><p class="aiw-md-p">那就出发吧。</p></div></div>' +
+              '</div>' +
+              '<div class="aiw-msg-row is-user">' +
+                '<div class="aiw-msg-bubble"' + (function() {
+                  var parts = [];
+                  if (curApp.userBubbleColor || curApp.bubbleBgUser) parts.push('background-color:' + escapeHtml(curApp.userBubbleColor || curApp.bubbleBgUser) + ';');
+                  if (curApp.userTextColor || curApp.bubbleColorUser) parts.push('color:' + escapeHtml(curApp.userTextColor || curApp.bubbleColorUser) + ';');
+                  if (curApp.fontSize) parts.push('font-size:' + escapeHtml(curApp.fontSize) + ';');
+                  return parts.length ? (' style="' + parts.join('') + '"') : '';
+                })() + '>没问题，我们先沿着长廊往里走，顺便留意墙上的旧画与桌上的信笺，看看能不能找到新的线索。</div>' +
               '</div>' +
             '</div>' +
           '</div>' +
@@ -4012,7 +4497,7 @@
 
         '</div>' +
 
-        '<div class="aiw-st-group-title">九图异形气泡编辑器（第一步：本地图片导入与原图显示）</div>' +
+        '<div class="aiw-st-group-title">九图异形气泡编辑器</div>' +
         '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
           '<div class="aiw-dream-toggle-grid" style="margin-bottom:12px;">' +
             '<label class="aiw-dream-toggle-item" for="aiw-dream-app-nineslice-enabled">' +
@@ -4042,6 +4527,30 @@
               '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">暂无用户气泡图片，点击上方按钮选择本地 PNG/WebP 图片</span>' +
             '</div>' +
             '<div class="aiw-dream-nineslice-meta" id="aiw-dream-nineslice-user-meta" style="font-size:11.5px;color:var(--aiw-hint,#64748b);margin-top:6px;"></div>' +
+            '<div class="aiw-dream-nineslice-slice-box" id="aiw-dream-nineslice-user-slice-box">' +
+              '<div class="aiw-dream-nineslice-slice-head">' +
+                '<span class="aiw-dream-nineslice-slice-title">九宫格切割参数（单位：原图像素 px）</span>' +
+                '<span class="aiw-dream-nineslice-center-info" id="aiw-dream-nineslice-user-center-info"></span>' +
+              '</div>' +
+              '<div class="aiw-dream-nineslice-inputs-grid">' +
+                '<div class="aiw-dream-nineslice-input-item">' +
+                  '<label class="aiw-field-label" for="aiw-dream-nineslice-user-slice-left">左边距（px）</label>' +
+                  '<input type="number" inputmode="numeric" step="1" min="0" class="aiw-field-input" id="aiw-dream-nineslice-user-slice-left" data-nineslice-input="1" data-nineslice-role="user" data-nineslice-edge="left" placeholder="—">' +
+                '</div>' +
+                '<div class="aiw-dream-nineslice-input-item">' +
+                  '<label class="aiw-field-label" for="aiw-dream-nineslice-user-slice-right">右边距（px）</label>' +
+                  '<input type="number" inputmode="numeric" step="1" min="0" class="aiw-field-input" id="aiw-dream-nineslice-user-slice-right" data-nineslice-input="1" data-nineslice-role="user" data-nineslice-edge="right" placeholder="—">' +
+                '</div>' +
+                '<div class="aiw-dream-nineslice-input-item">' +
+                  '<label class="aiw-field-label" for="aiw-dream-nineslice-user-slice-top">上边距（px）</label>' +
+                  '<input type="number" inputmode="numeric" step="1" min="0" class="aiw-field-input" id="aiw-dream-nineslice-user-slice-top" data-nineslice-input="1" data-nineslice-role="user" data-nineslice-edge="top" placeholder="—">' +
+                '</div>' +
+                '<div class="aiw-dream-nineslice-input-item">' +
+                  '<label class="aiw-field-label" for="aiw-dream-nineslice-user-slice-bottom">下边距（px）</label>' +
+                  '<input type="number" inputmode="numeric" step="1" min="0" class="aiw-field-input" id="aiw-dream-nineslice-user-slice-bottom" data-nineslice-input="1" data-nineslice-role="user" data-nineslice-edge="bottom" placeholder="—">' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
             '<div class="aiw-dream-font-feedback" id="aiw-dream-nineslice-user-feedback" hidden></div>' +
           '</div>' +
           '<div class="aiw-dream-nineslice-panel" id="aiw-dream-nineslice-panel-ai" style="' + (curApp.nineSliceActiveTab !== 'ai' ? 'display:none;' : '') + '">' +
@@ -4062,6 +4571,30 @@
               '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">暂无 AI 气泡图片，点击上方按钮选择本地 PNG/WebP 图片</span>' +
             '</div>' +
             '<div class="aiw-dream-nineslice-meta" id="aiw-dream-nineslice-ai-meta" style="font-size:11.5px;color:var(--aiw-hint,#64748b);margin-top:6px;"></div>' +
+            '<div class="aiw-dream-nineslice-slice-box" id="aiw-dream-nineslice-ai-slice-box">' +
+              '<div class="aiw-dream-nineslice-slice-head">' +
+                '<span class="aiw-dream-nineslice-slice-title">九宫格切割参数（单位：原图像素 px）</span>' +
+                '<span class="aiw-dream-nineslice-center-info" id="aiw-dream-nineslice-ai-center-info"></span>' +
+              '</div>' +
+              '<div class="aiw-dream-nineslice-inputs-grid">' +
+                '<div class="aiw-dream-nineslice-input-item">' +
+                  '<label class="aiw-field-label" for="aiw-dream-nineslice-ai-slice-left">左边距（px）</label>' +
+                  '<input type="number" inputmode="numeric" step="1" min="0" class="aiw-field-input" id="aiw-dream-nineslice-ai-slice-left" data-nineslice-input="1" data-nineslice-role="ai" data-nineslice-edge="left" placeholder="—">' +
+                '</div>' +
+                '<div class="aiw-dream-nineslice-input-item">' +
+                  '<label class="aiw-field-label" for="aiw-dream-nineslice-ai-slice-right">右边距（px）</label>' +
+                  '<input type="number" inputmode="numeric" step="1" min="0" class="aiw-field-input" id="aiw-dream-nineslice-ai-slice-right" data-nineslice-input="1" data-nineslice-role="ai" data-nineslice-edge="right" placeholder="—">' +
+                '</div>' +
+                '<div class="aiw-dream-nineslice-input-item">' +
+                  '<label class="aiw-field-label" for="aiw-dream-nineslice-ai-slice-top">上边距（px）</label>' +
+                  '<input type="number" inputmode="numeric" step="1" min="0" class="aiw-field-input" id="aiw-dream-nineslice-ai-slice-top" data-nineslice-input="1" data-nineslice-role="ai" data-nineslice-edge="top" placeholder="—">' +
+                '</div>' +
+                '<div class="aiw-dream-nineslice-input-item">' +
+                  '<label class="aiw-field-label" for="aiw-dream-nineslice-ai-slice-bottom">下边距（px）</label>' +
+                  '<input type="number" inputmode="numeric" step="1" min="0" class="aiw-field-input" id="aiw-dream-nineslice-ai-slice-bottom" data-nineslice-input="1" data-nineslice-role="ai" data-nineslice-edge="bottom" placeholder="—">' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
             '<div class="aiw-dream-font-feedback" id="aiw-dream-nineslice-ai-feedback" hidden></div>' +
           '</div>' +
         '</div>' +
@@ -4386,10 +4919,427 @@
         userBubbleAssetId: initialNormApp.userBubbleAssetId || '',
         userBubbleAssetName: initialNormApp.userBubbleAssetName || '',
         userBubbleAssetSize: initialNormApp.userBubbleAssetSize || 0,
+        userBubbleAssetWidth: initialNormApp.userBubbleAssetWidth || 0,
+        userBubbleAssetHeight: initialNormApp.userBubbleAssetHeight || 0,
+        userBubbleSlice: initialNormApp.userBubbleSlice ? Object.assign({}, initialNormApp.userBubbleSlice) : null,
         aiBubbleAssetId: initialNormApp.aiBubbleAssetId || '',
         aiBubbleAssetName: initialNormApp.aiBubbleAssetName || '',
-        aiBubbleAssetSize: initialNormApp.aiBubbleAssetSize || 0
+        aiBubbleAssetSize: initialNormApp.aiBubbleAssetSize || 0,
+        aiBubbleAssetWidth: initialNormApp.aiBubbleAssetWidth || 0,
+        aiBubbleAssetHeight: initialNormApp.aiBubbleAssetHeight || 0,
+        aiBubbleSlice: initialNormApp.aiBubbleSlice ? Object.assign({}, initialNormApp.aiBubbleSlice) : null
       };
+
+      function getNineSliceRoleKeys(role) {
+        var isUser = role === 'user';
+        return {
+          isUser: isUser,
+          assetIdKey: isUser ? 'userBubbleAssetId' : 'aiBubbleAssetId',
+          assetNameKey: isUser ? 'userBubbleAssetName' : 'aiBubbleAssetName',
+          assetSizeKey: isUser ? 'userBubbleAssetSize' : 'aiBubbleAssetSize',
+          assetWidthKey: isUser ? 'userBubbleAssetWidth' : 'aiBubbleAssetWidth',
+          assetHeightKey: isUser ? 'userBubbleAssetHeight' : 'aiBubbleAssetHeight',
+          sliceKey: isUser ? 'userBubbleSlice' : 'aiBubbleSlice',
+          label: isUser ? '用户气泡' : 'AI 气泡',
+          defaultFile: isUser ? 'user_bubble.png' : 'ai_bubble.png'
+        };
+      }
+
+      function getNineSliceRoleNaturalDims(role) {
+        var keys = getNineSliceRoleKeys(role);
+        var previewEl = layer.querySelector('#aiw-dream-nineslice-' + role + '-preview');
+        var imgEl = previewEl ? previewEl.querySelector('.aiw-dream-nineslice-img') : null;
+        var w = imgEl && imgEl.naturalWidth ? imgEl.naturalWidth : 0;
+        var h = imgEl && imgEl.naturalHeight ? imgEl.naturalHeight : 0;
+        var aid = formNineSliceState[keys.assetIdKey];
+        var cached = aid ? _dreamBubbleRuntimeCache[aid] : null;
+        if ((!w || !h) && cached) {
+          w = w || Number(cached.width) || 0;
+          h = h || Number(cached.height) || 0;
+        }
+        if (!w || !h) {
+          w = w || Number(formNineSliceState[keys.assetWidthKey]) || 0;
+          h = h || Number(formNineSliceState[keys.assetHeightKey]) || 0;
+        }
+        if (w > 0 && h > 0) {
+          formNineSliceState[keys.assetWidthKey] = w;
+          formNineSliceState[keys.assetHeightKey] = h;
+          if (cached) {
+            cached.width = cached.width || w;
+            cached.height = cached.height || h;
+          }
+        }
+        return { width: w, height: h };
+      }
+
+      function ensureNineSliceRoleSliceReady(role, width, height) {
+        var keys = getNineSliceRoleKeys(role);
+        if (!formNineSliceState[keys.assetIdKey]) {
+          formNineSliceState[keys.sliceKey] = null;
+          return null;
+        }
+        var existing = formNineSliceState[keys.sliceKey];
+        if (!existing) {
+          if (width > 0 && height > 0) {
+            formNineSliceState[keys.sliceKey] = computeDefaultDreamNineSlice(width, height);
+          }
+          return formNineSliceState[keys.sliceKey];
+        }
+        if (width > 0 && height > 0) {
+          formNineSliceState[keys.sliceKey] = clampDreamNineSlice(existing, width, height);
+        }
+        return formNineSliceState[keys.sliceKey];
+      }
+
+      function updateNineSliceOverlayAndInputs(role, opts) {
+        var options = opts && typeof opts === 'object' ? opts : {};
+        var keys = getNineSliceRoleKeys(role);
+        var hasBubble = !!formNineSliceState[keys.assetIdKey];
+        var previewEl = layer.querySelector('#aiw-dream-nineslice-' + role + '-preview');
+        var sliceBoxEl = layer.querySelector('#aiw-dream-nineslice-' + role + '-slice-box');
+        var centerInfoEl = layer.querySelector('#aiw-dream-nineslice-' + role + '-center-info');
+        var metaEl = layer.querySelector('#aiw-dream-nineslice-' + role + '-meta');
+
+        var inputLeft = layer.querySelector('#aiw-dream-nineslice-' + role + '-slice-left');
+        var inputRight = layer.querySelector('#aiw-dream-nineslice-' + role + '-slice-right');
+        var inputTop = layer.querySelector('#aiw-dream-nineslice-' + role + '-slice-top');
+        var inputBottom = layer.querySelector('#aiw-dream-nineslice-' + role + '-slice-bottom');
+        var inputs = [
+          { edge: 'left', el: inputLeft },
+          { edge: 'right', el: inputRight },
+          { edge: 'top', el: inputTop },
+          { edge: 'bottom', el: inputBottom }
+        ];
+
+        if (!hasBubble) {
+          if (sliceBoxEl) sliceBoxEl.classList.add('is-disabled');
+          if (centerInfoEl) centerInfoEl.textContent = '请先导入气泡图片';
+          inputs.forEach(function(item) {
+            if (!item.el) return;
+            item.el.disabled = true;
+            item.el.value = '';
+            item.el.removeAttribute('max');
+          });
+          return;
+        }
+
+        var dims = getNineSliceRoleNaturalDims(role);
+        var slice = ensureNineSliceRoleSliceReady(role, dims.width, dims.height);
+
+        if (sliceBoxEl) sliceBoxEl.classList.toggle('is-disabled', !slice);
+
+        if (dims.width > 0 && dims.height > 0 && metaEl) {
+          var cachedMeta = _dreamBubbleRuntimeCache[formNineSliceState[keys.assetIdKey]];
+          var fname = (cachedMeta && cachedMeta.fileName) || formNineSliceState[keys.assetNameKey] || keys.defaultFile;
+          metaEl.textContent = '文件名: ' + fname + ' | 原始尺寸: ' + dims.width + ' × ' + dims.height + ' px';
+        }
+
+        if (slice) {
+          var maxLeft = dims.width > 0 ? Math.max(0, dims.width - 1 - slice.right) : 0;
+          var maxRight = dims.width > 0 ? Math.max(0, dims.width - 1 - slice.left) : 0;
+          var maxTop = dims.height > 0 ? Math.max(0, dims.height - 1 - slice.bottom) : 0;
+          var maxBottom = dims.height > 0 ? Math.max(0, dims.height - 1 - slice.top) : 0;
+          var maxMap = { left: maxLeft, right: maxRight, top: maxTop, bottom: maxBottom };
+
+          inputs.forEach(function(item) {
+            if (!item.el) return;
+            item.el.disabled = false;
+            if (dims.width > 0 && dims.height > 0) {
+              item.el.max = String(maxMap[item.edge]);
+            }
+            if (options.skipFocusedInput && options.skipFocusedInput === item.el) {
+              return;
+            }
+            var strVal = String(slice[item.edge]);
+            if (item.el.value !== strVal) {
+              item.el.value = strVal;
+            }
+          });
+
+          if (centerInfoEl) {
+            if (dims.width > 0 && dims.height > 0) {
+              var centerW = Math.max(1, dims.width - slice.left - slice.right);
+              var centerH = Math.max(1, dims.height - slice.top - slice.bottom);
+              centerInfoEl.textContent = '中心区域：' + centerW + ' × ' + centerH + ' px';
+            } else {
+              centerInfoEl.textContent = '';
+            }
+          }
+        } else {
+          inputs.forEach(function(item) {
+            if (!item.el) return;
+            item.el.disabled = true;
+            item.el.value = '';
+          });
+          if (centerInfoEl) centerInfoEl.textContent = '加载图片尺寸中...';
+        }
+
+        if (!previewEl || !slice || dims.width <= 0 || dims.height <= 0) return;
+        var imgEl = previewEl.querySelector('.aiw-dream-nineslice-img');
+        var overlayEl = previewEl.querySelector('.aiw-dream-nineslice-overlay');
+        if (!imgEl || !overlayEl) return;
+
+        var displayW = imgEl.clientWidth;
+        var displayH = imgEl.clientHeight;
+        if (!displayW || !displayH) return;
+
+        overlayEl.style.left = imgEl.offsetLeft + 'px';
+        overlayEl.style.top = imgEl.offsetTop + 'px';
+        overlayEl.style.width = displayW + 'px';
+        overlayEl.style.height = displayH + 'px';
+        overlayEl.hidden = false;
+
+        var leftLine = overlayEl.querySelector('[data-slice-edge="left"]');
+        var rightLine = overlayEl.querySelector('[data-slice-edge="right"]');
+        var topLine = overlayEl.querySelector('[data-slice-edge="top"]');
+        var bottomLine = overlayEl.querySelector('[data-slice-edge="bottom"]');
+
+        var leftDisplayPx = (slice.left / dims.width) * displayW;
+        var rightDisplayPx = ((dims.width - slice.right) / dims.width) * displayW;
+        var topDisplayPx = (slice.top / dims.height) * displayH;
+        var bottomDisplayPx = ((dims.height - slice.bottom) / dims.height) * displayH;
+
+        if (leftLine) {
+          leftLine.style.left = leftDisplayPx + 'px';
+          leftLine.setAttribute('aria-valuenow', String(slice.left));
+        }
+        if (rightLine) {
+          rightLine.style.left = rightDisplayPx + 'px';
+          rightLine.setAttribute('aria-valuenow', String(slice.right));
+        }
+        if (topLine) {
+          topLine.style.top = topDisplayPx + 'px';
+          topLine.setAttribute('aria-valuenow', String(slice.top));
+        }
+        if (bottomLine) {
+          bottomLine.style.top = bottomDisplayPx + 'px';
+          bottomLine.setAttribute('aria-valuenow', String(slice.bottom));
+        }
+      }
+
+      function teardownNineSlicePreviewObserver(previewEl) {
+        if (!previewEl) return;
+        if (previewEl._ninesliceResizeObserver) {
+          try {
+            previewEl._ninesliceResizeObserver.disconnect();
+          } catch (_) {}
+          previewEl._ninesliceResizeObserver = null;
+        }
+      }
+
+      function mountNineSlicePreviewEditor(role, previewEl, cached) {
+        if (!previewEl || !cached || !cached.dataUrl) return;
+        var keys = getNineSliceRoleKeys(role);
+        if (previewEl.dataset.renderedAssetId === cached.id && previewEl.querySelector('.aiw-dream-nineslice-img')) {
+          updateNineSliceOverlayAndInputs(role);
+          return;
+        }
+
+        teardownNineSlicePreviewObserver(previewEl);
+        previewEl.dataset.renderedAssetId = cached.id;
+        previewEl.innerHTML = '';
+
+        var stage = document.createElement('div');
+        stage.className = 'aiw-dream-nineslice-stage';
+        stage.setAttribute('data-nineslice-stage', role);
+
+        var img = document.createElement('img');
+        img.className = 'aiw-dream-nineslice-img';
+        img.alt = keys.isUser ? '用户九图气泡原图' : 'AI 九图气泡原图';
+        img.draggable = false;
+        img.src = cached.dataUrl;
+
+        var overlay = document.createElement('div');
+        overlay.className = 'aiw-dream-nineslice-overlay';
+        overlay.setAttribute('data-nineslice-overlay', role);
+        overlay.hidden = true;
+
+        var edgeDefs = [
+          { edge: 'left', orientation: 'is-vertical', cls: 'is-left', label: '左切割线' },
+          { edge: 'right', orientation: 'is-vertical', cls: 'is-right', label: '右切割线' },
+          { edge: 'top', orientation: 'is-horizontal', cls: 'is-top', label: '上切割线' },
+          { edge: 'bottom', orientation: 'is-horizontal', cls: 'is-bottom', label: '下切割线' }
+        ];
+
+        var activeDrag = null;
+
+        function applyDragPointerPosition(edge, clientX, clientY, grabOffset) {
+          var dims = getNineSliceRoleNaturalDims(role);
+          if (dims.width <= 0 || dims.height <= 0) return;
+          var rect = img.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+
+          var curSlice = ensureNineSliceRoleSliceReady(role, dims.width, dims.height) || computeDefaultDreamNineSlice(dims.width, dims.height);
+          var nextSlice = Object.assign({}, curSlice);
+
+          if (edge === 'left') {
+            var effLeftX = clientX - grabOffset;
+            nextSlice.left = Math.round(((effLeftX - rect.left) / rect.width) * dims.width);
+          } else if (edge === 'right') {
+            var effRightX = clientX - grabOffset;
+            nextSlice.right = Math.round(((rect.right - effRightX) / rect.width) * dims.width);
+          } else if (edge === 'top') {
+            var effTopY = clientY - grabOffset;
+            nextSlice.top = Math.round(((effTopY - rect.top) / rect.height) * dims.height);
+          } else if (edge === 'bottom') {
+            var effBottomY = clientY - grabOffset;
+            nextSlice.bottom = Math.round(((rect.bottom - effBottomY) / rect.height) * dims.height);
+          }
+
+          formNineSliceState[keys.sliceKey] = clampDreamNineSlice(nextSlice, dims.width, dims.height, edge);
+          updateNineSliceOverlayAndInputs(role);
+          applyDreamPreviewNineSliceStyles(layer, getFormAppearanceConfig());
+        }
+
+        edgeDefs.forEach(function(def) {
+          var lineEl = document.createElement('div');
+          lineEl.className = 'aiw-dream-nineslice-line ' + def.orientation + ' ' + def.cls;
+          lineEl.setAttribute('data-slice-edge', def.edge);
+          lineEl.setAttribute('role', 'slider');
+          lineEl.setAttribute('aria-label', def.label);
+          lineEl.setAttribute('tabindex', '0');
+
+          var dashEl = document.createElement('span');
+          dashEl.className = 'aiw-dream-nineslice-line-bar';
+          lineEl.appendChild(dashEl);
+
+          var handleEl = document.createElement('span');
+          handleEl.className = 'aiw-dream-nineslice-handle';
+          handleEl.setAttribute('data-slice-edge', def.edge);
+          handleEl.title = '拖动调整' + def.label;
+          lineEl.appendChild(handleEl);
+
+          lineEl.addEventListener('pointerdown', function(e) {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+
+            var rect = img.getBoundingClientRect();
+            var dims = getNineSliceRoleNaturalDims(role);
+            var curSlice = ensureNineSliceRoleSliceReady(role, dims.width, dims.height);
+            var grabOffset = 0;
+            if (curSlice && dims.width > 0 && dims.height > 0 && rect.width > 0 && rect.height > 0) {
+              if (def.edge === 'left') {
+                var lineScreenX = rect.left + (curSlice.left / dims.width) * rect.width;
+                grabOffset = e.clientX - lineScreenX;
+              } else if (def.edge === 'right') {
+                var rLineScreenX = rect.left + ((dims.width - curSlice.right) / dims.width) * rect.width;
+                grabOffset = e.clientX - rLineScreenX;
+              } else if (def.edge === 'top') {
+                var lineScreenY = rect.top + (curSlice.top / dims.height) * rect.height;
+                grabOffset = e.clientY - lineScreenY;
+              } else if (def.edge === 'bottom') {
+                var bLineScreenY = rect.top + ((dims.height - curSlice.bottom) / dims.height) * rect.height;
+                grabOffset = e.clientY - bLineScreenY;
+              }
+              grabOffset = Math.max(-14, Math.min(14, grabOffset));
+            }
+
+            activeDrag = {
+              edge: def.edge,
+              pointerId: e.pointerId,
+              lineEl: lineEl,
+              grabOffset: grabOffset
+            };
+            lineEl.classList.add('is-dragging');
+            overlay.classList.add('is-dragging');
+            try {
+              lineEl.setPointerCapture(e.pointerId);
+            } catch (_) {}
+          });
+
+          lineEl.addEventListener('pointermove', function(e) {
+            if (!activeDrag || activeDrag.pointerId !== e.pointerId || activeDrag.lineEl !== lineEl) return;
+            e.preventDefault();
+            applyDragPointerPosition(activeDrag.edge, e.clientX, e.clientY, activeDrag.grabOffset);
+          });
+
+          function finishDrag(e) {
+            if (!activeDrag || activeDrag.pointerId !== e.pointerId || activeDrag.lineEl !== lineEl) return;
+            lineEl.classList.remove('is-dragging');
+            overlay.classList.remove('is-dragging');
+            try {
+              if (lineEl.hasPointerCapture && lineEl.hasPointerCapture(e.pointerId)) {
+                lineEl.releasePointerCapture(e.pointerId);
+              }
+            } catch (_) {}
+            activeDrag = null;
+          }
+
+          lineEl.addEventListener('pointerup', finishDrag);
+          lineEl.addEventListener('pointercancel', finishDrag);
+          overlay.appendChild(lineEl);
+        });
+
+        stage.appendChild(img);
+        stage.appendChild(overlay);
+        previewEl.appendChild(stage);
+
+        var handleImgReady = function() {
+          if (!previewEl.isConnected) return;
+          updateNineSliceOverlayAndInputs(role);
+        };
+        img.addEventListener('load', handleImgReady);
+        if (img.complete && img.naturalWidth > 0) {
+          requestAnimationFrame(handleImgReady);
+        }
+
+        if (typeof ResizeObserver !== 'undefined') {
+          var ro = new ResizeObserver(function() {
+            if (!layer.isConnected) {
+              ro.disconnect();
+              return;
+            }
+            updateNineSliceOverlayAndInputs(role);
+          });
+          ro.observe(img);
+          ro.observe(previewEl);
+          previewEl._ninesliceResizeObserver = ro;
+        }
+      }
+
+      function syncNineSliceRoleUI(role) {
+        var keys = getNineSliceRoleKeys(role);
+        var badge = layer.querySelector('#aiw-dream-nineslice-' + role + '-badge');
+        var uploadLabel = layer.querySelector('#aiw-dream-nineslice-' + role + '-upload-label');
+        var preview = layer.querySelector('#aiw-dream-nineslice-' + role + '-preview');
+        var meta = layer.querySelector('#aiw-dream-nineslice-' + role + '-meta');
+
+        var aid = formNineSliceState[keys.assetIdKey];
+        var hasBubble = !!aid;
+        if (badge) badge.textContent = hasBubble ? '已上传本地图片' : '未上传';
+        if (uploadLabel) uploadLabel.textContent = hasBubble ? '更换本地图片' : '选择本地图片';
+
+        if (preview) {
+          if (hasBubble) {
+            var cached = _dreamBubbleRuntimeCache[aid];
+            if (cached && cached.loadedOk && !cached.loadFailed && cached.dataUrl) {
+              mountNineSlicePreviewEditor(role, preview, cached);
+              if (meta) {
+                var w = cached.width || formNineSliceState[keys.assetWidthKey] || '?';
+                var h = cached.height || formNineSliceState[keys.assetHeightKey] || '?';
+                meta.textContent = '文件名: ' + (cached.fileName || formNineSliceState[keys.assetNameKey] || keys.defaultFile) + ' | 原始尺寸: ' + w + ' × ' + h + ' px';
+              }
+            } else if (cached && cached.loadFailed) {
+              teardownNineSlicePreviewObserver(preview);
+              preview.dataset.renderedAssetId = '';
+              preview.innerHTML = '<span style="font-size:12px;color:#dc2626;">' + keys.label + '素材加载失败，已自动回退为普通气泡，请重新选择本地图片</span>';
+              if (meta) meta.textContent = '';
+            } else {
+              teardownNineSlicePreviewObserver(preview);
+              preview.dataset.renderedAssetId = '';
+              preview.innerHTML = '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">正在加载' + keys.label + '图片...</span>';
+              ensureDreamBubbleAssetLoaded(aid, layer);
+            }
+          } else {
+            teardownNineSlicePreviewObserver(preview);
+            preview.dataset.renderedAssetId = '';
+            preview.innerHTML = '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">暂无' + keys.label + '图片，点击上方按钮选择本地 PNG/WebP 图片</span>';
+            if (meta) meta.textContent = '';
+          }
+        }
+        updateNineSliceOverlayAndInputs(role);
+      }
 
       function syncNineSliceManagementUI() {
         var enabledChk = layer.querySelector('#aiw-dream-app-nineslice-enabled');
@@ -4406,70 +5356,26 @@
         if (panelUser) panelUser.style.display = isAiTab ? 'none' : 'block';
         if (panelAi) panelAi.style.display = isAiTab ? 'block' : 'none';
 
-        var userBadge = layer.querySelector('#aiw-dream-nineslice-user-badge');
-        var userUploadLabel = layer.querySelector('#aiw-dream-nineslice-user-upload-label');
-        var userPreview = layer.querySelector('#aiw-dream-nineslice-user-preview');
-        var userMeta = layer.querySelector('#aiw-dream-nineslice-user-meta');
+        syncNineSliceRoleUI('user');
+        syncNineSliceRoleUI('ai');
 
-        var hasUserBubble = !!formNineSliceState.userBubbleAssetId;
-        if (userBadge) userBadge.textContent = hasUserBubble ? '已上传本地图片' : '未上传';
-        if (userUploadLabel) userUploadLabel.textContent = hasUserBubble ? '更换本地图片' : '选择本地图片';
-
-        if (userPreview) {
-          if (hasUserBubble) {
-            var aid = formNineSliceState.userBubbleAssetId;
-            var cached = _dreamBubbleRuntimeCache[aid];
-            if (cached && cached.dataUrl) {
-              userPreview.innerHTML = '';
-              var img = document.createElement('img');
-              img.alt = '用户九图气泡原图';
-              img.src = cached.dataUrl;
-              userPreview.appendChild(img);
-              if (userMeta) {
-                userMeta.textContent = '文件名: ' + (cached.fileName || 'user_bubble.png') + ' | 原始尺寸: ' + (cached.width || '?') + ' x ' + (cached.height || '?') + ' px';
-              }
-            } else {
-              userPreview.innerHTML = '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">正在加载用户气泡图片...</span>';
-              ensureDreamBubbleAssetLoaded(aid, layer, getFormAppearanceConfig());
-            }
-          } else {
-            userPreview.innerHTML = '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">暂无用户气泡图片，点击上方按钮选择本地 PNG/WebP 图片</span>';
-            if (userMeta) userMeta.textContent = '';
-          }
-        }
-
-        var aiBadge = layer.querySelector('#aiw-dream-nineslice-ai-badge');
-        var aiUploadLabel = layer.querySelector('#aiw-dream-nineslice-ai-upload-label');
-        var aiPreview = layer.querySelector('#aiw-dream-nineslice-ai-preview');
-        var aiMeta = layer.querySelector('#aiw-dream-nineslice-ai-meta');
-
-        var hasAiBubble = !!formNineSliceState.aiBubbleAssetId;
-        if (aiBadge) aiBadge.textContent = hasAiBubble ? '已上传本地图片' : '未上传';
-        if (aiUploadLabel) aiUploadLabel.textContent = hasAiBubble ? '更换本地图片' : '选择本地图片';
-
-        if (aiPreview) {
-          if (hasAiBubble) {
-            var aaid = formNineSliceState.aiBubbleAssetId;
-            var acached = _dreamBubbleRuntimeCache[aaid];
-            if (acached && acached.dataUrl) {
-              aiPreview.innerHTML = '';
-              var aimg = document.createElement('img');
-              aimg.alt = 'AI 九图气泡原图';
-              aimg.src = acached.dataUrl;
-              aiPreview.appendChild(aimg);
-              if (aiMeta) {
-                aiMeta.textContent = '文件名: ' + (acached.fileName || 'ai_bubble.png') + ' | 原始尺寸: ' + (acached.width || '?') + ' x ' + (acached.height || '?') + ' px';
-              }
-            } else {
-              aiPreview.innerHTML = '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">正在加载 AI 气泡图片...</span>';
-              ensureDreamBubbleAssetLoaded(aaid, layer, getFormAppearanceConfig());
-            }
-          } else {
-            aiPreview.innerHTML = '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">暂无 AI 气泡图片，点击上方按钮选择本地 PNG/WebP 图片</span>';
-            if (aiMeta) aiMeta.textContent = '';
-          }
-        }
+        requestAnimationFrame(function() {
+          if (!layer.isConnected) return;
+          updateNineSliceOverlayAndInputs(isAiTab ? 'ai' : 'user');
+        });
       }
+
+      var handleNineSliceWindowResize = function() {
+        if (!layer.isConnected) {
+          window.removeEventListener('resize', handleNineSliceWindowResize);
+          return;
+        }
+        updateNineSliceOverlayAndInputs(formNineSliceState.nineSliceActiveTab === 'ai' ? 'ai' : 'user');
+        if (formNineSliceState.nineSliceEnabled) {
+          applyDreamPreviewNineSliceStyles(layer, getFormAppearanceConfig());
+        }
+      };
+      window.addEventListener('resize', handleNineSliceWindowResize);
 
       layer._syncDreamNineSliceSettingUI = syncNineSliceManagementUI;
 
@@ -4749,6 +5655,24 @@
           layoutMode: 'standard',
           showStatusBar: showStatusChk ? showStatusChk.checked : true,
           showInfoCard: showInfoChk ? showInfoChk.checked : true,
+          nineSliceEnabled: !!formNineSliceState.nineSliceEnabled,
+          nineSliceActiveTab: formNineSliceState.nineSliceActiveTab || 'user',
+          userBubbleAssetId: formNineSliceState.userBubbleAssetId || '',
+          userBubbleAssetName: formNineSliceState.userBubbleAssetName || '',
+          userBubbleAssetSize: formNineSliceState.userBubbleAssetSize || 0,
+          userBubbleAssetWidth: formNineSliceState.userBubbleAssetWidth || 0,
+          userBubbleAssetHeight: formNineSliceState.userBubbleAssetHeight || 0,
+          userBubbleSlice: formNineSliceState.userBubbleAssetId && formNineSliceState.userBubbleSlice
+            ? Object.assign({}, formNineSliceState.userBubbleSlice)
+            : null,
+          aiBubbleAssetId: formNineSliceState.aiBubbleAssetId || '',
+          aiBubbleAssetName: formNineSliceState.aiBubbleAssetName || '',
+          aiBubbleAssetSize: formNineSliceState.aiBubbleAssetSize || 0,
+          aiBubbleAssetWidth: formNineSliceState.aiBubbleAssetWidth || 0,
+          aiBubbleAssetHeight: formNineSliceState.aiBubbleAssetHeight || 0,
+          aiBubbleSlice: formNineSliceState.aiBubbleAssetId && formNineSliceState.aiBubbleSlice
+            ? Object.assign({}, formNineSliceState.aiBubbleSlice)
+            : null,
           customCss: customCssArea ? customCssArea.value : ''
         });
       }
@@ -4784,6 +5708,23 @@
         if (userAvatarUrlInput) userAvatarUrlInput.value = norm.userAvatarSourceType === 'url' ? (norm.userAvatarUrl || '') : '';
         if (aiAvatarUrlInput) aiAvatarUrlInput.value = norm.aiAvatarSourceType === 'url' ? (norm.aiAvatarUrl || '') : '';
         syncAvatarManagementUI();
+        formNineSliceState = {
+          nineSliceEnabled: !!norm.nineSliceEnabled,
+          nineSliceActiveTab: norm.nineSliceActiveTab || 'user',
+          userBubbleAssetId: norm.userBubbleAssetId || '',
+          userBubbleAssetName: norm.userBubbleAssetName || '',
+          userBubbleAssetSize: norm.userBubbleAssetSize || 0,
+          userBubbleAssetWidth: norm.userBubbleAssetWidth || 0,
+          userBubbleAssetHeight: norm.userBubbleAssetHeight || 0,
+          userBubbleSlice: norm.userBubbleSlice ? Object.assign({}, norm.userBubbleSlice) : null,
+          aiBubbleAssetId: norm.aiBubbleAssetId || '',
+          aiBubbleAssetName: norm.aiBubbleAssetName || '',
+          aiBubbleAssetSize: norm.aiBubbleAssetSize || 0,
+          aiBubbleAssetWidth: norm.aiBubbleAssetWidth || 0,
+          aiBubbleAssetHeight: norm.aiBubbleAssetHeight || 0,
+          aiBubbleSlice: norm.aiBubbleSlice ? Object.assign({}, norm.aiBubbleSlice) : null
+        };
+        syncNineSliceManagementUI();
         if (fontSizeSel) {
           var targetFs = norm.fontSize || '';
           if (targetFs && !fontSizeSel.querySelector('option[value="' + targetFs.replace(/"/g, '\\"') + '"]')) {
@@ -5068,6 +6009,13 @@
       var tabUserBtn = layer.querySelector('#aiw-dream-nineslice-tab-user');
       var tabAiBtn = layer.querySelector('#aiw-dream-nineslice-tab-ai');
 
+      if (enabledChk) {
+        enabledChk.addEventListener('change', function() {
+          formNineSliceState.nineSliceEnabled = !!enabledChk.checked;
+          syncAppearancePreviewStyles(getFormAppearanceConfig());
+        });
+      }
+
       if (tabUserBtn) {
         tabUserBtn.addEventListener('click', function() {
           formNineSliceState.nineSliceActiveTab = 'user';
@@ -5082,12 +6030,14 @@
       }
 
       function bindNineSliceRoleControls(role) {
-        var isUser = role === 'user';
-        var roleLabel = isUser ? '用户气泡' : 'AI 气泡';
+        var keys = getNineSliceRoleKeys(role);
+        var isUser = keys.isUser;
+        var roleLabel = keys.label;
         var uploadBtn = layer.querySelector('#aiw-dream-nineslice-' + role + '-upload-btn');
         var fileInput = layer.querySelector('#aiw-dream-nineslice-' + role + '-file');
         var clearBtn = layer.querySelector('#aiw-dream-nineslice-' + role + '-clear-btn');
         var feedbackEl = layer.querySelector('#aiw-dream-nineslice-' + role + '-feedback');
+        var sliceInputs = layer.querySelectorAll('[data-nineslice-input="1"][data-nineslice-role="' + role + '"]');
 
         function setFeedback(type, text) {
           if (!feedbackEl) return;
@@ -5101,6 +6051,43 @@
           feedbackEl.className = 'aiw-dream-font-feedback is-' + (type || 'info');
           feedbackEl.textContent = text;
         }
+
+        sliceInputs.forEach(function(inputEl) {
+          var edge = inputEl.getAttribute('data-nineslice-edge');
+          if (!edge) return;
+
+          inputEl.addEventListener('input', function() {
+            if (!formNineSliceState[keys.assetIdKey]) return;
+            var rawStr = String(inputEl.value || '').trim();
+            if (rawStr === '') return;
+            var parsed = Number(rawStr);
+            if (!Number.isFinite(parsed)) return;
+            var dims = getNineSliceRoleNaturalDims(role);
+            var curSlice = ensureNineSliceRoleSliceReady(role, dims.width, dims.height) || computeDefaultDreamNineSlice(dims.width, dims.height);
+            var nextSlice = Object.assign({}, curSlice);
+            nextSlice[edge] = Math.round(parsed);
+            formNineSliceState[keys.sliceKey] = clampDreamNineSlice(nextSlice, dims.width, dims.height, edge);
+            updateNineSliceOverlayAndInputs(role, { skipFocusedInput: inputEl });
+            applyDreamPreviewNineSliceStyles(layer, getFormAppearanceConfig());
+          });
+
+          function commitClampedInputValue() {
+            if (!formNineSliceState[keys.assetIdKey]) return;
+            var dims = getNineSliceRoleNaturalDims(role);
+            var curSlice = ensureNineSliceRoleSliceReady(role, dims.width, dims.height) || computeDefaultDreamNineSlice(dims.width, dims.height);
+            var rawStr = String(inputEl.value || '').trim();
+            var parsed = rawStr === '' ? curSlice[edge] : Number(rawStr);
+            if (!Number.isFinite(parsed)) parsed = curSlice[edge];
+            var nextSlice = Object.assign({}, curSlice);
+            nextSlice[edge] = Math.round(parsed);
+            formNineSliceState[keys.sliceKey] = clampDreamNineSlice(nextSlice, dims.width, dims.height, edge);
+            updateNineSliceOverlayAndInputs(role);
+            applyDreamPreviewNineSliceStyles(layer, getFormAppearanceConfig());
+          }
+
+          inputEl.addEventListener('change', commitClampedInputValue);
+          inputEl.addEventListener('blur', commitClampedInputValue);
+        });
 
         if (uploadBtn && fileInput) {
           uploadBtn.addEventListener('click', function() {
@@ -5159,19 +6146,19 @@
                 mimeType: mime || 'image/png',
                 width: dimensions.width,
                 height: dimensions.height,
-                dataUrl: dataUrl
+                dataUrl: dataUrl,
+                loadedOk: true,
+                loadFailed: false
               };
               uncommittedBubbleAssetIds.push(savedAsset.id);
 
-              if (isUser) {
-                formNineSliceState.userBubbleAssetId = savedAsset.id;
-                formNineSliceState.userBubbleAssetName = rawName;
-                formNineSliceState.userBubbleAssetSize = savedAsset.size;
-              } else {
-                formNineSliceState.aiBubbleAssetId = savedAsset.id;
-                formNineSliceState.aiBubbleAssetName = rawName;
-                formNineSliceState.aiBubbleAssetSize = savedAsset.size;
-              }
+              var defaultSlice = computeDefaultDreamNineSlice(dimensions.width, dimensions.height);
+              formNineSliceState[keys.assetIdKey] = savedAsset.id;
+              formNineSliceState[keys.assetNameKey] = rawName;
+              formNineSliceState[keys.assetSizeKey] = savedAsset.size;
+              formNineSliceState[keys.assetWidthKey] = dimensions.width;
+              formNineSliceState[keys.assetHeightKey] = dimensions.height;
+              formNineSliceState[keys.sliceKey] = defaultSlice;
 
               await cleanupDiscardedTempBubbleAssets([
                 formNineSliceState.userBubbleAssetId,
@@ -5179,7 +6166,11 @@
               ]);
 
               syncNineSliceManagementUI();
-              setFeedback('success', '已上传' + roleLabel + '「' + rawName + '」（尺寸: ' + dimensions.width + ' x ' + dimensions.height + ' px）');
+              syncAppearancePreviewStyles(getFormAppearanceConfig());
+              var nsTip = formNineSliceState.nineSliceEnabled
+                ? '，已在上方聊天预览生效，点击底部保存后持久化。'
+                : '，开启上方「启用九图异形气泡样式」即可在聊天预览中查看效果。';
+              setFeedback('success', '已上传' + roleLabel + '「' + rawName + '」（原始尺寸: ' + dimensions.width + ' × ' + dimensions.height + ' px）' + nsTip);
               notifyToast('已上传' + roleLabel + '图片');
             } catch (ex) {
               var msg = String((ex && ex.message) || '图片读取验证失败');
@@ -5191,15 +6182,12 @@
 
         if (clearBtn) {
           clearBtn.addEventListener('click', async function() {
-            if (isUser) {
-              formNineSliceState.userBubbleAssetId = '';
-              formNineSliceState.userBubbleAssetName = '';
-              formNineSliceState.userBubbleAssetSize = 0;
-            } else {
-              formNineSliceState.aiBubbleAssetId = '';
-              formNineSliceState.aiBubbleAssetName = '';
-              formNineSliceState.aiBubbleAssetSize = 0;
-            }
+            formNineSliceState[keys.assetIdKey] = '';
+            formNineSliceState[keys.assetNameKey] = '';
+            formNineSliceState[keys.assetSizeKey] = 0;
+            formNineSliceState[keys.assetWidthKey] = 0;
+            formNineSliceState[keys.assetHeightKey] = 0;
+            formNineSliceState[keys.sliceKey] = null;
 
             await cleanupDiscardedTempBubbleAssets([
               formNineSliceState.userBubbleAssetId,
@@ -5207,7 +6195,8 @@
             ]);
 
             syncNineSliceManagementUI();
-            setFeedback('success', '已移除' + roleLabel + '图片');
+            syncAppearancePreviewStyles(getFormAppearanceConfig());
+            setFeedback('success', '已移除' + roleLabel + '图片并恢复普通气泡，点击底部保存后生效。');
             notifyToast('已移除' + roleLabel + '图片');
           });
         }
@@ -5450,6 +6439,8 @@
       });
 
       // 修改「显示聊天头像」或其他外观输入框时，上方聊天预览区域与色块立即实时更新，无需点击保存
+      var nineSliceUserFileInput = layer.querySelector('#aiw-dream-nineslice-user-file');
+      var nineSliceAiFileInput = layer.querySelector('#aiw-dream-nineslice-ai-file');
       layer.querySelectorAll('input, select, textarea').forEach(function(el) {
         if (
           el === fileInput ||
@@ -5459,6 +6450,10 @@
           el === userAvatarUrlInput ||
           el === aiAvatarFileInput ||
           el === aiAvatarUrlInput ||
+          el === enabledChk ||
+          el === nineSliceUserFileInput ||
+          el === nineSliceAiFileInput ||
+          el.hasAttribute('data-nineslice-input') ||
           el.hasAttribute('data-dream-color-picker-for')
         ) {
           return;
@@ -5477,11 +6472,17 @@
           var matchedPreset = DREAM_THEME_PRESETS.find(function(p) { return p.id === themeId; });
           if (matchedPreset) {
             currentThemeId = matchedPreset.id;
-            // 切换预设主题时保留当前故事已导入的自定义字体与聊天头像配置（除非用户主动移除）
-            var preservedFontAndAvatars = Object.assign({}, formFontState, formAvatarState, {
-              showAvatars: showAvatarsChk ? showAvatarsChk.checked : false
-            });
-            populateFormAppearanceConfig(Object.assign({}, matchedPreset, preservedFontAndAvatars));
+            // 切换预设主题时保留当前故事已导入的自定义字体、聊天头像与九图气泡配置（除非用户主动移除）
+            var preservedCustomAssets = Object.assign(
+              {},
+              formFontState,
+              formAvatarState,
+              formNineSliceState,
+              {
+                showAvatars: showAvatarsChk ? showAvatarsChk.checked : false
+              }
+            );
+            populateFormAppearanceConfig(Object.assign({}, matchedPreset, preservedCustomAssets));
             syncAppearancePreviewStyles(getFormAppearanceConfig());
             notifyToast('已预览预设主题「' + matchedPreset.name + '」，点击保存后应用到故事');
           }
@@ -5496,8 +6497,11 @@
           committedFontAssetId = finalCfg.fontAssetId || '';
           committedUserAvatarAssetId = finalCfg.userAvatarAssetId || '';
           committedAiAvatarAssetId = finalCfg.aiAvatarAssetId || '';
+          committedUserBubbleAssetId = finalCfg.userBubbleAssetId || '';
+          committedAiBubbleAssetId = finalCfg.aiBubbleAssetId || '';
           await cleanupDiscardedTempFontAssets(committedFontAssetId);
           await cleanupDiscardedTempAvatarAssets([committedUserAvatarAssetId, committedAiAvatarAssetId]);
+          await cleanupDiscardedTempBubbleAssets([committedUserBubbleAssetId, committedAiBubbleAssetId]);
           syncAppearancePreviewStyles(storySession.appearanceConfig);
           setFontFeedbackMessage('', '');
           setAvatarFeedbackMessage('user', '', '');
@@ -5512,6 +6516,7 @@
           currentThemeId = defCfg.id;
           await cleanupDiscardedTempFontAssets('');
           await cleanupDiscardedTempAvatarAssets([]);
+          await cleanupDiscardedTempBubbleAssets([]);
           populateFormAppearanceConfig(defCfg);
           setFontFeedbackMessage('', '');
           setAvatarFeedbackMessage('user', '', '');

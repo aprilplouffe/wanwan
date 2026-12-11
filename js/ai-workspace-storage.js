@@ -6485,11 +6485,68 @@
     var userBubbleAssetId = cleanDreamAppearanceString(src.userBubbleAssetId, '');
     var userBubbleAssetName = cleanDreamAppearanceString(src.userBubbleAssetName, '');
     var userBubbleAssetSize = Number(src.userBubbleAssetSize) || 0;
+    var userBubbleAssetWidth = userBubbleAssetId ? Math.max(0, Math.round(Number(src.userBubbleAssetWidth) || 0)) : 0;
+    var userBubbleAssetHeight = userBubbleAssetId ? Math.max(0, Math.round(Number(src.userBubbleAssetHeight) || 0)) : 0;
     var aiBubbleAssetId = cleanDreamAppearanceString(src.aiBubbleAssetId, '');
     var aiBubbleAssetName = cleanDreamAppearanceString(src.aiBubbleAssetName, '');
     var aiBubbleAssetSize = Number(src.aiBubbleAssetSize) || 0;
+    var aiBubbleAssetWidth = aiBubbleAssetId ? Math.max(0, Math.round(Number(src.aiBubbleAssetWidth) || 0)) : 0;
+    var aiBubbleAssetHeight = aiBubbleAssetId ? Math.max(0, Math.round(Number(src.aiBubbleAssetHeight) || 0)) : 0;
     if (userBubbleAssetId && !userBubbleAssetName) userBubbleAssetName = '用户九图气泡';
     if (aiBubbleAssetId && !aiBubbleAssetName) aiBubbleAssetName = 'AI九图气泡';
+
+    function normalizeStoredNineSlice(rawSlice, hasAsset, width, height) {
+      if (!hasAsset || !rawSlice || typeof rawSlice !== 'object') return null;
+      var lRaw = Number(rawSlice.left);
+      var rRaw = Number(rawSlice.right);
+      var tRaw = Number(rawSlice.top);
+      var bRaw = Number(rawSlice.bottom);
+      if (!Number.isFinite(lRaw) || !Number.isFinite(rRaw) || !Number.isFinite(tRaw) || !Number.isFinite(bRaw)) {
+        return null;
+      }
+      var left = Math.max(0, Math.round(lRaw));
+      var right = Math.max(0, Math.round(rRaw));
+      var top = Math.max(0, Math.round(tRaw));
+      var bottom = Math.max(0, Math.round(bRaw));
+      if (width > 0) {
+        var maxH = Math.max(0, width - 1);
+        left = Math.min(left, maxH);
+        right = Math.min(right, maxH);
+        if (left + right > maxH) {
+          var exX = left + right - maxH;
+          var halfX = Math.floor(exX / 2);
+          left = Math.max(0, left - halfX);
+          right = Math.max(0, right - (exX - halfX));
+          if (left + right > maxH) right = Math.max(0, maxH - left);
+        }
+      }
+      if (height > 0) {
+        var maxV = Math.max(0, height - 1);
+        top = Math.min(top, maxV);
+        bottom = Math.min(bottom, maxV);
+        if (top + bottom > maxV) {
+          var exY = top + bottom - maxV;
+          var halfY = Math.floor(exY / 2);
+          top = Math.max(0, top - halfY);
+          bottom = Math.max(0, bottom - (exY - halfY));
+          if (top + bottom > maxV) bottom = Math.max(0, maxV - top);
+        }
+      }
+      return { left: left, right: right, top: top, bottom: bottom };
+    }
+
+    var userBubbleSlice = normalizeStoredNineSlice(
+      src.userBubbleSlice,
+      !!userBubbleAssetId,
+      userBubbleAssetWidth,
+      userBubbleAssetHeight
+    );
+    var aiBubbleSlice = normalizeStoredNineSlice(
+      src.aiBubbleSlice,
+      !!aiBubbleAssetId,
+      aiBubbleAssetWidth,
+      aiBubbleAssetHeight
+    );
 
     return {
       themeId: cleanDreamAppearanceString(src.themeId || src.id, 'default'),
@@ -6536,9 +6593,15 @@
       userBubbleAssetId: userBubbleAssetId,
       userBubbleAssetName: userBubbleAssetName,
       userBubbleAssetSize: userBubbleAssetSize,
+      userBubbleAssetWidth: userBubbleAssetWidth,
+      userBubbleAssetHeight: userBubbleAssetHeight,
+      userBubbleSlice: userBubbleSlice,
       aiBubbleAssetId: aiBubbleAssetId,
       aiBubbleAssetName: aiBubbleAssetName,
       aiBubbleAssetSize: aiBubbleAssetSize,
+      aiBubbleAssetWidth: aiBubbleAssetWidth,
+      aiBubbleAssetHeight: aiBubbleAssetHeight,
+      aiBubbleSlice: aiBubbleSlice,
       messageSpacing: messageSpacing,
       layoutMode: cleanDreamAppearanceString(src.layoutMode, 'standard'),
       showStatusBar: src.showStatusBar !== false && src.showStatusBar !== 'false',
