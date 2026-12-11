@@ -1014,6 +1014,14 @@
       layoutMode: String(src.layoutMode || 'standard').trim(),
       showStatusBar: src.showStatusBar !== false,
       showInfoCard: src.showInfoCard !== false,
+      nineSliceEnabled: src.nineSliceEnabled === true || src.nineSliceEnabled === 'true',
+      nineSliceActiveTab: String(src.nineSliceActiveTab || 'user').trim().toLowerCase() === 'ai' ? 'ai' : 'user',
+      userBubbleAssetId: String(src.userBubbleAssetId || '').trim(),
+      userBubbleAssetName: String(src.userBubbleAssetName || '').trim(),
+      userBubbleAssetSize: Number(src.userBubbleAssetSize) || 0,
+      aiBubbleAssetId: String(src.aiBubbleAssetId || '').trim(),
+      aiBubbleAssetName: String(src.aiBubbleAssetName || '').trim(),
+      aiBubbleAssetSize: Number(src.aiBubbleAssetSize) || 0,
       customCss: sanitizeDreamCustomCssText(src.customCss)
     };
   }
@@ -1687,14 +1695,12 @@
     }
 
     if (cfg.backgroundImage) {
-      var bgSize = cfg.bgDisplayMode === 'contain' ? 'contain' : (cfg.bgDisplayMode === 'repeat' ? 'auto' : (cfg.bgDisplayMode === 'center' ? 'auto' : 'cover'));
-      var bgRepeat = cfg.bgDisplayMode === 'repeat' ? 'repeat' : 'no-repeat';
       cssRules.push(
         targetScope + ' {' +
           'background-image: url("' + cfg.backgroundImage.replace(/"/g, '\\"') + '") !important;' +
-          'background-size: ' + bgSize + ' !important;' +
-          'background-repeat: ' + bgRepeat + ' !important;' +
-          'background-position: center !important;' +
+          'background-size: cover !important;' +
+          'background-repeat: no-repeat !important;' +
+          'background-position: center center !important;' +
         '}'
       );
     }
@@ -3771,9 +3777,14 @@
               renderDreamColorControlHtml('aiw-dream-app-bg-color', curApp.backgroundColor, '例如：#1e1b29 或 transparent', '#1e1b29') +
             '</div>' +
             '<div class="aiw-dream-app-grid-bg">' +
-              '<div class="aiw-dream-app-field">' +
-                '<label class="aiw-field-label" for="aiw-dream-app-bg-img">背景图片 URL</label>' +
-                '<input type="text" class="aiw-field-input" id="aiw-dream-app-bg-img" value="' + escapeHtml(curApp.backgroundImage) + '" placeholder="https://... (支持图片链接)">' +
+              '<div class="aiw-dream-app-field" style="grid-column:1 / -1;">' +
+                '<label class="aiw-field-label" for="aiw-dream-app-bg-img">背景图片 URL / 本地上传</label>' +
+                '<div style="display:flex;gap:8px;align-items:center;">' +
+                  '<input type="text" class="aiw-field-input" id="aiw-dream-app-bg-img" value="' + escapeHtml(curApp.backgroundImage) + '" placeholder="https://... 或点击右侧上传本地图片" style="flex:1;">' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-bg-upload-btn" title="本地上传背景图" style="white-space:nowrap;"><i class="fa-solid fa-upload"></i> 本地上传</button>' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-app-bg-remove-btn" title="移除背景图" style="white-space:nowrap;color:#dc2626;"><i class="fa-solid fa-trash"></i> 移除</button>' +
+                  '<input type="file" id="aiw-dream-app-bg-file" accept="image/png,image/jpeg,image/jpg,image/webp,image/gif" hidden>' +
+                '</div>' +
               '</div>' +
               '<div class="aiw-dream-app-field">' +
                 '<label class="aiw-field-label" for="aiw-dream-app-bg-op">背景图透明度 (0~1)</label>' +
@@ -3999,6 +4010,60 @@
             '</div>' +
           '</div>' +
 
+        '</div>' +
+
+        '<div class="aiw-st-group-title">九图异形气泡编辑器（第一步：本地图片导入与原图显示）</div>' +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<div class="aiw-dream-toggle-grid" style="margin-bottom:12px;">' +
+            '<label class="aiw-dream-toggle-item" for="aiw-dream-app-nineslice-enabled">' +
+              '<span class="aiw-dream-toggle-label"><i class="fa-solid fa-shapes"></i> 启用九图异形气泡样式（替代单色圆角气泡）</span>' +
+              '<input type="checkbox" id="aiw-dream-app-nineslice-enabled"' + (curApp.nineSliceEnabled ? ' checked' : '') + '>' +
+            '</label>' +
+          '</div>' +
+          '<div class="aiw-dream-nineslice-tabs" style="display:flex;gap:8px;margin-bottom:12px;">' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm ' + (curApp.nineSliceActiveTab !== 'ai' ? 'is-active' : '') + '" id="aiw-dream-nineslice-tab-user"><i class="fa-solid fa-user"></i> 用户气泡素材</button>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm ' + (curApp.nineSliceActiveTab === 'ai' ? 'is-active' : '') + '" id="aiw-dream-nineslice-tab-ai"><i class="fa-solid fa-wand-magic-sparkles"></i> AI 气泡素材</button>' +
+          '</div>' +
+          '<div class="aiw-dream-nineslice-panel" id="aiw-dream-nineslice-panel-user" style="' + (curApp.nineSliceActiveTab === 'ai' ? 'display:none;' : '') + '">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
+              '<span style="font-size:12.5px;font-weight:600;color:var(--aiw-text,#1e293b);">用户气泡原始图片（支持透明 PNG / WebP）</span>' +
+              '<span class="aiw-dream-avatar-source-badge" id="aiw-dream-nineslice-user-badge">' + (curApp.userBubbleAssetId ? '已上传本地图片' : '未上传') + '</span>' +
+            '</div>' +
+            '<div class="aiw-dream-avatar-actions" style="margin-bottom:10px;">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-nineslice-user-upload-btn">' +
+                '<i class="fa-solid fa-upload"></i> <span id="aiw-dream-nineslice-user-upload-label">' + (curApp.userBubbleAssetId ? '更换本地图片' : '选择本地图片') + '</span>' +
+              '</button>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-nineslice-user-clear-btn">' +
+                '<i class="fa-solid fa-trash-can"></i> 移除图片' +
+              '</button>' +
+              '<input type="file" id="aiw-dream-nineslice-user-file" accept="image/png,image/webp,image/*" hidden>' +
+            '</div>' +
+            '<div class="aiw-dream-nineslice-preview-inner" id="aiw-dream-nineslice-user-preview">' +
+              '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">暂无用户气泡图片，点击上方按钮选择本地 PNG/WebP 图片</span>' +
+            '</div>' +
+            '<div class="aiw-dream-nineslice-meta" id="aiw-dream-nineslice-user-meta" style="font-size:11.5px;color:var(--aiw-hint,#64748b);margin-top:6px;"></div>' +
+            '<div class="aiw-dream-font-feedback" id="aiw-dream-nineslice-user-feedback" hidden></div>' +
+          '</div>' +
+          '<div class="aiw-dream-nineslice-panel" id="aiw-dream-nineslice-panel-ai" style="' + (curApp.nineSliceActiveTab !== 'ai' ? 'display:none;' : '') + '">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
+              '<span style="font-size:12.5px;font-weight:600;color:var(--aiw-text,#1e293b);">AI 气泡原始图片（支持透明 PNG / WebP）</span>' +
+              '<span class="aiw-dream-avatar-source-badge" id="aiw-dream-nineslice-ai-badge">' + (curApp.aiBubbleAssetId ? '已上传本地图片' : '未上传') + '</span>' +
+            '</div>' +
+            '<div class="aiw-dream-avatar-actions" style="margin-bottom:10px;">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-nineslice-ai-upload-btn">' +
+                '<i class="fa-solid fa-upload"></i> <span id="aiw-dream-nineslice-ai-upload-label">' + (curApp.aiBubbleAssetId ? '更换本地图片' : '选择本地图片') + '</span>' +
+              '</button>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-nineslice-ai-clear-btn">' +
+                '<i class="fa-solid fa-trash-can"></i> 移除图片' +
+              '</button>' +
+              '<input type="file" id="aiw-dream-nineslice-ai-file" accept="image/png,image/webp,image/*" hidden>' +
+            '</div>' +
+            '<div class="aiw-dream-nineslice-preview-inner" id="aiw-dream-nineslice-ai-preview">' +
+              '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">暂无 AI 气泡图片，点击上方按钮选择本地 PNG/WebP 图片</span>' +
+            '</div>' +
+            '<div class="aiw-dream-nineslice-meta" id="aiw-dream-nineslice-ai-meta" style="font-size:11.5px;color:var(--aiw-hint,#64748b);margin-top:6px;"></div>' +
+            '<div class="aiw-dream-font-feedback" id="aiw-dream-nineslice-ai-feedback" hidden></div>' +
+          '</div>' +
         '</div>' +
 
         '<div class="aiw-st-group-title">高级美化（自定义 CSS 沙箱）</div>' +
@@ -4291,6 +4356,9 @@
       var committedUserAvatarAssetId = initialNormApp.userAvatarAssetId || '';
       var committedAiAvatarAssetId = initialNormApp.aiAvatarAssetId || '';
       var uncommittedAvatarAssetIds = [];
+      var committedUserBubbleAssetId = initialNormApp.userBubbleAssetId || '';
+      var committedAiBubbleAssetId = initialNormApp.aiBubbleAssetId || '';
+      var uncommittedBubbleAssetIds = [];
 
       var formFontState = {
         fontSourceType: initialNormApp.fontSourceType || '',
@@ -4311,6 +4379,122 @@
         aiAvatarUrl: initialNormApp.aiAvatarUrl || '',
         aiAvatarName: initialNormApp.aiAvatarName || ''
       };
+
+      var formNineSliceState = {
+        nineSliceEnabled: !!initialNormApp.nineSliceEnabled,
+        nineSliceActiveTab: initialNormApp.nineSliceActiveTab || 'user',
+        userBubbleAssetId: initialNormApp.userBubbleAssetId || '',
+        userBubbleAssetName: initialNormApp.userBubbleAssetName || '',
+        userBubbleAssetSize: initialNormApp.userBubbleAssetSize || 0,
+        aiBubbleAssetId: initialNormApp.aiBubbleAssetId || '',
+        aiBubbleAssetName: initialNormApp.aiBubbleAssetName || '',
+        aiBubbleAssetSize: initialNormApp.aiBubbleAssetSize || 0
+      };
+
+      function syncNineSliceManagementUI() {
+        var enabledChk = layer.querySelector('#aiw-dream-app-nineslice-enabled');
+        if (enabledChk) enabledChk.checked = !!formNineSliceState.nineSliceEnabled;
+
+        var tabUserBtn = layer.querySelector('#aiw-dream-nineslice-tab-user');
+        var tabAiBtn = layer.querySelector('#aiw-dream-nineslice-tab-ai');
+        var panelUser = layer.querySelector('#aiw-dream-nineslice-panel-user');
+        var panelAi = layer.querySelector('#aiw-dream-nineslice-panel-ai');
+
+        var isAiTab = formNineSliceState.nineSliceActiveTab === 'ai';
+        if (tabUserBtn) tabUserBtn.classList.toggle('is-active', !isAiTab);
+        if (tabAiBtn) tabAiBtn.classList.toggle('is-active', isAiTab);
+        if (panelUser) panelUser.style.display = isAiTab ? 'none' : 'block';
+        if (panelAi) panelAi.style.display = isAiTab ? 'block' : 'none';
+
+        var userBadge = layer.querySelector('#aiw-dream-nineslice-user-badge');
+        var userUploadLabel = layer.querySelector('#aiw-dream-nineslice-user-upload-label');
+        var userPreview = layer.querySelector('#aiw-dream-nineslice-user-preview');
+        var userMeta = layer.querySelector('#aiw-dream-nineslice-user-meta');
+
+        var hasUserBubble = !!formNineSliceState.userBubbleAssetId;
+        if (userBadge) userBadge.textContent = hasUserBubble ? '已上传本地图片' : '未上传';
+        if (userUploadLabel) userUploadLabel.textContent = hasUserBubble ? '更换本地图片' : '选择本地图片';
+
+        if (userPreview) {
+          if (hasUserBubble) {
+            var aid = formNineSliceState.userBubbleAssetId;
+            var cached = _dreamBubbleRuntimeCache[aid];
+            if (cached && cached.dataUrl) {
+              userPreview.innerHTML = '';
+              var img = document.createElement('img');
+              img.alt = '用户九图气泡原图';
+              img.src = cached.dataUrl;
+              userPreview.appendChild(img);
+              if (userMeta) {
+                userMeta.textContent = '文件名: ' + (cached.fileName || 'user_bubble.png') + ' | 原始尺寸: ' + (cached.width || '?') + ' x ' + (cached.height || '?') + ' px';
+              }
+            } else {
+              userPreview.innerHTML = '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">正在加载用户气泡图片...</span>';
+              ensureDreamBubbleAssetLoaded(aid, layer, getFormAppearanceConfig());
+            }
+          } else {
+            userPreview.innerHTML = '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">暂无用户气泡图片，点击上方按钮选择本地 PNG/WebP 图片</span>';
+            if (userMeta) userMeta.textContent = '';
+          }
+        }
+
+        var aiBadge = layer.querySelector('#aiw-dream-nineslice-ai-badge');
+        var aiUploadLabel = layer.querySelector('#aiw-dream-nineslice-ai-upload-label');
+        var aiPreview = layer.querySelector('#aiw-dream-nineslice-ai-preview');
+        var aiMeta = layer.querySelector('#aiw-dream-nineslice-ai-meta');
+
+        var hasAiBubble = !!formNineSliceState.aiBubbleAssetId;
+        if (aiBadge) aiBadge.textContent = hasAiBubble ? '已上传本地图片' : '未上传';
+        if (aiUploadLabel) aiUploadLabel.textContent = hasAiBubble ? '更换本地图片' : '选择本地图片';
+
+        if (aiPreview) {
+          if (hasAiBubble) {
+            var aaid = formNineSliceState.aiBubbleAssetId;
+            var acached = _dreamBubbleRuntimeCache[aaid];
+            if (acached && acached.dataUrl) {
+              aiPreview.innerHTML = '';
+              var aimg = document.createElement('img');
+              aimg.alt = 'AI 九图气泡原图';
+              aimg.src = acached.dataUrl;
+              aiPreview.appendChild(aimg);
+              if (aiMeta) {
+                aiMeta.textContent = '文件名: ' + (acached.fileName || 'ai_bubble.png') + ' | 原始尺寸: ' + (acached.width || '?') + ' x ' + (acached.height || '?') + ' px';
+              }
+            } else {
+              aiPreview.innerHTML = '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">正在加载 AI 气泡图片...</span>';
+              ensureDreamBubbleAssetLoaded(aaid, layer, getFormAppearanceConfig());
+            }
+          } else {
+            aiPreview.innerHTML = '<span style="font-size:12px;color:var(--aiw-hint,#64748b);">暂无 AI 气泡图片，点击上方按钮选择本地 PNG/WebP 图片</span>';
+            if (aiMeta) aiMeta.textContent = '';
+          }
+        }
+      }
+
+      layer._syncDreamNineSliceSettingUI = syncNineSliceManagementUI;
+
+      async function cleanupDiscardedTempBubbleAssets(keepAssetIds) {
+        if (!S() || typeof S().deleteDreamBubbleAsset !== 'function') return;
+        var keepSet = {};
+        if (Array.isArray(keepAssetIds)) {
+          keepAssetIds.forEach(function(id) {
+            if (id) keepSet[id] = true;
+          });
+        }
+        var nextList = [];
+        for (var i = 0; i < uncommittedBubbleAssetIds.length; i++) {
+          var bid = uncommittedBubbleAssetIds[i];
+          if (!bid || keepSet[bid] || bid === committedUserBubbleAssetId || bid === committedAiBubbleAssetId) {
+            if (bid && keepSet[bid]) nextList.push(bid);
+            continue;
+          }
+          delete _dreamBubbleRuntimeCache[bid];
+          try {
+            await S().deleteDreamBubbleAsset(bid);
+          } catch (_) {}
+        }
+        uncommittedBubbleAssetIds = nextList;
+      }
 
       function setAvatarFeedbackMessage(role, type, text) {
         var el = role === 'user' ? userAvatarFeedbackEl : aiAvatarFeedbackEl;
@@ -4627,8 +4811,51 @@
       // 进入界面美化设置页时，立即将当前故事已保存的 appearanceConfig 同步到上方聊天预览区域与色块
       syncFontManagementUI();
       syncAvatarManagementUI();
+      syncNineSliceManagementUI();
       syncColorSwatchesAndPresetCards();
       syncAppearancePreviewStyles(storySession.appearanceConfig);
+
+      var bgUploadBtn = layer.querySelector('#aiw-dream-app-bg-upload-btn');
+      var bgRemoveBtn = layer.querySelector('#aiw-dream-app-bg-remove-btn');
+      var bgFileInput = layer.querySelector('#aiw-dream-app-bg-file');
+
+      if (bgUploadBtn && bgFileInput) {
+        bgUploadBtn.addEventListener('click', function() {
+          bgFileInput.click();
+        });
+        bgFileInput.addEventListener('change', function() {
+          var file = bgFileInput.files && bgFileInput.files[0];
+          bgFileInput.value = '';
+          if (!file) return;
+          if (!file.type || !file.type.startsWith('image/')) {
+            notifyToast('请选择有效的图片文件（PNG, JPG, WEBP, GIF）');
+            return;
+          }
+          var reader = new FileReader();
+          reader.onload = function(e) {
+            var dataUrl = e.target.result;
+            if (bgImgInput) {
+              bgImgInput.value = dataUrl;
+              var cfg = getFormAppearanceConfig();
+              syncAppearancePreviewStyles(cfg);
+              notifyToast('本地背景图片已加载并实时预览');
+            }
+          };
+          reader.onerror = function() {
+            notifyToast('读取本地图片文件失败');
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      if (bgRemoveBtn) {
+        bgRemoveBtn.addEventListener('click', function() {
+          if (bgImgInput) bgImgInput.value = '';
+          var cfg = getFormAppearanceConfig();
+          syncAppearancePreviewStyles(cfg);
+          notifyToast('已移除背景图片，恢复纯背景色');
+        });
+      }
 
       // 绑定用户头像与 AI 头像的本地上传、URL 导入、更换与移除逻辑
       function bindRoleAvatarControls(role) {
@@ -4836,6 +5063,158 @@
 
       bindRoleAvatarControls('user');
       bindRoleAvatarControls('ai');
+
+      var enabledChk = layer.querySelector('#aiw-dream-app-nineslice-enabled');
+      var tabUserBtn = layer.querySelector('#aiw-dream-nineslice-tab-user');
+      var tabAiBtn = layer.querySelector('#aiw-dream-nineslice-tab-ai');
+
+      if (tabUserBtn) {
+        tabUserBtn.addEventListener('click', function() {
+          formNineSliceState.nineSliceActiveTab = 'user';
+          syncNineSliceManagementUI();
+        });
+      }
+      if (tabAiBtn) {
+        tabAiBtn.addEventListener('click', function() {
+          formNineSliceState.nineSliceActiveTab = 'ai';
+          syncNineSliceManagementUI();
+        });
+      }
+
+      function bindNineSliceRoleControls(role) {
+        var isUser = role === 'user';
+        var roleLabel = isUser ? '用户气泡' : 'AI 气泡';
+        var uploadBtn = layer.querySelector('#aiw-dream-nineslice-' + role + '-upload-btn');
+        var fileInput = layer.querySelector('#aiw-dream-nineslice-' + role + '-file');
+        var clearBtn = layer.querySelector('#aiw-dream-nineslice-' + role + '-clear-btn');
+        var feedbackEl = layer.querySelector('#aiw-dream-nineslice-' + role + '-feedback');
+
+        function setFeedback(type, text) {
+          if (!feedbackEl) return;
+          if (!text) {
+            feedbackEl.hidden = true;
+            feedbackEl.textContent = '';
+            feedbackEl.className = 'aiw-dream-font-feedback';
+            return;
+          }
+          feedbackEl.hidden = false;
+          feedbackEl.className = 'aiw-dream-font-feedback is-' + (type || 'info');
+          feedbackEl.textContent = text;
+        }
+
+        if (uploadBtn && fileInput) {
+          uploadBtn.addEventListener('click', function() {
+            fileInput.click();
+          });
+
+          fileInput.addEventListener('change', async function() {
+            var file = fileInput.files && fileInput.files[0];
+            fileInput.value = '';
+            if (!file) return;
+
+            var rawName = String(file.name || '').trim() || (role + '_bubble.png');
+            var mime = String(file.type || '').toLowerCase();
+            if (mime && mime.indexOf('image/') !== 0 && !/\.(png|webp|jpe?g)$/i.test(rawName)) {
+              var err = '请选择有效的图片文件（建议使用 PNG 或 WebP 透明图片）。';
+              setFeedback('error', err);
+              notifyToast(err);
+              return;
+            }
+
+            setFeedback('loading', '正在读取并验证本地' + roleLabel + '图片...');
+            try {
+              var dataUrl = await readFileAsDataUrl(file);
+              var dimensions = await verifyDreamBubbleImageLoad(dataUrl);
+
+              var savedAsset;
+              if (S() && typeof S().saveDreamBubbleAsset === 'function') {
+                savedAsset = await S().saveDreamBubbleAsset({
+                  storyId: storySession.id,
+                  role: isUser ? 'user' : 'ai',
+                  fileName: rawName,
+                  mimeType: mime || 'image/png',
+                  size: file.size || dataUrl.length,
+                  width: dimensions.width,
+                  height: dimensions.height,
+                  dataUrl: dataUrl
+                });
+              } else {
+                savedAsset = {
+                  id: 'dream_bubble_' + role + '_' + Date.now(),
+                  storyId: storySession.id,
+                  role: isUser ? 'user' : 'ai',
+                  fileName: rawName,
+                  mimeType: mime || 'image/png',
+                  size: file.size || dataUrl.length,
+                  width: dimensions.width,
+                  height: dimensions.height,
+                  dataUrl: dataUrl
+                };
+              }
+
+              _dreamBubbleRuntimeCache[savedAsset.id] = {
+                id: savedAsset.id,
+                role: role,
+                fileName: rawName,
+                mimeType: mime || 'image/png',
+                width: dimensions.width,
+                height: dimensions.height,
+                dataUrl: dataUrl
+              };
+              uncommittedBubbleAssetIds.push(savedAsset.id);
+
+              if (isUser) {
+                formNineSliceState.userBubbleAssetId = savedAsset.id;
+                formNineSliceState.userBubbleAssetName = rawName;
+                formNineSliceState.userBubbleAssetSize = savedAsset.size;
+              } else {
+                formNineSliceState.aiBubbleAssetId = savedAsset.id;
+                formNineSliceState.aiBubbleAssetName = rawName;
+                formNineSliceState.aiBubbleAssetSize = savedAsset.size;
+              }
+
+              await cleanupDiscardedTempBubbleAssets([
+                formNineSliceState.userBubbleAssetId,
+                formNineSliceState.aiBubbleAssetId
+              ]);
+
+              syncNineSliceManagementUI();
+              setFeedback('success', '已上传' + roleLabel + '「' + rawName + '」（尺寸: ' + dimensions.width + ' x ' + dimensions.height + ' px）');
+              notifyToast('已上传' + roleLabel + '图片');
+            } catch (ex) {
+              var msg = String((ex && ex.message) || '图片读取验证失败');
+              setFeedback('error', msg);
+              notifyToast(msg);
+            }
+          });
+        }
+
+        if (clearBtn) {
+          clearBtn.addEventListener('click', async function() {
+            if (isUser) {
+              formNineSliceState.userBubbleAssetId = '';
+              formNineSliceState.userBubbleAssetName = '';
+              formNineSliceState.userBubbleAssetSize = 0;
+            } else {
+              formNineSliceState.aiBubbleAssetId = '';
+              formNineSliceState.aiBubbleAssetName = '';
+              formNineSliceState.aiBubbleAssetSize = 0;
+            }
+
+            await cleanupDiscardedTempBubbleAssets([
+              formNineSliceState.userBubbleAssetId,
+              formNineSliceState.aiBubbleAssetId
+            ]);
+
+            syncNineSliceManagementUI();
+            setFeedback('success', '已移除' + roleLabel + '图片');
+            notifyToast('已移除' + roleLabel + '图片');
+          });
+        }
+      }
+
+      bindNineSliceRoleControls('user');
+      bindNineSliceRoleControls('ai');
 
       // 一、上传本地字体文件
       if (fontUploadBtn && fontFileInput) {
