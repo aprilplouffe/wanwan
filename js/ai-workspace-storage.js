@@ -63,8 +63,15 @@
     DREAM_CSS_PRESET_IDS: 'aiw_dream_css_preset_ids_v1',
     DREAM_CSS_PRESET_PREFIX: 'aiw_dream_css_preset:',
     DREAM_THEME_PRESET_IDS: 'aiw_dream_theme_preset_ids_v1',
-    DREAM_THEME_PRESET_PREFIX: 'aiw_dream_theme_preset:'
+    DREAM_THEME_PRESET_PREFIX: 'aiw_dream_theme_preset:',
+    DREAM_NARRATIVE_PRESET_IDS_PREFIX: 'aiw_dream_narrative_preset_ids_v1:',
+    DREAM_NARRATIVE_PRESET_PREFIX: 'aiw_dream_narrative_preset:'
   };
+
+  var DEFAULT_LOCAL_USER_ID = 'local_user';
+  var BUILTIN_DREAM_NARRATIVE_PRESET_ID = 'builtin_default_dream_preset';
+  var DREAM_NARRATIVE_PRESET_NAME_MAX = 30;
+  var DREAM_NARRATIVE_PRESET_DESC_MAX = 200;
 
   var MEMORY_STRATEGY_PRESETS = {
     natural: {
@@ -5392,7 +5399,13 @@
     normalizeDreamThemePresetSections: normalizeDreamThemePresetSections,
     listDreamThemePresets: listDreamThemePresets,
     getDreamThemePreset: getDreamThemePreset,
-    saveDreamThemePreset: saveDreamThemePreset
+    saveDreamThemePreset: saveDreamThemePreset,
+    getCurrentUserId: getCurrentUserId,
+    BUILTIN_DREAM_NARRATIVE_PRESET_ID: BUILTIN_DREAM_NARRATIVE_PRESET_ID,
+    getBuiltinDreamNarrativePreset: getBuiltinDreamNarrativePreset,
+    listDreamNarrativePresets: listDreamNarrativePresets,
+    getDreamNarrativePreset: getDreamNarrativePreset,
+    createDreamNarrativePreset: createDreamNarrativePreset
   };
 
   // ===== 织梦（Dream Weave）独立故事存档存储实现（与原聊天及记忆完全隔离） =====
@@ -8508,6 +8521,186 @@
     });
     nextIds.unshift(presetId);
     await writeDreamThemePresetKey(KEYS.DREAM_THEME_PRESET_IDS, nextIds);
+
+    return deepClone(record);
+  }
+
+  // ===== 织梦专属预设（叙事预设）按用户隔离存储 =====
+  function sanitizeUserId(rawUserId) {
+    var uid = String(rawUserId == null ? '' : rawUserId).trim();
+    if (!uid) return '';
+    var lower = uid.toLowerCase();
+    if (uid === '*' || lower === 'all' || lower === 'any') return '';
+    return uid;
+  }
+
+  function getCurrentUserId(explicitUserId) {
+    var explicit = sanitizeUserId(explicitUserId);
+    if (explicit) return explicit;
+    try {
+      if (global.AiWorkspaceAuth && typeof global.AiWorkspaceAuth.getCurrentUserId === 'function') {
+        var authUid = sanitizeUserId(global.AiWorkspaceAuth.getCurrentUserId());
+        if (authUid) return authUid;
+      }
+    } catch (_) {}
+    try {
+      if (global.__aiwCurrentUserId) {
+        var winUid = sanitizeUserId(global.__aiwCurrentUserId);
+        if (winUid) return winUid;
+      }
+    } catch (_) {}
+    return DEFAULT_LOCAL_USER_ID;
+  }
+
+  function getBuiltinDreamNarrativePreset() {
+    return {
+      id: BUILTIN_DREAM_NARRATIVE_PRESET_ID,
+      userId: '',
+      name: '默认织梦预设',
+      description: '自然叙事 · 角色互动 · 剧情推进',
+      type: 'builtin',
+      isBuiltin: true,
+      isActive: true,
+      schemaVersion: 1,
+      mode: 'simple',
+      simpleConfig: null,
+      advancedConfig: null,
+      createdAt: 0,
+      updatedAt: 0
+    };
+  }
+
+  function generateDreamNarrativePresetId() {
+    return 'dream_preset_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function normalizeDreamNarrativePresetRecord(raw, expectedUserId) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = String(raw.id || '').trim();
+    if (!id || id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) return null;
+    var recordUserId = sanitizeUserId(raw.userId);
+    if (!recordUserId) return null;
+    if (expectedUserId && recordUserId !== expectedUserId) return null;
+    var name = String(raw.name == null ? '' : raw.name).trim();
+    if (!name) return null;
+    if (name.length > DREAM_NARRATIVE_PRESET_NAME_MAX) {
+      name = name.slice(0, DREAM_NARRATIVE_PRESET_NAME_MAX);
+    }
+    var description = String(raw.description == null ? '' : raw.description).trim();
+    if (description.length > DREAM_NARRATIVE_PRESET_DESC_MAX) {
+      description = description.slice(0, DREAM_NARRATIVE_PRESET_DESC_MAX);
+    }
+    var now = Date.now();
+    var createdAt = Number(raw.createdAt) || now;
+    var updatedAt = Number(raw.updatedAt) || createdAt;
+    var mode = raw.mode === 'advanced' ? 'advanced' : 'simple';
+    return {
+      id: id,
+      userId: recordUserId,
+      name: name,
+      description: description,
+      type: 'custom',
+      isBuiltin: false,
+      isActive: false,
+      schemaVersion: Number(raw.schemaVersion) || 1,
+      mode: mode,
+      simpleConfig: raw.simpleConfig && typeof raw.simpleConfig === 'object' ? deepClone(raw.simpleConfig) : null,
+      advancedConfig: raw.advancedConfig && typeof raw.advancedConfig === 'object' ? deepClone(raw.advancedConfig) : null,
+      createdAt: createdAt,
+      updatedAt: updatedAt
+    };
+  }
+
+  async function listDreamNarrativePresets(options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var indexKey = KEYS.DREAM_NARRATIVE_PRESET_IDS_PREFIX + uid;
+    var ids = await dbGetConfig(indexKey);
+    var customList = [];
+    if (Array.isArray(ids) && ids.length > 0) {
+      var seen = {};
+      for (var i = 0; i < ids.length; i++) {
+        var pid = String(ids[i] || '').trim();
+        if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID || seen[pid]) continue;
+        seen[pid] = true;
+        var raw = await dbGetConfig(KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid);
+        var norm = normalizeDreamNarrativePresetRecord(raw, uid);
+        if (norm) customList.push(norm);
+      }
+      customList.sort(function(a, b) {
+        return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+      });
+    }
+    return [getBuiltinDreamNarrativePreset()].concat(deepClone(customList));
+  }
+
+  async function getDreamNarrativePreset(presetId, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      return getBuiltinDreamNarrativePreset();
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var raw = await dbGetConfig(KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid);
+    var norm = normalizeDreamNarrativePresetRecord(raw, uid);
+    return norm ? deepClone(norm) : null;
+  }
+
+  async function createDreamNarrativePreset(input, options) {
+    var src = input && typeof input === 'object' ? input : {};
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId || src.userId);
+    var name = String(src.name == null ? '' : src.name).trim();
+    if (!name) {
+      var emptyErr = new Error('请输入预设名称');
+      emptyErr.code = 'EMPTY_NAME';
+      throw emptyErr;
+    }
+    if (name.length > DREAM_NARRATIVE_PRESET_NAME_MAX) {
+      var nameLongErr = new Error('预设名称最多 ' + DREAM_NARRATIVE_PRESET_NAME_MAX + ' 个字符');
+      nameLongErr.code = 'NAME_TOO_LONG';
+      throw nameLongErr;
+    }
+    var description = String(src.description == null ? '' : src.description).trim();
+    if (description.length > DREAM_NARRATIVE_PRESET_DESC_MAX) {
+      var descLongErr = new Error('预设简介最多 ' + DREAM_NARRATIVE_PRESET_DESC_MAX + ' 个字符');
+      descLongErr.code = 'DESC_TOO_LONG';
+      throw descLongErr;
+    }
+
+    var now = Date.now();
+    var presetId = generateDreamNarrativePresetId();
+    while (presetId === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      presetId = generateDreamNarrativePresetId();
+    }
+
+    var record = {
+      id: presetId,
+      userId: uid,
+      name: name,
+      description: description,
+      type: 'custom',
+      isBuiltin: false,
+      isActive: false,
+      schemaVersion: 1,
+      mode: 'simple',
+      simpleConfig: null,
+      advancedConfig: null,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    await dbPutConfig(KEYS.DREAM_NARRATIVE_PRESET_PREFIX + presetId, record);
+
+    var indexKey = KEYS.DREAM_NARRATIVE_PRESET_IDS_PREFIX + uid;
+    var existingIds = await dbGetConfig(indexKey);
+    var nextIds = Array.isArray(existingIds) ? existingIds.slice() : [];
+    nextIds = nextIds.filter(function(item) {
+      var clean = String(item || '').trim();
+      return clean && clean !== presetId && clean !== BUILTIN_DREAM_NARRATIVE_PRESET_ID;
+    });
+    nextIds.unshift(presetId);
+    await dbPutConfig(indexKey, nextIds);
 
     return deepClone(record);
   }

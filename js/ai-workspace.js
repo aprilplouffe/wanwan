@@ -4091,7 +4091,7 @@
       {
         key: 'prompts',
         icon: 'fa-solid fa-wand-magic-sparkles',
-        title: '提示词',
+        title: '预设',
         desc: '管理当前故事的织梦专属提示词、IF 世界背景与剧情推进规则',
         badge: '故事专属'
       },
@@ -4325,8 +4325,9 @@
     });
   }
 
-  function openDreamSettingsSubPage(page, storySession, subPageKey) {
+  function openDreamSettingsSubPage(page, storySession, subPageKey, subPageOptions) {
     if (!page || !storySession) return;
+    var opts = subPageOptions && typeof subPageOptions === 'object' ? subPageOptions : {};
     _activeDreamSession = storySession;
     hydrateDreamStorySessionRole(storySession);
 
@@ -5043,7 +5044,7 @@
           '<button type="button" class="aiw-st-btn-primary" id="aiw-dream-app-save-btn" style="padding:12px 28px;border-radius:12px;font-size:14.5px;font-weight:600;"><i class="fa-solid fa-floppy-disk"></i> 保存当前故事美化方案</button>' +
         '</div>';
     } else if (subPageKey === 'prompts') {
-      subTitle = '提示词';
+      subTitle = '预设';
       bodyContentHtml =
         '<div class="aiw-st-group-title">当前故事背景与提示词</div>' +
         '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
@@ -5060,7 +5061,95 @@
             '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-scroll"></i> 织梦专属剧情规则</span>' +
           '</div>' +
           '<div style="font-size:12.5px;line-height:1.6;color:var(--aiw-hint);">后续可在此为当前故事配置专属剧情推进规则与世界观附加提示词。</div>' +
+        '</div>' +
+        '<div class="aiw-st-group-title">当前使用的预设</div>' +
+        '<div class="aiw-st-card aiw-st-pad aiw-dream-active-preset-card" style="margin-bottom:12px;">' +
+          '<div class="aiw-dream-active-preset-main">' +
+            '<span class="aiw-dream-active-preset-icon" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span>' +
+            '<div class="aiw-dream-active-preset-info">' +
+              '<div class="aiw-dream-active-preset-title-row">' +
+                '<span class="aiw-dream-active-preset-name">默认织梦预设</span>' +
+                '<span class="aiw-dream-active-preset-status">使用中</span>' +
+              '</div>' +
+              '<div class="aiw-dream-active-preset-desc">自然叙事 · 角色互动 · 剧情推进</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="aiw-dream-active-preset-actions">' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm aiw-dream-active-preset-manage-btn" id="aiw-dream-open-preset-center-btn">' +
+              '<span>管理预设</span>' +
+              '<i class="fa-solid fa-angle-right"></i>' +
+            '</button>' +
+          '</div>' +
         '</div>';
+    } else if (subPageKey === 'preset-center') {
+      subTitle = '预设中心';
+      var initialBuiltinPreset = (S() && typeof S().getBuiltinDreamNarrativePreset === 'function')
+        ? S().getBuiltinDreamNarrativePreset()
+        : {
+            id: 'builtin_default_dream_preset',
+            name: '默认织梦预设',
+            description: '自然叙事 · 角色互动 · 剧情推进',
+            type: 'builtin',
+            isBuiltin: true,
+            isActive: true
+          };
+      bodyContentHtml =
+        '<div class="aiw-dream-preset-center-intro">为每一场梦境，定制独一无二的叙事方式。</div>' +
+        '<div class="aiw-st-group-title">我的预设</div>' +
+        '<div class="aiw-dream-preset-list" id="aiw-dream-preset-list">' +
+          '<button type="button" class="aiw-st-card aiw-st-pad aiw-dream-preset-item-card" data-dream-preset-id="' + escapeHtml(initialBuiltinPreset.id) + '">' +
+            '<div class="aiw-dream-preset-item-main">' +
+              '<span class="aiw-dream-active-preset-icon" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span>' +
+              '<div class="aiw-dream-preset-item-info">' +
+                '<div class="aiw-dream-active-preset-title-row">' +
+                  '<span class="aiw-dream-active-preset-name">' + escapeHtml(initialBuiltinPreset.name) + '</span>' +
+                  '<span class="aiw-dream-active-preset-status">使用中</span>' +
+                  '<span class="aiw-dream-preset-type-tag">内置预设</span>' +
+                '</div>' +
+                '<div class="aiw-dream-active-preset-desc">' + escapeHtml(initialBuiltinPreset.description) + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<span class="aiw-dream-preset-item-arrow" aria-hidden="true"><i class="fa-solid fa-angle-right"></i></span>' +
+          '</button>' +
+        '</div>' +
+        '<div class="aiw-dream-preset-create-wrap">' +
+          '<button type="button" class="aiw-dream-preset-create-btn" id="aiw-dream-preset-create-btn">' +
+            '<span>＋ 创建新预设</span>' +
+          '</button>' +
+        '</div>';
+    } else if (subPageKey === 'preset-detail') {
+      subTitle = '预设详情';
+      bodyContentHtml =
+        '<div id="aiw-dream-preset-detail-wrap"></div>';
+    } else if (subPageKey === 'preset-create') {
+      subTitle = '创建预设';
+      bodyContentHtml =
+        '<form class="aiw-dream-preset-create-form" id="aiw-dream-preset-create-form" novalidate>' +
+          '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-form-card">' +
+            '<div class="aiw-dream-preset-field">' +
+              '<div class="aiw-dream-preset-label-row">' +
+                '<label class="aiw-dream-preset-label" for="aiw-dream-preset-name-input">' +
+                  '预设名称 <span class="aiw-dream-preset-required" aria-hidden="true">*</span>' +
+                '</label>' +
+                '<span class="aiw-dream-preset-counter" id="aiw-dream-preset-name-count">0 / 30</span>' +
+              '</div>' +
+              '<input type="text" class="aiw-field-input aiw-dream-preset-input" id="aiw-dream-preset-name-input" maxlength="30" autocomplete="off" placeholder="给你的预设起个名字" />' +
+              '<div class="aiw-dream-preset-error" id="aiw-dream-preset-name-error" role="alert" hidden></div>' +
+            '</div>' +
+            '<div class="aiw-dream-preset-field">' +
+              '<div class="aiw-dream-preset-label-row">' +
+                '<label class="aiw-dream-preset-label" for="aiw-dream-preset-desc-input">' +
+                  '预设简介 <span class="aiw-dream-preset-optional">选填</span>' +
+                '</label>' +
+                '<span class="aiw-dream-preset-counter" id="aiw-dream-preset-desc-count">0 / 200</span>' +
+              '</div>' +
+              '<textarea class="aiw-field-input aiw-dream-preset-textarea" id="aiw-dream-preset-desc-input" maxlength="200" rows="4" placeholder="简单介绍这个预设的风格与特色"></textarea>' +
+            '</div>' +
+          '</div>' +
+          '<div class="aiw-dream-preset-submit-wrap">' +
+            '<button type="submit" class="aiw-dream-preset-submit-btn" id="aiw-dream-preset-submit-btn">创建预设</button>' +
+          '</div>' +
+        '</form>';
     } else if (subPageKey === 'writing-style') {
       subTitle = '文风设置';
       var lengthOptions = [
@@ -5144,9 +5233,15 @@
         '</div>';
     }
 
+    var backBtnLabel = '返回织梦设置';
+    if (subPageKey === 'preset-center') {
+      backBtnLabel = '返回预设设置';
+    } else if (subPageKey === 'preset-detail' || subPageKey === 'preset-create') {
+      backBtnLabel = '返回预设中心';
+    }
     layer.innerHTML =
       '<div class="aiw-st-topbar" style="border-bottom:1px solid var(--aiw-border);">' +
-        '<button type="button" class="aiw-circle-btn" id="aiw-dream-sub-back-btn" title="返回织梦设置" aria-label="返回织梦设置">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-dream-sub-back-btn" title="' + escapeHtml(backBtnLabel) + '" aria-label="' + escapeHtml(backBtnLabel) + '">' +
           '<i class="fa-solid fa-angle-left"></i>' +
         '</button>' +
         '<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">' +
@@ -5167,7 +5262,13 @@
         if (typeof layer._cleanupUnsavedAppearanceAssets === 'function') {
           try { await layer._cleanupUnsavedAppearanceAssets(); } catch (_) {}
         }
-        openDreamStorySettingsPage(page, storySession);
+        if (subPageKey === 'preset-detail' || subPageKey === 'preset-create') {
+          openDreamSettingsSubPage(page, storySession, 'preset-center');
+        } else if (subPageKey === 'preset-center') {
+          openDreamSettingsSubPage(page, storySession, 'prompts');
+        } else {
+          openDreamStorySettingsPage(page, storySession);
+        }
       });
     }
 
@@ -5179,6 +5280,277 @@
         }
         openDreamStoryChatPage(page, storySession);
       });
+    }
+
+    function renderDreamPresetListCardHtml(preset) {
+      if (!preset) return '';
+      var isBuiltin = preset.type === 'builtin' || preset.isBuiltin === true;
+      var isActive = !!preset.isActive;
+      var nameText = String(preset.name || (isBuiltin ? '默认织梦预设' : '未命名预设'));
+      var descText = String(preset.description || '').trim();
+      var descHtml = descText
+        ? '<div class="aiw-dream-active-preset-desc">' + escapeHtml(descText) + '</div>'
+        : '<div class="aiw-dream-active-preset-desc is-empty">暂无简介</div>';
+      var statusHtml = isActive
+        ? '<span class="aiw-dream-active-preset-status">使用中</span>'
+        : '';
+      var typeTagHtml = isBuiltin
+        ? '<span class="aiw-dream-preset-type-tag">内置预设</span>'
+        : '<span class="aiw-dream-preset-type-tag is-custom">自定义预设</span>';
+      var iconClass = isBuiltin ? 'fa-solid fa-sliders' : 'fa-solid fa-wand-magic-sparkles';
+
+      return (
+        '<button type="button" class="aiw-st-card aiw-st-pad aiw-dream-preset-item-card" data-dream-preset-id="' + escapeHtml(String(preset.id || '')) + '">' +
+          '<div class="aiw-dream-preset-item-main">' +
+            '<span class="aiw-dream-active-preset-icon" aria-hidden="true"><i class="' + iconClass + '"></i></span>' +
+            '<div class="aiw-dream-preset-item-info">' +
+              '<div class="aiw-dream-active-preset-title-row">' +
+                '<span class="aiw-dream-active-preset-name">' + escapeHtml(nameText) + '</span>' +
+                statusHtml +
+                typeTagHtml +
+              '</div>' +
+              descHtml +
+            '</div>' +
+          '</div>' +
+          '<span class="aiw-dream-preset-item-arrow" aria-hidden="true"><i class="fa-solid fa-angle-right"></i></span>' +
+        '</button>'
+      );
+    }
+
+    function renderDreamPresetDetailCardHtml(preset) {
+      if (!preset) {
+        return (
+          '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-center-empty">' +
+            '<span class="aiw-dream-preset-center-icon" aria-hidden="true"><i class="fa-solid fa-circle-exclamation"></i></span>' +
+            '<div class="aiw-dream-preset-center-slogan">未找到该预设信息</div>' +
+          '</div>'
+        );
+      }
+      var isBuiltin = preset.type === 'builtin' || preset.isBuiltin === true;
+      var isActive = !!preset.isActive;
+      var nameText = String(preset.name || (isBuiltin ? '默认织梦预设' : '未命名预设'));
+      var descText = String(preset.description || '').trim();
+      var iconClass = isBuiltin ? 'fa-solid fa-sliders' : 'fa-solid fa-wand-magic-sparkles';
+      var typeTagHtml = isBuiltin
+        ? '<span class="aiw-dream-preset-type-tag">内置预设</span>'
+        : '<span class="aiw-dream-preset-type-tag is-custom">自定义预设</span>';
+      var statusTagHtml = isActive
+        ? '<span class="aiw-dream-active-preset-status">使用中</span>'
+        : '<span class="aiw-dream-preset-status-inactive">未启用</span>';
+      var descHtml = descText
+        ? '<div class="aiw-dream-preset-detail-desc">' + escapeHtml(descText) + '</div>'
+        : '<div class="aiw-dream-preset-detail-desc is-empty">暂无简介</div>';
+
+      return (
+        '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-detail-card">' +
+          '<div class="aiw-dream-preset-detail-header">' +
+            '<span class="aiw-dream-active-preset-icon" aria-hidden="true"><i class="' + iconClass + '"></i></span>' +
+            '<div class="aiw-dream-preset-detail-heading">' +
+              '<div class="aiw-dream-preset-detail-name">' + escapeHtml(nameText) + '</div>' +
+              '<div class="aiw-dream-preset-detail-tags">' +
+                typeTagHtml +
+                statusTagHtml +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          descHtml +
+        '</div>'
+      );
+    }
+
+    if (subPageKey === 'prompts') {
+      var openPresetCenterBtn = layer.querySelector('#aiw-dream-open-preset-center-btn');
+      if (openPresetCenterBtn) {
+        openPresetCenterBtn.addEventListener('click', function() {
+          openDreamSettingsSubPage(page, storySession, 'preset-center');
+        });
+      }
+    }
+
+    if (subPageKey === 'preset-center') {
+      var presetListEl = layer.querySelector('#aiw-dream-preset-list');
+      var loadedPresetsMap = {};
+      if (S() && typeof S().getBuiltinDreamNarrativePreset === 'function') {
+        var builtinObj = S().getBuiltinDreamNarrativePreset();
+        loadedPresetsMap[builtinObj.id] = builtinObj;
+      }
+
+      if (presetListEl) {
+        presetListEl.addEventListener('click', function(ev) {
+          var cardBtn = ev.target && ev.target.closest ? ev.target.closest('[data-dream-preset-id]') : null;
+          if (!cardBtn) return;
+          var targetId = String(cardBtn.getAttribute('data-dream-preset-id') || '').trim();
+          if (!targetId) return;
+          openDreamSettingsSubPage(page, storySession, 'preset-detail', {
+            presetId: targetId,
+            preset: loadedPresetsMap[targetId] || null
+          });
+        });
+
+        if (S() && typeof S().listDreamNarrativePresets === 'function') {
+          S().listDreamNarrativePresets().then(function(list) {
+            var liveListEl = layer.querySelector('#aiw-dream-preset-list');
+            if (!liveListEl || !Array.isArray(list) || !list.length) return;
+            loadedPresetsMap = {};
+            for (var i = 0; i < list.length; i++) {
+              if (list[i] && list[i].id) {
+                loadedPresetsMap[list[i].id] = list[i];
+              }
+            }
+            liveListEl.innerHTML = list.map(renderDreamPresetListCardHtml).join('');
+          }).catch(function(err) {
+            console.warn('[DreamPreset] load list failed:', err);
+          });
+        }
+      }
+
+      var createPresetBtn = layer.querySelector('#aiw-dream-preset-create-btn');
+      if (createPresetBtn) {
+        createPresetBtn.addEventListener('click', function() {
+          openDreamSettingsSubPage(page, storySession, 'preset-create');
+        });
+      }
+    }
+
+    if (subPageKey === 'preset-detail') {
+      var detailWrapEl = layer.querySelector('#aiw-dream-preset-detail-wrap');
+      if (detailWrapEl) {
+        var builtinId = (S() && S().BUILTIN_DREAM_NARRATIVE_PRESET_ID) || 'builtin_default_dream_preset';
+        var targetDetailId = String(opts.presetId || builtinId).trim() || builtinId;
+        var initialDetailPreset = opts.preset || (
+          targetDetailId === builtinId && S() && typeof S().getBuiltinDreamNarrativePreset === 'function'
+            ? S().getBuiltinDreamNarrativePreset()
+            : null
+        );
+        if (initialDetailPreset) {
+          detailWrapEl.innerHTML = renderDreamPresetDetailCardHtml(initialDetailPreset);
+        }
+        if (S() && typeof S().getDreamNarrativePreset === 'function') {
+          S().getDreamNarrativePreset(targetDetailId).then(function(foundPreset) {
+            var liveDetailWrap = layer.querySelector('#aiw-dream-preset-detail-wrap');
+            if (!liveDetailWrap) return;
+            liveDetailWrap.innerHTML = renderDreamPresetDetailCardHtml(foundPreset);
+          }).catch(function(err) {
+            console.warn('[DreamPreset] load detail failed:', err);
+          });
+        } else if (!initialDetailPreset) {
+          detailWrapEl.innerHTML = renderDreamPresetDetailCardHtml(null);
+        }
+      }
+    }
+
+    if (subPageKey === 'preset-create') {
+      var createForm = layer.querySelector('#aiw-dream-preset-create-form');
+      var nameInput = layer.querySelector('#aiw-dream-preset-name-input');
+      var descInput = layer.querySelector('#aiw-dream-preset-desc-input');
+      var nameCountEl = layer.querySelector('#aiw-dream-preset-name-count');
+      var descCountEl = layer.querySelector('#aiw-dream-preset-desc-count');
+      var nameErrorEl = layer.querySelector('#aiw-dream-preset-name-error');
+      var submitBtn = layer.querySelector('#aiw-dream-preset-submit-btn');
+      var isCreatingPreset = false;
+
+      function clearNameError() {
+        if (nameErrorEl) {
+          nameErrorEl.textContent = '';
+          nameErrorEl.hidden = true;
+        }
+        if (nameInput) {
+          nameInput.classList.remove('is-invalid');
+        }
+      }
+
+      function showNameError(msg) {
+        if (nameErrorEl) {
+          nameErrorEl.textContent = String(msg || '请输入预设名称');
+          nameErrorEl.hidden = false;
+        }
+        if (nameInput) {
+          nameInput.classList.add('is-invalid');
+          try { nameInput.focus(); } catch (_) {}
+        }
+      }
+
+      if (nameInput) {
+        nameInput.addEventListener('input', function() {
+          if (nameInput.value.length > 30) {
+            nameInput.value = nameInput.value.slice(0, 30);
+          }
+          if (nameCountEl) {
+            nameCountEl.textContent = nameInput.value.length + ' / 30';
+          }
+          if (String(nameInput.value || '').trim()) {
+            clearNameError();
+          }
+        });
+      }
+
+      if (descInput) {
+        descInput.addEventListener('input', function() {
+          if (descInput.value.length > 200) {
+            descInput.value = descInput.value.slice(0, 200);
+          }
+          if (descCountEl) {
+            descCountEl.textContent = descInput.value.length + ' / 200';
+          }
+        });
+      }
+
+      if (createForm) {
+        createForm.addEventListener('submit', async function(ev) {
+          ev.preventDefault();
+          if (isCreatingPreset) return;
+          clearNameError();
+
+          var rawName = nameInput ? String(nameInput.value || '') : '';
+          var trimmedName = rawName.trim();
+          if (!trimmedName) {
+            showNameError('请输入预设名称，不能留空或仅填写空格');
+            notifyToast('请先输入预设名称');
+            return;
+          }
+          if (trimmedName.length > 30) {
+            showNameError('预设名称最多 30 个字符');
+            return;
+          }
+
+          var rawDesc = descInput ? String(descInput.value || '') : '';
+          var trimmedDesc = rawDesc.trim();
+          if (trimmedDesc.length > 200) {
+            notifyToast('预设简介最多 200 个字符');
+            return;
+          }
+
+          if (!S() || typeof S().createDreamNarrativePreset !== 'function') {
+            notifyToast('本地存储模块尚未就绪，暂时无法创建预设');
+            return;
+          }
+
+          isCreatingPreset = true;
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = '创建中…';
+          }
+          try {
+            var created = await S().createDreamNarrativePreset({
+              name: trimmedName,
+              description: trimmedDesc
+            });
+            notifyToast('已创建预设「' + (created && created.name ? created.name : trimmedName) + '」');
+            openDreamSettingsSubPage(page, storySession, 'preset-center');
+          } catch (err) {
+            isCreatingPreset = false;
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = '创建预设';
+            }
+            var errMsg = String((err && err.message) || '创建预设失败，请稍后重试');
+            if (err && (err.code === 'EMPTY_NAME' || err.code === 'NAME_TOO_LONG')) {
+              showNameError(errMsg);
+            }
+            notifyToast(errMsg);
+          }
+        });
+      }
     }
 
     if (subPageKey === 'writing-style') {
