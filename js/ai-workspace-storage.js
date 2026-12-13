@@ -72,6 +72,58 @@
   var BUILTIN_DREAM_NARRATIVE_PRESET_ID = 'builtin_default_dream_preset';
   var DREAM_NARRATIVE_PRESET_NAME_MAX = 30;
   var DREAM_NARRATIVE_PRESET_DESC_MAX = 200;
+  var DREAM_NARRATIVE_STYLE_VALUES = ['delicate', 'cinematic', 'daily', 'dramatic'];
+  var DEFAULT_DREAM_NARRATIVE_STYLE = 'delicate';
+  var DREAM_STORY_PACING_VALUES = ['slow', 'balanced', 'fast'];
+  var DEFAULT_DREAM_STORY_PACING = 'balanced';
+  var DREAM_DETAIL_LEVEL_MIN = 0;
+  var DREAM_DETAIL_LEVEL_MAX = 100;
+  var DREAM_DETAIL_LEVEL_STEP = 5;
+  var DEFAULT_DREAM_DETAIL_LEVEL = 60;
+  var DREAM_INTERACTION_STYLE_VALUES = ['gentle', 'natural', 'proactive', 'tension'];
+  var DEFAULT_DREAM_INTERACTION_STYLE = 'natural';
+  var DREAM_PROMPT_MODULE_NAME_MAX = 30;
+  var DREAM_PROMPT_MODULE_DESC_MAX = 150;
+  var DREAM_PROMPT_MODULE_CONTENT_MAX = 10000;
+  var DREAM_PROMPT_ENTRY_TITLE_MAX = 50;
+  var DREAM_PROMPT_ENTRY_CONTENT_MAX = 10000;
+  var DREAM_PROMPT_LEGACY_ENTRY_TITLE = '原有提示词';
+  var DREAM_PROMPT_MODULE_INJECTION_POSITIONS = ['preset', 'after_story', 'after_recent'];
+  var DEFAULT_DREAM_PROMPT_MODULE_INJECTION_POSITION = 'preset';
+  var DREAM_PROMPT_MODULE_PRIORITIES = ['normal', 'high', 'critical'];
+  var DEFAULT_DREAM_PROMPT_MODULE_PRIORITY = 'normal';
+  var INITIAL_DREAM_PROMPT_MODULE_TEMPLATES = [
+    {
+      templateKey: 'core_narrative',
+      name: '核心叙事规则',
+      description: '控制故事的基本叙事原则。',
+      enabled: true
+    },
+    {
+      templateKey: 'character_constraints',
+      name: '角色行为约束',
+      description: '保持角色性格、行为与人物关系的一致性。',
+      enabled: true
+    },
+    {
+      templateKey: 'style_expression',
+      name: '文风与语言表达',
+      description: '控制故事的文字风格与描写方式。',
+      enabled: true
+    },
+    {
+      templateKey: 'plot_progression',
+      name: '剧情推进规则',
+      description: '控制剧情节奏、事件发展和情感递进。',
+      enabled: true
+    },
+    {
+      templateKey: 'reply_format',
+      name: '回复格式',
+      description: '控制回复结构、段落和表达格式。',
+      enabled: false
+    }
+  ];
 
   var MEMORY_STRATEGY_PRESETS = {
     natural: {
@@ -5405,7 +5457,67 @@
     getBuiltinDreamNarrativePreset: getBuiltinDreamNarrativePreset,
     listDreamNarrativePresets: listDreamNarrativePresets,
     getDreamNarrativePreset: getDreamNarrativePreset,
-    createDreamNarrativePreset: createDreamNarrativePreset
+    getDreamStoryActivePresetId: getDreamStoryActivePresetId,
+    getDreamStoryActivePreset: getDreamStoryActivePreset,
+    setDreamStoryActivePreset: setDreamStoryActivePreset,
+    validateDreamNarrativePresetBasicInfo: validateDreamNarrativePresetBasicInfo,
+    createDreamNarrativePreset: createDreamNarrativePreset,
+    updateDreamNarrativePresetBasicInfo: updateDreamNarrativePresetBasicInfo,
+    DEFAULT_DREAM_NARRATIVE_STYLE: DEFAULT_DREAM_NARRATIVE_STYLE,
+    DREAM_NARRATIVE_STYLE_VALUES: DREAM_NARRATIVE_STYLE_VALUES.slice(),
+    getDreamPresetNarrativeStyle: getDreamPresetNarrativeStyle,
+    updateDreamNarrativePresetNarrativeStyle: updateDreamNarrativePresetNarrativeStyle,
+    DEFAULT_DREAM_STORY_PACING: DEFAULT_DREAM_STORY_PACING,
+    DREAM_STORY_PACING_VALUES: DREAM_STORY_PACING_VALUES.slice(),
+    getDreamPresetStoryPacing: getDreamPresetStoryPacing,
+    updateDreamNarrativePresetStoryPacing: updateDreamNarrativePresetStoryPacing,
+    DEFAULT_DREAM_DETAIL_LEVEL: DEFAULT_DREAM_DETAIL_LEVEL,
+    DREAM_DETAIL_LEVEL_MIN: DREAM_DETAIL_LEVEL_MIN,
+    DREAM_DETAIL_LEVEL_MAX: DREAM_DETAIL_LEVEL_MAX,
+    DREAM_DETAIL_LEVEL_STEP: DREAM_DETAIL_LEVEL_STEP,
+    getDreamPresetDetailLevel: getDreamPresetDetailLevel,
+    updateDreamNarrativePresetDetailLevel: updateDreamNarrativePresetDetailLevel,
+    DEFAULT_DREAM_INTERACTION_STYLE: DEFAULT_DREAM_INTERACTION_STYLE,
+    DREAM_INTERACTION_STYLE_VALUES: DREAM_INTERACTION_STYLE_VALUES.slice(),
+    getDreamPresetInteractionStyle: getDreamPresetInteractionStyle,
+    updateDreamNarrativePresetInteractionStyle: updateDreamNarrativePresetInteractionStyle,
+    updateDreamNarrativePresetSimpleSettings: updateDreamNarrativePresetSimpleSettings,
+    getDreamNarrativePresetModules: getDreamNarrativePresetModules,
+    ensureDreamNarrativePresetAdvancedModules: ensureDreamNarrativePresetAdvancedModules,
+    setDreamNarrativePresetModuleEnabled: setDreamNarrativePresetModuleEnabled,
+    DREAM_PROMPT_MODULE_NAME_MAX: DREAM_PROMPT_MODULE_NAME_MAX,
+    DREAM_PROMPT_MODULE_DESC_MAX: DREAM_PROMPT_MODULE_DESC_MAX,
+    DREAM_PROMPT_MODULE_CONTENT_MAX: DREAM_PROMPT_MODULE_CONTENT_MAX,
+    DREAM_PROMPT_ENTRY_TITLE_MAX: DREAM_PROMPT_ENTRY_TITLE_MAX,
+    DREAM_PROMPT_ENTRY_CONTENT_MAX: DREAM_PROMPT_ENTRY_CONTENT_MAX,
+    DREAM_PROMPT_MODULE_INJECTION_POSITIONS: DREAM_PROMPT_MODULE_INJECTION_POSITIONS.slice(),
+    DEFAULT_DREAM_PROMPT_MODULE_INJECTION_POSITION: DEFAULT_DREAM_PROMPT_MODULE_INJECTION_POSITION,
+    getDreamPromptModuleInjectionPosition: getDreamPromptModuleInjectionPosition,
+    DREAM_PROMPT_MODULE_PRIORITIES: DREAM_PROMPT_MODULE_PRIORITIES.slice(),
+    DEFAULT_DREAM_PROMPT_MODULE_PRIORITY: DEFAULT_DREAM_PROMPT_MODULE_PRIORITY,
+    getDreamPromptModulePriority: getDreamPromptModulePriority,
+    getDreamPromptEntryInjectionPosition: getDreamPromptEntryInjectionPosition,
+    getDreamPromptEntryPriority: getDreamPromptEntryPriority,
+    isDreamPromptEntryEnabled: isDreamPromptEntryEnabled,
+    isDreamPromptEntryEffective: isDreamPromptEntryEffective,
+    getEffectiveDreamPromptEntries: getEffectiveDreamPromptEntries,
+    getDreamPromptModuleEntries: getDreamPromptModuleEntries,
+    validateDreamPromptModuleInput: validateDreamPromptModuleInput,
+    validateDreamPromptEntryInput: validateDreamPromptEntryInput,
+    migrateDreamNarrativePresetModuleEntries: migrateDreamNarrativePresetModuleEntries,
+    createDreamNarrativePresetModule: createDreamNarrativePresetModule,
+    createDreamNarrativePresetModuleEntry: createDreamNarrativePresetModuleEntry,
+    updateDreamNarrativePresetModuleEntry: updateDreamNarrativePresetModuleEntry,
+    setDreamNarrativePresetModuleEntryEnabled: setDreamNarrativePresetModuleEntryEnabled,
+    updateDreamNarrativePresetModuleEntryInjectionPosition: updateDreamNarrativePresetModuleEntryInjectionPosition,
+    updateDreamNarrativePresetModuleEntryPriority: updateDreamNarrativePresetModuleEntryPriority,
+    updateDreamNarrativePresetModule: updateDreamNarrativePresetModule,
+    updateDreamNarrativePresetModuleInjectionPosition: updateDreamNarrativePresetModuleInjectionPosition,
+    updateDreamNarrativePresetModulePriority: updateDreamNarrativePresetModulePriority,
+    reorderDreamNarrativePresetModules: reorderDreamNarrativePresetModules,
+    reorderDreamNarrativePresetModuleEntries: reorderDreamNarrativePresetModuleEntries,
+    buildDuplicateDreamPromptEntryTitle: buildDuplicateDreamPromptEntryTitle,
+    duplicateDreamNarrativePresetModuleEntry: duplicateDreamNarrativePresetModuleEntry
   };
 
   // ===== 织梦（Dream Weave）独立故事存档存储实现（与原聊天及记忆完全隔离） =====
@@ -5697,12 +5809,14 @@
     var promptConfig = (src.promptConfig && typeof src.promptConfig === 'object') ? deepClone(src.promptConfig) : null;
     var writingStyleConfig = (src.writingStyleConfig && typeof src.writingStyleConfig === 'object') ? deepClone(src.writingStyleConfig) : null;
     var appearanceConfig = normalizeLocalDreamAppearanceConfig(src.appearanceConfig);
+    var dreamPresetId = String(src.dreamPresetId || '').trim() || BUILTIN_DREAM_NARRATIVE_PRESET_ID;
 
     return {
       id: id,
       storyNumber: storyNumber,
       sourcePresetId: sourcePresetId,
       presetId: sourcePresetId,
+      dreamPresetId: dreamPresetId,
       sourceChatId: sourceChatId,
       chatId: sourceChatId,
       chatTitle: chatTitle,
@@ -8552,6 +8666,391 @@
     return DEFAULT_LOCAL_USER_ID;
   }
 
+  function normalizeDreamNarrativeStyle(rawStyle) {
+    var clean = String(rawStyle == null ? '' : rawStyle).trim();
+    return DREAM_NARRATIVE_STYLE_VALUES.indexOf(clean) >= 0 ? clean : DEFAULT_DREAM_NARRATIVE_STYLE;
+  }
+
+  function validateDreamNarrativeStyle(rawStyle) {
+    var clean = String(rawStyle == null ? '' : rawStyle).trim();
+    if (DREAM_NARRATIVE_STYLE_VALUES.indexOf(clean) < 0) {
+      var invalidErr = new Error('不支持的叙事风格选项');
+      invalidErr.code = 'INVALID_NARRATIVE_STYLE';
+      throw invalidErr;
+    }
+    return clean;
+  }
+
+  function getDreamPresetNarrativeStyle(presetRecord) {
+    if (!presetRecord || typeof presetRecord !== 'object') {
+      return DEFAULT_DREAM_NARRATIVE_STYLE;
+    }
+    var rawStyle = '';
+    if (presetRecord.simpleConfig && typeof presetRecord.simpleConfig === 'object' && presetRecord.simpleConfig.narrativeStyle) {
+      rawStyle = presetRecord.simpleConfig.narrativeStyle;
+    } else if (presetRecord.narrativeStyle) {
+      rawStyle = presetRecord.narrativeStyle;
+    }
+    return normalizeDreamNarrativeStyle(rawStyle);
+  }
+
+  function normalizeDreamStoryPacing(rawPacing) {
+    var clean = String(rawPacing == null ? '' : rawPacing).trim();
+    return DREAM_STORY_PACING_VALUES.indexOf(clean) >= 0 ? clean : DEFAULT_DREAM_STORY_PACING;
+  }
+
+  function validateDreamStoryPacing(rawPacing) {
+    var clean = String(rawPacing == null ? '' : rawPacing).trim();
+    if (DREAM_STORY_PACING_VALUES.indexOf(clean) < 0) {
+      var invalidErr = new Error('不支持的剧情节奏选项');
+      invalidErr.code = 'INVALID_STORY_PACING';
+      throw invalidErr;
+    }
+    return clean;
+  }
+
+  function getDreamPresetStoryPacing(presetRecord) {
+    if (!presetRecord || typeof presetRecord !== 'object') {
+      return DEFAULT_DREAM_STORY_PACING;
+    }
+    var rawPacing = '';
+    if (presetRecord.simpleConfig && typeof presetRecord.simpleConfig === 'object' && presetRecord.simpleConfig.storyPacing) {
+      rawPacing = presetRecord.simpleConfig.storyPacing;
+    } else if (presetRecord.storyPacing) {
+      rawPacing = presetRecord.storyPacing;
+    }
+    return normalizeDreamStoryPacing(rawPacing);
+  }
+
+  function normalizeDreamDetailLevel(rawValue) {
+    if (rawValue === null || rawValue === undefined || rawValue === '') {
+      return DEFAULT_DREAM_DETAIL_LEVEL;
+    }
+    var num = Number(rawValue);
+    if (!Number.isFinite(num)) {
+      return DEFAULT_DREAM_DETAIL_LEVEL;
+    }
+    if (num < DREAM_DETAIL_LEVEL_MIN) num = DREAM_DETAIL_LEVEL_MIN;
+    if (num > DREAM_DETAIL_LEVEL_MAX) num = DREAM_DETAIL_LEVEL_MAX;
+    return Math.round(num);
+  }
+
+  function validateDreamDetailLevel(rawValue) {
+    if (rawValue === null || rawValue === undefined || rawValue === '') {
+      var missingErr = new Error('描写细腻程度数值无效');
+      missingErr.code = 'INVALID_DETAIL_LEVEL';
+      throw missingErr;
+    }
+    var num = Number(rawValue);
+    if (!Number.isFinite(num) || num < DREAM_DETAIL_LEVEL_MIN || num > DREAM_DETAIL_LEVEL_MAX) {
+      var rangeErr = new Error('描写细腻程度需在 0 到 100 之间');
+      rangeErr.code = 'INVALID_DETAIL_LEVEL';
+      throw rangeErr;
+    }
+    return Math.round(num);
+  }
+
+  function getDreamPresetDetailLevel(presetRecord) {
+    if (!presetRecord || typeof presetRecord !== 'object') {
+      return DEFAULT_DREAM_DETAIL_LEVEL;
+    }
+    if (presetRecord.simpleConfig && typeof presetRecord.simpleConfig === 'object' &&
+        Object.prototype.hasOwnProperty.call(presetRecord.simpleConfig, 'detailLevel') &&
+        presetRecord.simpleConfig.detailLevel !== null &&
+        presetRecord.simpleConfig.detailLevel !== undefined &&
+        presetRecord.simpleConfig.detailLevel !== '') {
+      return normalizeDreamDetailLevel(presetRecord.simpleConfig.detailLevel);
+    }
+    if (Object.prototype.hasOwnProperty.call(presetRecord, 'detailLevel') &&
+        presetRecord.detailLevel !== null &&
+        presetRecord.detailLevel !== undefined &&
+        presetRecord.detailLevel !== '') {
+      return normalizeDreamDetailLevel(presetRecord.detailLevel);
+    }
+    return DEFAULT_DREAM_DETAIL_LEVEL;
+  }
+
+  function normalizeDreamInteractionStyle(rawStyle) {
+    var clean = String(rawStyle == null ? '' : rawStyle).trim();
+    return DREAM_INTERACTION_STYLE_VALUES.indexOf(clean) >= 0 ? clean : DEFAULT_DREAM_INTERACTION_STYLE;
+  }
+
+  function validateDreamInteractionStyle(rawStyle) {
+    var clean = String(rawStyle == null ? '' : rawStyle).trim();
+    if (DREAM_INTERACTION_STYLE_VALUES.indexOf(clean) < 0) {
+      var invalidErr = new Error('不支持的角色互动方式选项');
+      invalidErr.code = 'INVALID_INTERACTION_STYLE';
+      throw invalidErr;
+    }
+    return clean;
+  }
+
+  function getDreamPresetInteractionStyle(presetRecord) {
+    if (!presetRecord || typeof presetRecord !== 'object') {
+      return DEFAULT_DREAM_INTERACTION_STYLE;
+    }
+    var rawStyle = '';
+    if (presetRecord.simpleConfig && typeof presetRecord.simpleConfig === 'object' && presetRecord.simpleConfig.interactionStyle) {
+      rawStyle = presetRecord.simpleConfig.interactionStyle;
+    } else if (presetRecord.interactionStyle) {
+      rawStyle = presetRecord.interactionStyle;
+    }
+    return normalizeDreamInteractionStyle(rawStyle);
+  }
+
+  function generateDreamPromptModuleId(templateKey) {
+    var prefix = templateKey ? ('dream_mod_' + String(templateKey).replace(/[^a-zA-Z0-9_]/g, '') + '_') : 'dream_mod_';
+    return prefix + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function isValidDreamPromptInjectionPosition(rawPos) {
+    var val = String(rawPos == null ? '' : rawPos).trim();
+    return !!val && DREAM_PROMPT_MODULE_INJECTION_POSITIONS.indexOf(val) >= 0;
+  }
+
+  function normalizeDreamPromptModuleInjectionPosition(rawPos) {
+    var val = String(rawPos == null ? '' : rawPos).trim();
+    if (DREAM_PROMPT_MODULE_INJECTION_POSITIONS.indexOf(val) >= 0) {
+      return val;
+    }
+    return DEFAULT_DREAM_PROMPT_MODULE_INJECTION_POSITION;
+  }
+
+  function getDreamPromptModuleInjectionPosition(modRecord) {
+    if (!modRecord || typeof modRecord !== 'object') {
+      return DEFAULT_DREAM_PROMPT_MODULE_INJECTION_POSITION;
+    }
+    return normalizeDreamPromptModuleInjectionPosition(modRecord.injectionPosition);
+  }
+
+  function isValidDreamPromptPriority(rawPriority) {
+    var val = String(rawPriority == null ? '' : rawPriority).trim();
+    return !!val && DREAM_PROMPT_MODULE_PRIORITIES.indexOf(val) >= 0;
+  }
+
+  function normalizeDreamPromptModulePriority(rawPriority) {
+    var val = String(rawPriority == null ? '' : rawPriority).trim();
+    if (DREAM_PROMPT_MODULE_PRIORITIES.indexOf(val) >= 0) {
+      return val;
+    }
+    return DEFAULT_DREAM_PROMPT_MODULE_PRIORITY;
+  }
+
+  function getDreamPromptModulePriority(modRecord) {
+    if (!modRecord || typeof modRecord !== 'object') {
+      return DEFAULT_DREAM_PROMPT_MODULE_PRIORITY;
+    }
+    return normalizeDreamPromptModulePriority(modRecord.priority);
+  }
+
+  function getDreamPromptEntryInjectionPosition(entryRecord) {
+    if (!entryRecord || typeof entryRecord !== 'object') {
+      return DEFAULT_DREAM_PROMPT_MODULE_INJECTION_POSITION;
+    }
+    return normalizeDreamPromptModuleInjectionPosition(entryRecord.injectionPosition);
+  }
+
+  function getDreamPromptEntryPriority(entryRecord) {
+    if (!entryRecord || typeof entryRecord !== 'object') {
+      return DEFAULT_DREAM_PROMPT_MODULE_PRIORITY;
+    }
+    return normalizeDreamPromptModulePriority(entryRecord.priority);
+  }
+
+  function isDreamPromptEntryEnabled(entryRecord) {
+    if (!entryRecord || typeof entryRecord !== 'object') {
+      return true;
+    }
+    return entryRecord.enabled !== false;
+  }
+
+  function isDreamPromptEntryEffective(modRecord, entryRecord) {
+    if (!modRecord || typeof modRecord !== 'object') return false;
+    if (modRecord.enabled !== true) return false;
+    if (!entryRecord || typeof entryRecord !== 'object') return false;
+    return isDreamPromptEntryEnabled(entryRecord);
+  }
+
+  function getEffectiveDreamPromptEntries(presetRecord) {
+    var mods = getDreamNarrativePresetModules(presetRecord);
+    var result = [];
+    for (var i = 0; i < mods.length; i++) {
+      var mod = mods[i];
+      if (!mod || mod.enabled !== true) continue;
+      var entries = getDreamPromptModuleEntries(mod);
+      for (var j = 0; j < entries.length; j++) {
+        if (isDreamPromptEntryEffective(mod, entries[j])) {
+          result.push({
+            moduleId: mod.id,
+            moduleName: mod.name,
+            entry: deepClone(entries[j])
+          });
+        }
+      }
+    }
+    return result;
+  }
+
+  function generateDreamPromptEntryId() {
+    return 'dream_entry_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function normalizeDreamPromptEntryRecord(rawEntry, fallbackNow, inheritedConfig) {
+    if (!rawEntry || typeof rawEntry !== 'object') return null;
+    var id = String(rawEntry.id || '').trim();
+    if (!id) return null;
+    var title = String(rawEntry.title == null ? '' : rawEntry.title).trim();
+    if (!title) title = DREAM_PROMPT_LEGACY_ENTRY_TITLE;
+    if (title.length > DREAM_PROMPT_ENTRY_TITLE_MAX) {
+      title = title.slice(0, DREAM_PROMPT_ENTRY_TITLE_MAX);
+    }
+    var content = typeof rawEntry.content === 'string' ? rawEntry.content : '';
+    var now = Number(fallbackNow) || Date.now();
+    var createdAt = Number(rawEntry.createdAt) || now;
+    var updatedAt = Number(rawEntry.updatedAt) || createdAt;
+    var resolvedPos = isValidDreamPromptInjectionPosition(rawEntry.injectionPosition)
+      ? String(rawEntry.injectionPosition).trim()
+      : (inheritedConfig && isValidDreamPromptInjectionPosition(inheritedConfig.injectionPosition)
+        ? String(inheritedConfig.injectionPosition).trim()
+        : DEFAULT_DREAM_PROMPT_MODULE_INJECTION_POSITION);
+    var resolvedPriority = isValidDreamPromptPriority(rawEntry.priority)
+      ? String(rawEntry.priority).trim()
+      : (inheritedConfig && isValidDreamPromptPriority(inheritedConfig.priority)
+        ? String(inheritedConfig.priority).trim()
+        : DEFAULT_DREAM_PROMPT_MODULE_PRIORITY);
+    var resolvedEnabled = rawEntry.enabled === false ? false : true;
+    return Object.assign({}, deepClone(rawEntry), {
+      id: id,
+      title: title,
+      content: content,
+      enabled: resolvedEnabled,
+      injectionPosition: resolvedPos,
+      priority: resolvedPriority,
+      createdAt: createdAt,
+      updatedAt: updatedAt
+    });
+  }
+
+  function normalizeDreamPromptModuleEntries(rawMod, modId, modCreatedAt, modUpdatedAt, fallbackNow) {
+    if (!rawMod || typeof rawMod !== 'object') return [];
+    var now = Number(fallbackNow) || Date.now();
+    var canInheritLegacyModConfig = rawMod.entryConfigMigrated !== true;
+    var legacyInheritedConfig = canInheritLegacyModConfig
+      ? {
+          injectionPosition: normalizeDreamPromptModuleInjectionPosition(rawMod.injectionPosition),
+          priority: normalizeDreamPromptModulePriority(rawMod.priority)
+        }
+      : null;
+    if (Array.isArray(rawMod.entries)) {
+      var list = [];
+      var seen = {};
+      for (var i = 0; i < rawMod.entries.length; i++) {
+        var norm = normalizeDreamPromptEntryRecord(rawMod.entries[i], now, legacyInheritedConfig);
+        if (norm && !seen[norm.id]) {
+          seen[norm.id] = true;
+          list.push(norm);
+        }
+      }
+      return list;
+    }
+    if (rawMod.legacyContentMigrated === true) {
+      return [];
+    }
+    var legacyContent = typeof rawMod.content === 'string' ? rawMod.content : '';
+    if (legacyContent.trim()) {
+      return [{
+        id: 'dream_entry_legacy_' + String(modId || 'mod'),
+        title: DREAM_PROMPT_LEGACY_ENTRY_TITLE,
+        content: legacyContent,
+        enabled: true,
+        injectionPosition: normalizeDreamPromptModuleInjectionPosition(rawMod.injectionPosition),
+        priority: normalizeDreamPromptModulePriority(rawMod.priority),
+        createdAt: Number(modCreatedAt) || now,
+        updatedAt: Number(modUpdatedAt) || Number(modCreatedAt) || now
+      }];
+    }
+    return [];
+  }
+
+  function getDreamPromptModuleEntries(modRecord) {
+    if (!modRecord || typeof modRecord !== 'object') return [];
+    var now = Date.now();
+    var modId = String(modRecord.id || 'mod').trim() || 'mod';
+    var createdAt = Number(modRecord.createdAt) || now;
+    var updatedAt = Number(modRecord.updatedAt) || createdAt;
+    return normalizeDreamPromptModuleEntries(modRecord, modId, createdAt, updatedAt, now);
+  }
+
+  function normalizeDreamPromptModuleRecord(rawMod, fallbackNow) {
+    if (!rawMod || typeof rawMod !== 'object') return null;
+    var id = String(rawMod.id || '').trim();
+    if (!id) return null;
+    var name = String(rawMod.name == null ? '' : rawMod.name).trim();
+    if (!name) return null;
+    var description = String(rawMod.description == null ? '' : rawMod.description).trim();
+    var now = Number(fallbackNow) || Date.now();
+    var createdAt = Number(rawMod.createdAt) || now;
+    var updatedAt = Number(rawMod.updatedAt) || createdAt;
+    var rawContent = typeof rawMod.content === 'string' ? rawMod.content : '';
+    var normalizedEntries = normalizeDreamPromptModuleEntries(rawMod, id, createdAt, updatedAt, now);
+    return Object.assign({}, deepClone(rawMod), {
+      id: id,
+      name: name,
+      description: description,
+      enabled: rawMod.enabled === true,
+      content: rawContent,
+      entries: normalizedEntries,
+      legacyContentMigrated: true,
+      entryConfigMigrated: true,
+      injectionPosition: normalizeDreamPromptModuleInjectionPosition(rawMod.injectionPosition),
+      priority: normalizeDreamPromptModulePriority(rawMod.priority),
+      createdAt: createdAt,
+      updatedAt: updatedAt
+    });
+  }
+
+  function createInitialDreamPromptModules() {
+    var now = Date.now();
+    return INITIAL_DREAM_PROMPT_MODULE_TEMPLATES.map(function(tpl, idx) {
+      var ts = now + idx;
+      return {
+        id: generateDreamPromptModuleId(tpl.templateKey),
+        templateKey: tpl.templateKey,
+        isInitialTemplate: true,
+        name: tpl.name,
+        description: tpl.description,
+        enabled: tpl.enabled === true,
+        content: '',
+        entries: [],
+        legacyContentMigrated: true,
+        entryConfigMigrated: true,
+        injectionPosition: DEFAULT_DREAM_PROMPT_MODULE_INJECTION_POSITION,
+        priority: DEFAULT_DREAM_PROMPT_MODULE_PRIORITY,
+        createdAt: ts,
+        updatedAt: ts
+      };
+    });
+  }
+
+  function getDreamNarrativePresetModules(presetRecord) {
+    if (!presetRecord || typeof presetRecord !== 'object') return [];
+    var adv = presetRecord.advancedConfig && typeof presetRecord.advancedConfig === 'object'
+      ? presetRecord.advancedConfig
+      : null;
+    if (!adv || !Array.isArray(adv.modules)) return [];
+    var now = Date.now();
+    var list = [];
+    var seen = {};
+    for (var i = 0; i < adv.modules.length; i++) {
+      var norm = normalizeDreamPromptModuleRecord(adv.modules[i], now);
+      if (norm && !seen[norm.id]) {
+        seen[norm.id] = true;
+        list.push(norm);
+      }
+    }
+    return list;
+  }
+
   function getBuiltinDreamNarrativePreset() {
     return {
       id: BUILTIN_DREAM_NARRATIVE_PRESET_ID,
@@ -8611,9 +9110,123 @@
     };
   }
 
+  async function resolveValidDreamPresetForUser(presetId, uid) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      return getBuiltinDreamNarrativePreset();
+    }
+    var raw = await dbGetConfig(KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid);
+    var norm = normalizeDreamNarrativePresetRecord(raw, uid);
+    return norm || null;
+  }
+
+  async function getDreamStoryActivePresetId(storyIdOrSession, options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var rawDreamPresetId = '';
+    if (storyIdOrSession && typeof storyIdOrSession === 'object') {
+      var objSid = String(storyIdOrSession.id || '').trim();
+      if (objSid) {
+        var savedObjStory = await getDreamStory(objSid);
+        if (savedObjStory && savedObjStory.dreamPresetId) {
+          rawDreamPresetId = String(savedObjStory.dreamPresetId).trim();
+        }
+      }
+      if (!rawDreamPresetId && storyIdOrSession.dreamPresetId) {
+        rawDreamPresetId = String(storyIdOrSession.dreamPresetId).trim();
+      }
+    } else {
+      var sid = String(storyIdOrSession || '').trim();
+      if (sid) {
+        var savedStory = await getDreamStory(sid);
+        if (savedStory && savedStory.dreamPresetId) {
+          rawDreamPresetId = String(savedStory.dreamPresetId).trim();
+        }
+      }
+    }
+
+    if (!rawDreamPresetId || rawDreamPresetId === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      return BUILTIN_DREAM_NARRATIVE_PRESET_ID;
+    }
+    var resolved = await resolveValidDreamPresetForUser(rawDreamPresetId, uid);
+    return resolved ? resolved.id : BUILTIN_DREAM_NARRATIVE_PRESET_ID;
+  }
+
+  async function getDreamStoryActivePreset(storyIdOrSession, options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var activeId = await getDreamStoryActivePresetId(storyIdOrSession, { userId: uid });
+    var resolved = await resolveValidDreamPresetForUser(activeId, uid);
+    var result = resolved ? deepClone(resolved) : getBuiltinDreamNarrativePreset();
+    result.isActive = true;
+    return result;
+  }
+
+  async function setDreamStoryActivePreset(storyId, presetId, options) {
+    var sid = String(storyId || '').trim();
+    if (!sid) {
+      var storyErr = new Error('未找到当前织梦剧场');
+      storyErr.code = 'STORY_NOT_FOUND';
+      throw storyErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var targetPid = String(presetId || '').trim() || BUILTIN_DREAM_NARRATIVE_PRESET_ID;
+    var targetPreset = await resolveValidDreamPresetForUser(targetPid, uid);
+    if (!targetPreset) {
+      var presetErr = new Error('该预设不存在或无权使用');
+      presetErr.code = 'PRESET_NOT_FOUND';
+      throw presetErr;
+    }
+
+    var storyKey = KEYS.DREAM_STORY_PREFIX + sid;
+    var existingRaw = await dbGetConfig(storyKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      if (opts.storySession && typeof opts.storySession === 'object') {
+        var savedFallback = await saveDreamStory(Object.assign({}, opts.storySession, {
+          id: sid,
+          dreamPresetId: targetPreset.id
+        }));
+        var activeObj = deepClone(targetPreset);
+        activeObj.isActive = true;
+        return {
+          storyId: savedFallback.id,
+          activePresetId: activeObj.id,
+          preset: activeObj
+        };
+      }
+      var missingStoryErr = new Error('当前织梦剧场存档不存在');
+      missingStoryErr.code = 'STORY_NOT_FOUND';
+      throw missingStoryErr;
+    }
+
+    var updatedStory = Object.assign({}, deepClone(existingRaw), {
+      dreamPresetId: targetPreset.id,
+      updatedAt: Date.now()
+    });
+    await dbPutConfig(storyKey, updatedStory);
+
+    var activePresetCopy = deepClone(targetPreset);
+    activePresetCopy.isActive = true;
+    return {
+      storyId: sid,
+      activePresetId: activePresetCopy.id,
+      preset: activePresetCopy
+    };
+  }
+
   async function listDreamNarrativePresets(options) {
     var opts = options && typeof options === 'object' ? options : {};
     var uid = getCurrentUserId(opts.userId);
+    var activeId = BUILTIN_DREAM_NARRATIVE_PRESET_ID;
+    if (opts.storyId || opts.storySession) {
+      activeId = await getDreamStoryActivePresetId(opts.storyId || opts.storySession, { userId: uid });
+    } else if (opts.activePresetId) {
+      var validAct = await resolveValidDreamPresetForUser(opts.activePresetId, uid);
+      activeId = validAct ? validAct.id : BUILTIN_DREAM_NARRATIVE_PRESET_ID;
+    }
+
     var indexKey = KEYS.DREAM_NARRATIVE_PRESET_IDS_PREFIX + uid;
     var ids = await dbGetConfig(indexKey);
     var customList = [];
@@ -8625,31 +9238,46 @@
         seen[pid] = true;
         var raw = await dbGetConfig(KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid);
         var norm = normalizeDreamNarrativePresetRecord(raw, uid);
-        if (norm) customList.push(norm);
+        if (norm) {
+          norm.isActive = (norm.id === activeId);
+          customList.push(norm);
+        }
       }
       customList.sort(function(a, b) {
         return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
       });
     }
-    return [getBuiltinDreamNarrativePreset()].concat(deepClone(customList));
+    var builtinItem = getBuiltinDreamNarrativePreset();
+    builtinItem.isActive = (activeId === BUILTIN_DREAM_NARRATIVE_PRESET_ID);
+    return [builtinItem].concat(deepClone(customList));
   }
 
   async function getDreamNarrativePreset(presetId, options) {
-    var pid = String(presetId || '').trim();
-    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
-      return getBuiltinDreamNarrativePreset();
-    }
     var opts = options && typeof options === 'object' ? options : {};
     var uid = getCurrentUserId(opts.userId);
+    var activeId = BUILTIN_DREAM_NARRATIVE_PRESET_ID;
+    if (opts.storyId || opts.storySession) {
+      activeId = await getDreamStoryActivePresetId(opts.storyId || opts.storySession, { userId: uid });
+    } else if (opts.activePresetId) {
+      var validAct = await resolveValidDreamPresetForUser(opts.activePresetId, uid);
+      activeId = validAct ? validAct.id : BUILTIN_DREAM_NARRATIVE_PRESET_ID;
+    }
+
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinObj = getBuiltinDreamNarrativePreset();
+      builtinObj.isActive = (activeId === BUILTIN_DREAM_NARRATIVE_PRESET_ID);
+      return builtinObj;
+    }
     var raw = await dbGetConfig(KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid);
     var norm = normalizeDreamNarrativePresetRecord(raw, uid);
-    return norm ? deepClone(norm) : null;
+    if (!norm) return null;
+    norm.isActive = (norm.id === activeId);
+    return deepClone(norm);
   }
 
-  async function createDreamNarrativePreset(input, options) {
+  function validateDreamNarrativePresetBasicInfo(input) {
     var src = input && typeof input === 'object' ? input : {};
-    var opts = options && typeof options === 'object' ? options : {};
-    var uid = getCurrentUserId(opts.userId || src.userId);
     var name = String(src.name == null ? '' : src.name).trim();
     if (!name) {
       var emptyErr = new Error('请输入预设名称');
@@ -8667,6 +9295,17 @@
       descLongErr.code = 'DESC_TOO_LONG';
       throw descLongErr;
     }
+    return {
+      name: name,
+      description: description
+    };
+  }
+
+  async function createDreamNarrativePreset(input, options) {
+    var src = input && typeof input === 'object' ? input : {};
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId || src.userId);
+    var validated = validateDreamNarrativePresetBasicInfo(src);
 
     var now = Date.now();
     var presetId = generateDreamNarrativePresetId();
@@ -8677,8 +9316,8 @@
     var record = {
       id: presetId,
       userId: uid,
-      name: name,
-      description: description,
+      name: validated.name,
+      description: validated.description,
       type: 'custom',
       isBuiltin: false,
       isActive: false,
@@ -8703,6 +9342,1919 @@
     await dbPutConfig(indexKey, nextIds);
 
     return deepClone(record);
+  }
+
+  async function updateDreamNarrativePresetBasicInfo(presetId, patch, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var validated = validateDreamNarrativePresetBasicInfo(patch);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持编辑');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || Date.now();
+    var nextUpdatedAt = Math.max(Date.now(), existingCreatedAt);
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      name: validated.name,
+      description: validated.description,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return deepClone(updatedRecord);
+  }
+
+  async function updateDreamNarrativePresetSimpleSettings(presetId, simplePatch, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var patchSrc = simplePatch && typeof simplePatch === 'object' ? simplePatch : {};
+    var validatedPatch = {};
+    if (Object.prototype.hasOwnProperty.call(patchSrc, 'narrativeStyle')) {
+      validatedPatch.narrativeStyle = validateDreamNarrativeStyle(patchSrc.narrativeStyle);
+    }
+    if (Object.prototype.hasOwnProperty.call(patchSrc, 'storyPacing')) {
+      validatedPatch.storyPacing = validateDreamStoryPacing(patchSrc.storyPacing);
+    }
+    if (Object.prototype.hasOwnProperty.call(patchSrc, 'detailLevel')) {
+      validatedPatch.detailLevel = validateDreamDetailLevel(patchSrc.detailLevel);
+    }
+    if (Object.prototype.hasOwnProperty.call(patchSrc, 'interactionStyle')) {
+      validatedPatch.interactionStyle = validateDreamInteractionStyle(patchSrc.interactionStyle);
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持编辑');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || Date.now();
+    var nextUpdatedAt = Math.max(Date.now(), existingCreatedAt);
+    var existingSimpleConfig = existingRaw.simpleConfig && typeof existingRaw.simpleConfig === 'object'
+      ? deepClone(existingRaw.simpleConfig)
+      : {};
+    var nextSimpleConfig = Object.assign({}, existingSimpleConfig, validatedPatch);
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      simpleConfig: nextSimpleConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return deepClone(updatedRecord);
+  }
+
+  async function updateDreamNarrativePresetNarrativeStyle(presetId, narrativeStyle, options) {
+    return updateDreamNarrativePresetSimpleSettings(presetId, { narrativeStyle: narrativeStyle }, options);
+  }
+
+  async function updateDreamNarrativePresetStoryPacing(presetId, storyPacing, options) {
+    return updateDreamNarrativePresetSimpleSettings(presetId, { storyPacing: storyPacing }, options);
+  }
+
+  async function updateDreamNarrativePresetDetailLevel(presetId, detailLevel, options) {
+    return updateDreamNarrativePresetSimpleSettings(presetId, { detailLevel: detailLevel }, options);
+  }
+
+  async function updateDreamNarrativePresetInteractionStyle(presetId, interactionStyle, options) {
+    return updateDreamNarrativePresetSimpleSettings(presetId, { interactionStyle: interactionStyle }, options);
+  }
+
+  async function ensureDreamNarrativePresetAdvancedModules(presetId, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持编辑');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : null;
+    if (existingAdv && existingAdv.modulesInitialized === true && Array.isArray(existingAdv.modules)) {
+      var existingModules = getDreamNarrativePresetModules(existingRaw);
+      return {
+        initialized: false,
+        preset: deepClone(existingRaw),
+        modules: deepClone(existingModules)
+      };
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || Date.now();
+    var nextUpdatedAt = Math.max(Date.now(), existingCreatedAt);
+    var initialModules = createInitialDreamPromptModules();
+    var nextAdvancedConfig = Object.assign({}, existingAdv || {}, {
+      modulesInitialized: true,
+      modules: initialModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      initialized: true,
+      preset: deepClone(updatedRecord),
+      modules: deepClone(initialModules)
+    };
+  }
+
+  async function setDreamNarrativePresetModuleEnabled(presetId, moduleId, enabled, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId || '').trim();
+    if (!mid) {
+      var idErr = new Error('未找到对应的提示词模块');
+      idErr.code = 'MODULE_NOT_FOUND';
+      throw idErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持编辑');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getDreamNarrativePresetModules(existingRaw)
+      : createInitialDreamPromptModules();
+
+    var now = Date.now();
+    var targetModule = null;
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var nextMod = Object.assign({}, deepClone(mod), {
+          enabled: !!enabled,
+          updatedAt: now
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  function validateDreamPromptModuleInput(input) {
+    var src = input && typeof input === 'object' ? input : {};
+    var name = String(src.name == null ? '' : src.name).trim();
+    if (!name) {
+      var emptyNameErr = new Error('请输入模块名称');
+      emptyNameErr.code = 'EMPTY_MODULE_NAME';
+      throw emptyNameErr;
+    }
+    if (name.length > DREAM_PROMPT_MODULE_NAME_MAX) {
+      var longNameErr = new Error('模块名称最多 ' + DREAM_PROMPT_MODULE_NAME_MAX + ' 个字符');
+      longNameErr.code = 'MODULE_NAME_TOO_LONG';
+      throw longNameErr;
+    }
+    var description = String(src.description == null ? '' : src.description).trim();
+    if (description.length > DREAM_PROMPT_MODULE_DESC_MAX) {
+      var longDescErr = new Error('模块说明最多 ' + DREAM_PROMPT_MODULE_DESC_MAX + ' 个字符');
+      longDescErr.code = 'MODULE_DESC_TOO_LONG';
+      throw longDescErr;
+    }
+    var rawContent = String(src.content == null ? '' : src.content);
+    if (!rawContent.trim()) {
+      var emptyContentErr = new Error('请输入提示词内容');
+      emptyContentErr.code = 'EMPTY_MODULE_CONTENT';
+      throw emptyContentErr;
+    }
+    if (rawContent.length > DREAM_PROMPT_MODULE_CONTENT_MAX) {
+      var longContentErr = new Error('提示词内容最多 ' + DREAM_PROMPT_MODULE_CONTENT_MAX + ' 个字符');
+      longContentErr.code = 'MODULE_CONTENT_TOO_LONG';
+      throw longContentErr;
+    }
+    return {
+      name: name,
+      description: description,
+      content: rawContent
+    };
+  }
+
+  async function createDreamNarrativePresetModule(presetId, input, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var validated = validateDreamPromptModuleInput(input);
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持编辑');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = (existingAdv.modulesInitialized === true && Array.isArray(existingAdv.modules))
+      ? getDreamNarrativePresetModules(existingRaw)
+      : createInitialDreamPromptModules();
+
+    var existingIdSet = {};
+    for (var i = 0; i < currentModules.length; i++) {
+      existingIdSet[currentModules[i].id] = true;
+    }
+    var newModId = generateDreamPromptModuleId('custom');
+    while (existingIdSet[newModId]) {
+      newModId = generateDreamPromptModuleId('custom');
+    }
+
+    var now = Date.now();
+    var initialEntries = validated.content.trim()
+      ? [{
+          id: generateDreamPromptEntryId(),
+          title: validated.name.slice(0, DREAM_PROMPT_ENTRY_TITLE_MAX),
+          content: validated.content,
+          enabled: true,
+          injectionPosition: DEFAULT_DREAM_PROMPT_MODULE_INJECTION_POSITION,
+          priority: DEFAULT_DREAM_PROMPT_MODULE_PRIORITY,
+          createdAt: now,
+          updatedAt: now
+        }]
+      : [];
+    var newModule = {
+      id: newModId,
+      isInitialTemplate: false,
+      name: validated.name,
+      description: validated.description,
+      content: validated.content,
+      entries: initialEntries,
+      legacyContentMigrated: true,
+      entryConfigMigrated: true,
+      enabled: true,
+      injectionPosition: DEFAULT_DREAM_PROMPT_MODULE_INJECTION_POSITION,
+      priority: DEFAULT_DREAM_PROMPT_MODULE_PRIORITY,
+      createdAt: now,
+      updatedAt: now
+    };
+    var nextModules = currentModules.concat([newModule]);
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(newModule),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function updateDreamNarrativePresetModule(presetId, moduleId, patch, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId || '').trim();
+    if (!mid) {
+      var idErr = new Error('未找到对应的提示词模块');
+      idErr.code = 'MODULE_NOT_FOUND';
+      throw idErr;
+    }
+    var validated = validateDreamPromptModuleInput(patch);
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持编辑');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getDreamNarrativePresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          name: validated.name,
+          description: validated.description,
+          content: validated.content,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function reorderDreamNarrativePresetModules(presetId, orderedModuleIds, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持调整顺序');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    if (!Array.isArray(orderedModuleIds) || orderedModuleIds.length === 0) {
+      var invalidErr = new Error('模块排序数据无效');
+      invalidErr.code = 'INVALID_MODULE_ORDER';
+      throw invalidErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持调整顺序');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getDreamNarrativePresetModules(existingRaw)
+      : [];
+    if (currentModules.length === 0) {
+      var emptyErr = new Error('当前预设暂无可排序的提示词模块');
+      emptyErr.code = 'MODULE_NOT_FOUND';
+      throw emptyErr;
+    }
+
+    var moduleMap = {};
+    for (var i = 0; i < currentModules.length; i++) {
+      moduleMap[currentModules[i].id] = deepClone(currentModules[i]);
+    }
+
+    var nextModules = [];
+    var seenIds = {};
+    for (var j = 0; j < orderedModuleIds.length; j++) {
+      var mid = String(orderedModuleIds[j] || '').trim();
+      if (!mid || !moduleMap[mid]) {
+        var notFoundErr = new Error('未找到对应的提示词模块');
+        notFoundErr.code = 'MODULE_NOT_FOUND';
+        throw notFoundErr;
+      }
+      if (!seenIds[mid]) {
+        seenIds[mid] = true;
+        nextModules.push(moduleMap[mid]);
+      }
+    }
+    for (var k = 0; k < currentModules.length; k++) {
+      var restMod = currentModules[k];
+      if (!seenIds[restMod.id]) {
+        seenIds[restMod.id] = true;
+        nextModules.push(deepClone(restMod));
+      }
+    }
+
+    var now = Date.now();
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function updateDreamNarrativePresetModuleInjectionPosition(presetId, moduleId, injectionPosition, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持修改注入位置');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId || '').trim();
+    if (!mid) {
+      var idErr = new Error('未找到对应的提示词模块');
+      idErr.code = 'MODULE_NOT_FOUND';
+      throw idErr;
+    }
+    var pos = String(injectionPosition == null ? '' : injectionPosition).trim();
+    if (DREAM_PROMPT_MODULE_INJECTION_POSITIONS.indexOf(pos) < 0) {
+      var posErr = new Error('注入位置选项无效');
+      posErr.code = 'INVALID_INJECTION_POSITION';
+      throw posErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持修改注入位置');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getDreamNarrativePresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          injectionPosition: pos,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function updateDreamNarrativePresetModulePriority(presetId, moduleId, priority, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持修改规则优先级');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId || '').trim();
+    if (!mid) {
+      var idErr = new Error('未找到对应的提示词模块');
+      idErr.code = 'MODULE_NOT_FOUND';
+      throw idErr;
+    }
+    var prio = String(priority == null ? '' : priority).trim();
+    if (DREAM_PROMPT_MODULE_PRIORITIES.indexOf(prio) < 0) {
+      var prioErr = new Error('规则优先级选项无效');
+      prioErr.code = 'INVALID_MODULE_PRIORITY';
+      throw prioErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持修改规则优先级');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getDreamNarrativePresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          injectionPosition: normalizeDreamPromptModuleInjectionPosition(mod.injectionPosition),
+          priority: prio,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  function validateDreamPromptEntryInput(input) {
+    var src = input && typeof input === 'object' ? input : {};
+    var title = String(src.title == null ? '' : src.title).trim();
+    if (!title) {
+      var emptyTitleErr = new Error('请输入条目标题');
+      emptyTitleErr.code = 'EMPTY_ENTRY_TITLE';
+      throw emptyTitleErr;
+    }
+    if (title.length > DREAM_PROMPT_ENTRY_TITLE_MAX) {
+      var longTitleErr = new Error('条目标题最多 ' + DREAM_PROMPT_ENTRY_TITLE_MAX + ' 个字符');
+      longTitleErr.code = 'ENTRY_TITLE_TOO_LONG';
+      throw longTitleErr;
+    }
+    var rawContent = String(src.content == null ? '' : src.content);
+    if (!rawContent.trim()) {
+      var emptyContentErr = new Error('请输入提示词内容');
+      emptyContentErr.code = 'EMPTY_ENTRY_CONTENT';
+      throw emptyContentErr;
+    }
+    if (rawContent.length > DREAM_PROMPT_ENTRY_CONTENT_MAX) {
+      var longContentErr = new Error('提示词内容最多 ' + DREAM_PROMPT_ENTRY_CONTENT_MAX + ' 个字符');
+      longContentErr.code = 'ENTRY_CONTENT_TOO_LONG';
+      throw longContentErr;
+    }
+    var injectionPosition = DEFAULT_DREAM_PROMPT_MODULE_INJECTION_POSITION;
+    if (src.injectionPosition !== undefined && src.injectionPosition !== null && String(src.injectionPosition).trim() !== '') {
+      var posCandidate = String(src.injectionPosition).trim();
+      if (!isValidDreamPromptInjectionPosition(posCandidate)) {
+        var invalidPosErr = new Error('注入位置选项无效');
+        invalidPosErr.code = 'INVALID_ENTRY_INJECTION_POSITION';
+        throw invalidPosErr;
+      }
+      injectionPosition = posCandidate;
+    }
+    var priority = DEFAULT_DREAM_PROMPT_MODULE_PRIORITY;
+    if (src.priority !== undefined && src.priority !== null && String(src.priority).trim() !== '') {
+      var prioCandidate = String(src.priority).trim();
+      if (!isValidDreamPromptPriority(prioCandidate)) {
+        var invalidPrioErr = new Error('规则优先级选项无效');
+        invalidPrioErr.code = 'INVALID_ENTRY_PRIORITY';
+        throw invalidPrioErr;
+      }
+      priority = prioCandidate;
+    }
+    return {
+      title: title,
+      content: rawContent,
+      injectionPosition: injectionPosition,
+      priority: priority
+    };
+  }
+
+  async function migrateDreamNarrativePresetModuleEntries(presetId, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) return null;
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') return null;
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      return null;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) return null;
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? existingRaw.advancedConfig
+      : null;
+    if (!existingAdv || !Array.isArray(existingAdv.modules) || existingAdv.modules.length === 0) {
+      return {
+        preset: deepClone(existingRaw),
+        modules: getDreamNarrativePresetModules(existingRaw),
+        migrated: false
+      };
+    }
+
+    var needsMigration = false;
+    for (var i = 0; i < existingAdv.modules.length; i++) {
+      var rawMod = existingAdv.modules[i];
+      if (!rawMod || typeof rawMod !== 'object') continue;
+      if (
+        !Array.isArray(rawMod.entries) ||
+        rawMod.legacyContentMigrated !== true ||
+        rawMod.entryConfigMigrated !== true
+      ) {
+        needsMigration = true;
+        break;
+      }
+      for (var ei = 0; ei < rawMod.entries.length; ei++) {
+        var rawEntry = rawMod.entries[ei];
+        if (
+          !rawEntry ||
+          typeof rawEntry !== 'object' ||
+          !isValidDreamPromptInjectionPosition(rawEntry.injectionPosition) ||
+          !isValidDreamPromptPriority(rawEntry.priority)
+        ) {
+          needsMigration = true;
+          break;
+        }
+      }
+      if (needsMigration) break;
+    }
+
+    var normalizedModules = getDreamNarrativePresetModules(existingRaw);
+    if (!needsMigration) {
+      return {
+        preset: deepClone(existingRaw),
+        modules: deepClone(normalizedModules),
+        migrated: false
+      };
+    }
+
+    var nextAdvancedConfig = Object.assign({}, deepClone(existingAdv), {
+      modulesInitialized: true,
+      modules: normalizedModules
+    });
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      advancedConfig: nextAdvancedConfig
+    });
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      modules: deepClone(normalizedModules),
+      migrated: true
+    };
+  }
+
+  async function createDreamNarrativePresetModuleEntry(presetId, moduleId, input, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持添加提示词');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId || '').trim();
+    if (!mid) {
+      var idErr = new Error('未找到对应的提示词模块');
+      idErr.code = 'MODULE_NOT_FOUND';
+      throw idErr;
+    }
+    var validated = validateDreamPromptEntryInput(input);
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持添加提示词');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getDreamNarrativePresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var createdEntry = null;
+    var nextEntriesList = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        var entryIdSet = {};
+        for (var ei = 0; ei < existingEntries.length; ei++) {
+          entryIdSet[existingEntries[ei].id] = true;
+        }
+        var newEntryId = generateDreamPromptEntryId();
+        while (entryIdSet[newEntryId]) {
+          newEntryId = generateDreamPromptEntryId();
+        }
+        createdEntry = {
+          id: newEntryId,
+          title: validated.title,
+          content: validated.content,
+          enabled: true,
+          injectionPosition: validated.injectionPosition,
+          priority: validated.priority,
+          createdAt: now,
+          updatedAt: now
+        };
+        nextEntriesList = existingEntries.concat([createdEntry]);
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule || !createdEntry) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(createdEntry),
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function updateDreamNarrativePresetModuleEntryInjectionPosition(presetId, moduleId, entryId, injectionPosition, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持修改注入位置');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId || '').trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    var eid = String(entryId || '').trim();
+    if (!eid) {
+      var entryIdErr = new Error('未找到对应的提示词条目');
+      entryIdErr.code = 'ENTRY_NOT_FOUND';
+      throw entryIdErr;
+    }
+    var pos = String(injectionPosition == null ? '' : injectionPosition).trim();
+    if (!isValidDreamPromptInjectionPosition(pos)) {
+      var posErr = new Error('注入位置选项无效');
+      posErr.code = 'INVALID_ENTRY_INJECTION_POSITION';
+      throw posErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持修改注入位置');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getDreamNarrativePresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var targetEntry = null;
+    var nextEntriesList = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        nextEntriesList = existingEntries.map(function(entry) {
+          if (entry.id === eid) {
+            var entryCreatedAt = Number(entry.createdAt) || now;
+            var nextEntry = Object.assign({}, deepClone(entry), {
+              id: entry.id,
+              title: entry.title,
+              content: entry.content,
+              enabled: isDreamPromptEntryEnabled(entry),
+              injectionPosition: pos,
+              priority: getDreamPromptEntryPriority(entry),
+              createdAt: entryCreatedAt,
+              updatedAt: Math.max(now, entryCreatedAt)
+            });
+            targetEntry = nextEntry;
+            return nextEntry;
+          }
+          return entry;
+        });
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+    if (!targetEntry) {
+      var notFoundEntryErr = new Error('未找到对应的提示词条目');
+      notFoundEntryErr.code = 'ENTRY_NOT_FOUND';
+      throw notFoundEntryErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(targetEntry),
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function updateDreamNarrativePresetModuleEntryPriority(presetId, moduleId, entryId, priority, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持修改规则优先级');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId || '').trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    var eid = String(entryId || '').trim();
+    if (!eid) {
+      var entryIdErr = new Error('未找到对应的提示词条目');
+      entryIdErr.code = 'ENTRY_NOT_FOUND';
+      throw entryIdErr;
+    }
+    var prio = String(priority == null ? '' : priority).trim();
+    if (!isValidDreamPromptPriority(prio)) {
+      var prioErr = new Error('规则优先级选项无效');
+      prioErr.code = 'INVALID_ENTRY_PRIORITY';
+      throw prioErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持修改规则优先级');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getDreamNarrativePresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var targetEntry = null;
+    var nextEntriesList = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        nextEntriesList = existingEntries.map(function(entry) {
+          if (entry.id === eid) {
+            var entryCreatedAt = Number(entry.createdAt) || now;
+            var nextEntry = Object.assign({}, deepClone(entry), {
+              id: entry.id,
+              title: entry.title,
+              content: entry.content,
+              enabled: isDreamPromptEntryEnabled(entry),
+              injectionPosition: getDreamPromptEntryInjectionPosition(entry),
+              priority: prio,
+              createdAt: entryCreatedAt,
+              updatedAt: Math.max(now, entryCreatedAt)
+            });
+            targetEntry = nextEntry;
+            return nextEntry;
+          }
+          return entry;
+        });
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+    if (!targetEntry) {
+      var notFoundEntryErr = new Error('未找到对应的提示词条目');
+      notFoundEntryErr.code = 'ENTRY_NOT_FOUND';
+      throw notFoundEntryErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(targetEntry),
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function updateDreamNarrativePresetModuleEntry(presetId, moduleId, entryId, patch, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑提示词条目');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId || '').trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    var eid = String(entryId || '').trim();
+    if (!eid) {
+      var entryIdErr = new Error('未找到对应的提示词条目');
+      entryIdErr.code = 'ENTRY_NOT_FOUND';
+      throw entryIdErr;
+    }
+    var srcPatch = patch && typeof patch === 'object' ? patch : {};
+    var validated = validateDreamPromptEntryInput({
+      title: srcPatch.title,
+      content: srcPatch.content
+    });
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持编辑提示词条目');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getDreamNarrativePresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var targetEntry = null;
+    var nextEntriesList = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        nextEntriesList = existingEntries.map(function(entry) {
+          if (entry.id === eid) {
+            var entryCreatedAt = Number(entry.createdAt) || now;
+            var nextEntry = Object.assign({}, deepClone(entry), {
+              id: entry.id,
+              title: validated.title,
+              content: validated.content,
+              enabled: isDreamPromptEntryEnabled(entry),
+              injectionPosition: getDreamPromptEntryInjectionPosition(entry),
+              priority: getDreamPromptEntryPriority(entry),
+              createdAt: entryCreatedAt,
+              updatedAt: Math.max(now, entryCreatedAt)
+            });
+            targetEntry = nextEntry;
+            return nextEntry;
+          }
+          return entry;
+        });
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+    if (!targetEntry) {
+      var notFoundEntryErr = new Error('未找到对应的提示词条目');
+      notFoundEntryErr.code = 'ENTRY_NOT_FOUND';
+      throw notFoundEntryErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(targetEntry),
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function setDreamNarrativePresetModuleEntryEnabled(presetId, moduleId, entryId, enabled, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持修改条目开关');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId || '').trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    var eid = String(entryId || '').trim();
+    if (!eid) {
+      var entryIdErr = new Error('未找到对应的提示词条目');
+      entryIdErr.code = 'ENTRY_NOT_FOUND';
+      throw entryIdErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持修改条目开关');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getDreamNarrativePresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var targetEntry = null;
+    var nextEntriesList = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        nextEntriesList = existingEntries.map(function(entry) {
+          if (entry.id === eid) {
+            var entryCreatedAt = Number(entry.createdAt) || now;
+            var nextEntry = Object.assign({}, deepClone(entry), {
+              id: entry.id,
+              title: entry.title,
+              content: entry.content,
+              enabled: !!enabled,
+              injectionPosition: getDreamPromptEntryInjectionPosition(entry),
+              priority: getDreamPromptEntryPriority(entry),
+              createdAt: entryCreatedAt,
+              updatedAt: Math.max(now, entryCreatedAt)
+            });
+            targetEntry = nextEntry;
+            return nextEntry;
+          }
+          return entry;
+        });
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+    if (!targetEntry) {
+      var notFoundEntryErr = new Error('未找到对应的提示词条目');
+      notFoundEntryErr.code = 'ENTRY_NOT_FOUND';
+      throw notFoundEntryErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(targetEntry),
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function reorderDreamNarrativePresetModuleEntries(presetId, moduleId, orderedEntryIds, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持调整顺序');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId || '').trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    if (!Array.isArray(orderedEntryIds) || orderedEntryIds.length === 0) {
+      var invalidErr = new Error('提示词条目排序数据无效');
+      invalidErr.code = 'INVALID_ENTRY_ORDER';
+      throw invalidErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持调整顺序');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getDreamNarrativePresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var nextEntriesList = null;
+    var entryNotFoundErr = null;
+    var emptyEntriesErr = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        if (existingEntries.length === 0) {
+          emptyEntriesErr = new Error('当前模块暂无可排序的提示词条目');
+          emptyEntriesErr.code = 'ENTRY_NOT_FOUND';
+          return mod;
+        }
+        var entryMap = {};
+        for (var i = 0; i < existingEntries.length; i++) {
+          entryMap[existingEntries[i].id] = deepClone(existingEntries[i]);
+        }
+
+        var reordered = [];
+        var seenIds = {};
+        for (var j = 0; j < orderedEntryIds.length; j++) {
+          var eid = String(orderedEntryIds[j] || '').trim();
+          if (!eid || !entryMap[eid]) {
+            entryNotFoundErr = new Error('未找到对应的提示词条目');
+            entryNotFoundErr.code = 'ENTRY_NOT_FOUND';
+            return mod;
+          }
+          if (!seenIds[eid]) {
+            seenIds[eid] = true;
+            reordered.push(entryMap[eid]);
+          }
+        }
+        for (var k = 0; k < existingEntries.length; k++) {
+          var restEntry = existingEntries[k];
+          if (!seenIds[restEntry.id]) {
+            seenIds[restEntry.id] = true;
+            reordered.push(deepClone(restEntry));
+          }
+        }
+
+        nextEntriesList = reordered;
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (emptyEntriesErr) {
+      throw emptyEntriesErr;
+    }
+    if (entryNotFoundErr) {
+      throw entryNotFoundErr;
+    }
+    if (!targetModule || !Array.isArray(nextEntriesList)) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  function buildDuplicateDreamPromptEntryTitle(originalTitle, existingTitles) {
+    var rawTitle = String(originalTitle || '').trim() || '未命名提示词';
+    var baseTitle = rawTitle.replace(/（副本(?:\s+\d+)?）$/, '').trim() || rawTitle;
+    var usedSet = {};
+    if (Array.isArray(existingTitles)) {
+      for (var i = 0; i < existingTitles.length; i++) {
+        var t = String(existingTitles[i] || '').trim();
+        if (t) usedSet[t] = true;
+      }
+    }
+    var maxLen = DREAM_PROMPT_ENTRY_TITLE_MAX;
+    function composeWithSuffix(suffix) {
+      var allowBaseLen = Math.max(1, maxLen - suffix.length);
+      var trimmedBase = baseTitle.slice(0, allowBaseLen).trim() || baseTitle.slice(0, allowBaseLen);
+      return (trimmedBase + suffix).slice(0, maxLen);
+    }
+    var firstCandidate = composeWithSuffix('（副本）');
+    if (!usedSet[firstCandidate]) {
+      return firstCandidate;
+    }
+    for (var seq = 2; seq < 10000; seq++) {
+      var nextCandidate = composeWithSuffix('（副本 ' + seq + '）');
+      if (!usedSet[nextCandidate]) {
+        return nextCandidate;
+      }
+    }
+    return composeWithSuffix('（副本 ' + Date.now().toString().slice(-4) + '）');
+  }
+
+  async function duplicateDreamNarrativePresetModuleEntry(presetId, moduleId, entryId, options) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持复制提示词条目');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId || '').trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    var eid = String(entryId || '').trim();
+    if (!eid) {
+      var entryIdErr = new Error('未找到对应的提示词条目');
+      entryIdErr.code = 'ENTRY_NOT_FOUND';
+      throw entryIdErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+
+    var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object') {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持复制提示词条目');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object'
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getDreamNarrativePresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var sourceEntryCopy = null;
+    var duplicatedEntry = null;
+    var nextEntriesList = null;
+    var insertIndex = -1;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        var sourceIdx = -1;
+        var entryIdSet = {};
+        var existingTitles = [];
+        for (var i = 0; i < existingEntries.length; i++) {
+          var item = existingEntries[i];
+          if (item && item.id) {
+            entryIdSet[item.id] = true;
+            if (item.id === eid) {
+              sourceIdx = i;
+            }
+          }
+          if (item && typeof item.title === 'string') {
+            existingTitles.push(item.title);
+          }
+        }
+        if (sourceIdx < 0) {
+          targetModule = mod;
+          return mod;
+        }
+        var sourceEntry = existingEntries[sourceIdx];
+        sourceEntryCopy = deepClone(sourceEntry);
+        var newEntryId = generateDreamPromptEntryId();
+        while (entryIdSet[newEntryId] || newEntryId === sourceEntry.id) {
+          newEntryId = generateDreamPromptEntryId();
+        }
+        var duplicateTitle = buildDuplicateDreamPromptEntryTitle(sourceEntry.title, existingTitles);
+        duplicatedEntry = {
+          id: newEntryId,
+          title: duplicateTitle,
+          content: typeof sourceEntry.content === 'string' ? sourceEntry.content : '',
+          enabled: isDreamPromptEntryEnabled(sourceEntry),
+          injectionPosition: getDreamPromptEntryInjectionPosition(sourceEntry),
+          priority: getDreamPromptEntryPriority(sourceEntry),
+          createdAt: now,
+          updatedAt: now
+        };
+        insertIndex = sourceIdx + 1;
+        nextEntriesList = existingEntries
+          .slice(0, insertIndex)
+          .concat([duplicatedEntry])
+          .concat(existingEntries.slice(insertIndex));
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+    if (!duplicatedEntry || !Array.isArray(nextEntriesList)) {
+      var notFoundEntryErr = new Error('未找到对应的提示词条目');
+      notFoundEntryErr.code = 'ENTRY_NOT_FOUND';
+      throw notFoundEntryErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(duplicatedEntry),
+      sourceEntry: deepClone(sourceEntryCopy),
+      insertIndex: insertIndex,
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
   }
 
   async function deleteDreamStory(storyId) {
