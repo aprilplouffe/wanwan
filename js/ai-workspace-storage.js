@@ -61,7 +61,9 @@
     DREAM_NINESLICE_PRESET_IDS: 'aiw_dream_nineslice_preset_ids_v1',
     DREAM_NINESLICE_PRESET_PREFIX: 'aiw_dream_nineslice_preset:',
     DREAM_CSS_PRESET_IDS: 'aiw_dream_css_preset_ids_v1',
-    DREAM_CSS_PRESET_PREFIX: 'aiw_dream_css_preset:'
+    DREAM_CSS_PRESET_PREFIX: 'aiw_dream_css_preset:',
+    DREAM_THEME_PRESET_IDS: 'aiw_dream_theme_preset_ids_v1',
+    DREAM_THEME_PRESET_PREFIX: 'aiw_dream_theme_preset:'
   };
 
   var MEMORY_STRATEGY_PRESETS = {
@@ -5386,7 +5388,11 @@
     applyDreamCssPresetToAppearanceConfig: applyDreamCssPresetToAppearanceConfig,
     listDreamCssPresets: listDreamCssPresets,
     getDreamCssPreset: getDreamCssPreset,
-    saveDreamCssPreset: saveDreamCssPreset
+    saveDreamCssPreset: saveDreamCssPreset,
+    normalizeDreamThemePresetSections: normalizeDreamThemePresetSections,
+    listDreamThemePresets: listDreamThemePresets,
+    getDreamThemePreset: getDreamThemePreset,
+    saveDreamThemePreset: saveDreamThemePreset
   };
 
   // ===== 织梦（Dream Weave）独立故事存档存储实现（与原聊天及记忆完全隔离） =====
@@ -6062,6 +6068,10 @@
       }
     } catch (_) {}
 
+    if (await isAssetReferencedByDreamThemePresets('avatar', aid, opts.excludeThemePresetId)) {
+      return true;
+    }
+
     return false;
   }
 
@@ -6429,9 +6439,11 @@
     if (!bid) return false;
     var excludeSid = '';
     var excludePid = '';
+    var excludeThemePid = '';
     if (excludeStoryIdOrOpts && typeof excludeStoryIdOrOpts === 'object') {
       excludeSid = String(excludeStoryIdOrOpts.excludeStoryId || '').trim();
       excludePid = String(excludeStoryIdOrOpts.excludePresetId || '').trim();
+      excludeThemePid = String(excludeStoryIdOrOpts.excludeThemePresetId || '').trim();
     } else if (typeof excludeStoryIdOrOpts === 'string') {
       excludeSid = excludeStoryIdOrOpts.trim();
     }
@@ -6439,6 +6451,9 @@
       return true;
     }
     if (await isDreamBubbleAssetReferencedByNineSlicePresets(bid, excludePid)) {
+      return true;
+    }
+    if (await isAssetReferencedByDreamThemePresets('bubble', bid, excludeThemePid)) {
       return true;
     }
     return false;
@@ -7351,6 +7366,10 @@
       }
     } catch (_) {}
 
+    if (await isAssetReferencedByDreamThemePresets('font', fid, opts.excludeThemePresetId)) {
+      return true;
+    }
+
     return false;
   }
 
@@ -7755,6 +7774,10 @@
       }
     } catch (_) {}
 
+    if (await isAssetReferencedByDreamThemePresets('bg', bid, opts.excludeThemePresetId)) {
+      return true;
+    }
+
     return false;
   }
 
@@ -8000,6 +8023,491 @@
     });
     nextIds.unshift(presetId);
     await writeDreamBgPresetKey(KEYS.DREAM_BG_PRESET_IDS, nextIds);
+
+    return deepClone(record);
+  }
+
+  // ===== 织梦整体主题方案预设库（跨故事共享，IndexedDB 持久化完整六分区配置快照与资源引用保护） =====
+  function generateDreamThemePresetId() {
+    return 'dream_theme_preset_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function normalizeDreamThemePresetName(rawName) {
+    if (rawName === undefined || rawName === null) return '';
+    var trimmed = String(rawName).trim();
+    if (!trimmed || trimmed === 'undefined' || trimmed === 'null' || trimmed === '[object Object]') {
+      return '';
+    }
+    return trimmed.slice(0, 40).trim();
+  }
+
+  function sanitizeDreamThemeAssetId(rawVal) {
+    var s = cleanDreamAppearanceString(rawVal, '');
+    if (!s) return '';
+    // 严格拒绝临时 blob: URL、内联 data: URL 或远程 URL 冒充持久 IndexedDB 素材 ID
+    if (/^(blob:|data:|https?:)/i.test(s)) {
+      return '';
+    }
+    return s;
+  }
+
+  async function readDreamThemePresetKey(key) {
+    var dbRef = await waitForConfigDB(800);
+    if (dbRef && dbRef.config) {
+      try {
+        var op = function() { return dbRef.config.get(key); };
+        var row = typeof global.runWanWanDBRead === 'function'
+          ? await global.runWanWanDBRead(op)
+          : await op();
+        if (row && row.value !== undefined) {
+          return deepClone(row.value);
+        }
+        return undefined;
+      } catch (err) {
+        console.warn('[AiWorkspaceStorage] readDreamThemePresetKey fallback:', key, err);
+      }
+    }
+    return dbGetConfig(key);
+  }
+
+  async function writeDreamThemePresetKey(key, value) {
+    var payload = deepClone(value);
+    var dbRef = await waitForConfigDB(1200);
+    if (dbRef && dbRef.config) {
+      var op = function() {
+        return dbRef.config.put({ key: key, value: payload });
+      };
+      if (typeof global.runWanWanDBIdempotentWrite === 'function') {
+        await global.runWanWanDBIdempotentWrite(op);
+      } else {
+        await op();
+      }
+      return payload;
+    }
+    return dbPutConfig(key, payload);
+  }
+
+  function normalizeDreamThemePresetSections(raw) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var rawSections = src.sections && typeof src.sections === 'object' ? src.sections : null;
+
+    var fontSrc = rawSections && rawSections.font && typeof rawSections.font === 'object' ? rawSections.font : src;
+    var bgSrc = rawSections && rawSections.background && typeof rawSections.background === 'object' ? rawSections.background : src;
+    var avatarSrc = rawSections && rawSections.avatar && typeof rawSections.avatar === 'object' ? rawSections.avatar : src;
+    var bubbleSrc = rawSections && rawSections.bubble && typeof rawSections.bubble === 'object' ? rawSections.bubble : src;
+    var nineSliceSrc = rawSections && rawSections.nineSlice && typeof rawSections.nineSlice === 'object' ? rawSections.nineSlice : src;
+    var cssSrc = rawSections && rawSections.customCss && typeof rawSections.customCss === 'object' ? rawSections.customCss : src;
+
+    // 1. 字体分区（包含本地字体资源引用或远程字体 URL，以及字号、字重、行高、间距等排版配置）
+    var cleanedFontInput = Object.assign({}, fontSrc, {
+      fontAssetId: sanitizeDreamThemeAssetId(fontSrc.fontAssetId)
+    });
+    var normFontCore = normalizeDreamFontPresetConfig(cleanedFontInput);
+    var normTypography = normalizeLocalDreamAppearanceConfig({
+      fontSize: fontSrc.fontSize,
+      fontWeight: fontSrc.fontWeight,
+      lineHeight: fontSrc.lineHeight,
+      textColor: fontSrc.textColor,
+      messageSpacing: fontSrc.messageSpacing
+    });
+    var fontSection = {
+      fontSourceType: normFontCore.fontSourceType,
+      fontName: normFontCore.fontName,
+      fontAssetId: normFontCore.fontAssetId,
+      fontUrl: normFontCore.fontUrl,
+      fontFormat: normFontCore.fontFormat,
+      fontFamily: normFontCore.fontFamily,
+      fontSize: normTypography.fontSize,
+      fontWeight: normTypography.fontWeight,
+      lineHeight: normTypography.lineHeight,
+      textColor: normTypography.textColor,
+      messageSpacing: normTypography.messageSpacing
+    };
+
+    // 2. 背景分区（包含背景色、本地背景资源引用或远程 URL、透明度与显示模式）
+    var cleanedBgInput = Object.assign({}, bgSrc, {
+      backgroundImageAssetId: sanitizeDreamThemeAssetId(bgSrc.backgroundImageAssetId)
+    });
+    var backgroundSection = normalizeDreamBgPresetConfig(cleanedBgInput);
+
+    // 3. 头像分区（包含用户/AI 头像资源引用或远程 URL 及显示开关、形状、尺寸、状态栏/信息卡显示配置）
+    var cleanedAvatarInput = Object.assign({}, avatarSrc, {
+      userAvatarAssetId: sanitizeDreamThemeAssetId(avatarSrc.userAvatarAssetId),
+      aiAvatarAssetId: sanitizeDreamThemeAssetId(avatarSrc.aiAvatarAssetId)
+    });
+    var normAvatarCore = normalizeDreamAvatarPresetConfig(cleanedAvatarInput);
+    var avatarSection = {
+      showAvatars: normAvatarCore.showAvatars,
+      avatarShape: normAvatarCore.avatarShape,
+      avatarSize: normAvatarCore.avatarSize,
+      showStatusBar: avatarSrc.showStatusBar !== false && avatarSrc.showStatusBar !== 'false',
+      showInfoCard: avatarSrc.showInfoCard !== false && avatarSrc.showInfoCard !== 'false',
+      userAvatarSourceType: normAvatarCore.userAvatarSourceType,
+      userAvatarAssetId: normAvatarCore.userAvatarAssetId,
+      userAvatarUrl: normAvatarCore.userAvatarUrl,
+      userAvatarName: normAvatarCore.userAvatarName,
+      aiAvatarSourceType: normAvatarCore.aiAvatarSourceType,
+      aiAvatarAssetId: normAvatarCore.aiAvatarAssetId,
+      aiAvatarUrl: normAvatarCore.aiAvatarUrl,
+      aiAvatarName: normAvatarCore.aiAvatarName
+    };
+
+    // 4. 普通消息气泡分区（用户/AI 背景色、文字色、圆角、形状、内边距、最大宽度）
+    var bubbleSection = normalizeDreamBubblePresetConfig(bubbleSrc);
+
+    // 5. 九图异形气泡分区（必须包含原始图片引用、裁剪图片引用、裁剪参数、九宫格切割参数和文字内边距）
+    var normNineSliceCore = normalizeDreamNineSlicePresetConfig(nineSliceSrc);
+    var nineSliceActiveTab = cleanDreamAppearanceString(nineSliceSrc.nineSliceActiveTab, 'user').toLowerCase() === 'ai' ? 'ai' : 'user';
+    var nineSliceSection = Object.assign({}, normNineSliceCore, {
+      nineSliceActiveTab: nineSliceActiveTab
+    });
+
+    // 6. 高级美化（自定义 CSS）分区（允许为空字符串，严格做安全过滤）
+    var customCssSection = normalizeDreamCssPresetConfig(cssSrc);
+
+    return {
+      font: fontSection,
+      background: backgroundSection,
+      avatar: avatarSection,
+      bubble: bubbleSection,
+      nineSlice: nineSliceSection,
+      customCss: customCssSection
+    };
+  }
+
+  function collectDreamThemeAssetRefs(sections, assetMetaMap) {
+    var sec = sections && typeof sections === 'object' ? sections : normalizeDreamThemePresetSections({});
+    var metaMap = assetMetaMap && typeof assetMetaMap === 'object' ? assetMetaMap : {};
+    var fontSec = sec.font || {};
+    var bgSec = sec.background || {};
+    var avatarSec = sec.avatar || {};
+    var nineSliceSec = sec.nineSlice || {};
+
+    var fontAssetIds = [];
+    if (fontSec.fontSourceType === 'upload' && fontSec.fontAssetId) {
+      fontAssetIds.push(fontSec.fontAssetId);
+    }
+
+    var bgAssetIds = [];
+    if (bgSec.backgroundImageSourceType === 'upload' && bgSec.backgroundImageAssetId) {
+      bgAssetIds.push(bgSec.backgroundImageAssetId);
+    }
+
+    var avatarAssetIds = [];
+    if (avatarSec.userAvatarSourceType === 'upload' && avatarSec.userAvatarAssetId) {
+      avatarAssetIds.push(avatarSec.userAvatarAssetId);
+    }
+    if (avatarSec.aiAvatarSourceType === 'upload' && avatarSec.aiAvatarAssetId && avatarAssetIds.indexOf(avatarSec.aiAvatarAssetId) === -1) {
+      avatarAssetIds.push(avatarSec.aiAvatarAssetId);
+    }
+
+    var bubbleAssetIds = collectStoryBubbleAssetIds(nineSliceSec);
+
+    function pickAssetMeta(id) {
+      var m = id && metaMap[id] && typeof metaMap[id] === 'object' ? metaMap[id] : null;
+      if (!m) return null;
+      return {
+        mimeType: cleanDreamAppearanceString(m.mimeType, ''),
+        size: Number(m.size) || 0
+      };
+    }
+
+    var fontMeta = pickAssetMeta(fontSec.fontAssetId);
+    var bgMeta = pickAssetMeta(bgSec.backgroundImageAssetId);
+    var userAvaMeta = pickAssetMeta(avatarSec.userAvatarAssetId);
+    var aiAvaMeta = pickAssetMeta(avatarSec.aiAvatarAssetId);
+    var userBubbleMeta = pickAssetMeta(nineSliceSec.userBubbleAssetId);
+    var userBubbleOrigMeta = pickAssetMeta(nineSliceSec.userBubbleOriginalAssetId);
+    var aiBubbleMeta = pickAssetMeta(nineSliceSec.aiBubbleAssetId);
+    var aiBubbleOrigMeta = pickAssetMeta(nineSliceSec.aiBubbleOriginalAssetId);
+
+    return {
+      fontAssetIds: fontAssetIds,
+      bgAssetIds: bgAssetIds,
+      avatarAssetIds: avatarAssetIds,
+      bubbleAssetIds: bubbleAssetIds,
+      remoteUrls: {
+        fontUrl: fontSec.fontSourceType === 'url' ? (fontSec.fontUrl || '') : '',
+        backgroundImageUrl: bgSec.backgroundImageSourceType === 'url' ? (bgSec.backgroundImageUrl || '') : '',
+        userAvatarUrl: avatarSec.userAvatarSourceType === 'url' ? (avatarSec.userAvatarUrl || '') : '',
+        aiAvatarUrl: avatarSec.aiAvatarSourceType === 'url' ? (avatarSec.aiAvatarUrl || '') : ''
+      },
+      summary: {
+        font: {
+          sourceType: fontSec.fontSourceType || '',
+          assetId: fontSec.fontAssetId || '',
+          name: fontSec.fontName || '',
+          format: fontSec.fontFormat || '',
+          url: fontSec.fontSourceType === 'url' ? (fontSec.fontUrl || '') : '',
+          mimeType: fontMeta ? fontMeta.mimeType : '',
+          size: fontMeta ? fontMeta.size : 0
+        },
+        background: {
+          sourceType: bgSec.backgroundImageSourceType || '',
+          assetId: bgSec.backgroundImageAssetId || '',
+          name: bgSec.backgroundImageName || '',
+          url: bgSec.backgroundImageSourceType === 'url' ? (bgSec.backgroundImageUrl || '') : '',
+          mimeType: bgMeta ? bgMeta.mimeType : '',
+          size: bgMeta ? bgMeta.size : 0
+        },
+        userAvatar: {
+          sourceType: avatarSec.userAvatarSourceType || '',
+          assetId: avatarSec.userAvatarAssetId || '',
+          name: avatarSec.userAvatarName || '',
+          url: avatarSec.userAvatarSourceType === 'url' ? (avatarSec.userAvatarUrl || '') : '',
+          mimeType: userAvaMeta ? userAvaMeta.mimeType : '',
+          size: userAvaMeta ? userAvaMeta.size : 0
+        },
+        aiAvatar: {
+          sourceType: avatarSec.aiAvatarSourceType || '',
+          assetId: avatarSec.aiAvatarAssetId || '',
+          name: avatarSec.aiAvatarName || '',
+          url: avatarSec.aiAvatarSourceType === 'url' ? (avatarSec.aiAvatarUrl || '') : '',
+          mimeType: aiAvaMeta ? aiAvaMeta.mimeType : '',
+          size: aiAvaMeta ? aiAvaMeta.size : 0
+        },
+        userNineSlice: {
+          assetId: nineSliceSec.userBubbleAssetId || '',
+          originalAssetId: nineSliceSec.userBubbleOriginalAssetId || '',
+          name: nineSliceSec.userBubbleAssetName || '',
+          width: Number(nineSliceSec.userBubbleAssetWidth) || 0,
+          height: Number(nineSliceSec.userBubbleAssetHeight) || 0,
+          originalWidth: Number(nineSliceSec.userBubbleOriginalWidth) || 0,
+          originalHeight: Number(nineSliceSec.userBubbleOriginalHeight) || 0,
+          mimeType: userBubbleMeta ? userBubbleMeta.mimeType : '',
+          size: (userBubbleMeta && userBubbleMeta.size) || Number(nineSliceSec.userBubbleAssetSize) || 0,
+          originalSize: userBubbleOrigMeta ? userBubbleOrigMeta.size : 0
+        },
+        aiNineSlice: {
+          assetId: nineSliceSec.aiBubbleAssetId || '',
+          originalAssetId: nineSliceSec.aiBubbleOriginalAssetId || '',
+          name: nineSliceSec.aiBubbleAssetName || '',
+          width: Number(nineSliceSec.aiBubbleAssetWidth) || 0,
+          height: Number(nineSliceSec.aiBubbleAssetHeight) || 0,
+          originalWidth: Number(nineSliceSec.aiBubbleOriginalWidth) || 0,
+          originalHeight: Number(nineSliceSec.aiBubbleOriginalHeight) || 0,
+          mimeType: aiBubbleMeta ? aiBubbleMeta.mimeType : '',
+          size: (aiBubbleMeta && aiBubbleMeta.size) || Number(nineSliceSec.aiBubbleAssetSize) || 0,
+          originalSize: aiBubbleOrigMeta ? aiBubbleOrigMeta.size : 0
+        }
+      }
+    };
+  }
+
+  function normalizeDreamThemePresetRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = String(raw.id || '').trim();
+    var name = normalizeDreamThemePresetName(raw.name);
+    if (!id || !name) return null;
+    var now = Date.now();
+    var createdAt = Number(raw.createdAt) || now;
+    var updatedAt = Number(raw.updatedAt) || createdAt;
+    var sectionsSource = raw.sections && typeof raw.sections === 'object'
+      ? { sections: raw.sections }
+      : (raw.config && typeof raw.config === 'object' ? raw.config : raw);
+    var sections = normalizeDreamThemePresetSections(sectionsSource);
+    var preservedMeta = {};
+    var rawSummary = raw.assetRefs && raw.assetRefs.summary && typeof raw.assetRefs.summary === 'object'
+      ? raw.assetRefs.summary
+      : null;
+    if (rawSummary) {
+      if (rawSummary.font && rawSummary.font.assetId) {
+        preservedMeta[rawSummary.font.assetId] = { mimeType: rawSummary.font.mimeType, size: rawSummary.font.size };
+      }
+      if (rawSummary.background && rawSummary.background.assetId) {
+        preservedMeta[rawSummary.background.assetId] = { mimeType: rawSummary.background.mimeType, size: rawSummary.background.size };
+      }
+      if (rawSummary.userAvatar && rawSummary.userAvatar.assetId) {
+        preservedMeta[rawSummary.userAvatar.assetId] = { mimeType: rawSummary.userAvatar.mimeType, size: rawSummary.userAvatar.size };
+      }
+      if (rawSummary.aiAvatar && rawSummary.aiAvatar.assetId) {
+        preservedMeta[rawSummary.aiAvatar.assetId] = { mimeType: rawSummary.aiAvatar.mimeType, size: rawSummary.aiAvatar.size };
+      }
+      if (rawSummary.userNineSlice && rawSummary.userNineSlice.assetId) {
+        preservedMeta[rawSummary.userNineSlice.assetId] = { mimeType: rawSummary.userNineSlice.mimeType, size: rawSummary.userNineSlice.size };
+      }
+      if (rawSummary.userNineSlice && rawSummary.userNineSlice.originalAssetId) {
+        preservedMeta[rawSummary.userNineSlice.originalAssetId] = { mimeType: rawSummary.userNineSlice.mimeType, size: rawSummary.userNineSlice.originalSize };
+      }
+      if (rawSummary.aiNineSlice && rawSummary.aiNineSlice.assetId) {
+        preservedMeta[rawSummary.aiNineSlice.assetId] = { mimeType: rawSummary.aiNineSlice.mimeType, size: rawSummary.aiNineSlice.size };
+      }
+      if (rawSummary.aiNineSlice && rawSummary.aiNineSlice.originalAssetId) {
+        preservedMeta[rawSummary.aiNineSlice.originalAssetId] = { mimeType: rawSummary.aiNineSlice.mimeType, size: rawSummary.aiNineSlice.originalSize };
+      }
+    }
+    var assetRefs = collectDreamThemeAssetRefs(sections, preservedMeta);
+    return {
+      id: id,
+      name: name,
+      schemaVersion: 1,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      sections: sections,
+      assetRefs: assetRefs
+    };
+  }
+
+  async function isAssetReferencedByDreamThemePresets(assetCategory, assetId, excludeThemePresetId) {
+    var cleanId = String(assetId || '').trim();
+    if (!cleanId) return false;
+    var excludePid = String(excludeThemePresetId || '').trim();
+    try {
+      var presetIds = await readDreamThemePresetKey(KEYS.DREAM_THEME_PRESET_IDS);
+      if (!Array.isArray(presetIds) || presetIds.length === 0) return false;
+      for (var i = 0; i < presetIds.length; i++) {
+        var pid = String(presetIds[i] || '').trim();
+        if (!pid || (excludePid && pid === excludePid)) continue;
+        var rawPreset = null;
+        try {
+          rawPreset = await readDreamThemePresetKey(KEYS.DREAM_THEME_PRESET_PREFIX + pid);
+        } catch (_) {}
+        if (!rawPreset || typeof rawPreset !== 'object') continue;
+        var refs = rawPreset.assetRefs && typeof rawPreset.assetRefs === 'object' ? rawPreset.assetRefs : null;
+        var secs = rawPreset.sections && typeof rawPreset.sections === 'object' ? rawPreset.sections : null;
+
+        if (assetCategory === 'font') {
+          if (refs && Array.isArray(refs.fontAssetIds) && refs.fontAssetIds.indexOf(cleanId) !== -1) return true;
+          if (secs && secs.font && String(secs.font.fontAssetId || '').trim() === cleanId) return true;
+        } else if (assetCategory === 'bg') {
+          if (refs && Array.isArray(refs.bgAssetIds) && refs.bgAssetIds.indexOf(cleanId) !== -1) return true;
+          if (secs && secs.background && String(secs.background.backgroundImageAssetId || '').trim() === cleanId) return true;
+        } else if (assetCategory === 'avatar') {
+          if (refs && Array.isArray(refs.avatarAssetIds) && refs.avatarAssetIds.indexOf(cleanId) !== -1) return true;
+          if (secs && secs.avatar) {
+            if (String(secs.avatar.userAvatarAssetId || '').trim() === cleanId) return true;
+            if (String(secs.avatar.aiAvatarAssetId || '').trim() === cleanId) return true;
+          }
+        } else if (assetCategory === 'bubble') {
+          if (refs && Array.isArray(refs.bubbleAssetIds) && refs.bubbleAssetIds.indexOf(cleanId) !== -1) return true;
+          if (secs && secs.nineSlice) {
+            var nsIds = collectStoryBubbleAssetIds(secs.nineSlice);
+            if (nsIds.indexOf(cleanId) !== -1) return true;
+          }
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  async function listDreamThemePresets() {
+    var ids = await readDreamThemePresetKey(KEYS.DREAM_THEME_PRESET_IDS);
+    if (!Array.isArray(ids) || ids.length === 0) return [];
+    var seen = {};
+    var results = [];
+    for (var i = 0; i < ids.length; i++) {
+      var pid = String(ids[i] || '').trim();
+      if (!pid || seen[pid]) continue;
+      seen[pid] = true;
+      var raw = await readDreamThemePresetKey(KEYS.DREAM_THEME_PRESET_PREFIX + pid);
+      var norm = normalizeDreamThemePresetRecord(raw);
+      if (norm) results.push(norm);
+    }
+    results.sort(function(a, b) {
+      return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+    });
+    return deepClone(results);
+  }
+
+  async function getDreamThemePreset(presetId) {
+    var pid = String(presetId || '').trim();
+    if (!pid) return null;
+    var raw = await readDreamThemePresetKey(KEYS.DREAM_THEME_PRESET_PREFIX + pid);
+    var norm = normalizeDreamThemePresetRecord(raw);
+    return norm ? deepClone(norm) : null;
+  }
+
+  async function saveDreamThemePreset(params) {
+    var p = params && typeof params === 'object' ? params : {};
+    var name = normalizeDreamThemePresetName(p.name);
+    if (!name) {
+      throw new Error('请输入整体主题名称');
+    }
+
+    // 同名校验：不允许静默覆盖已有同名整体主题
+    var existingList = await listDreamThemePresets();
+    var nameLower = name.toLowerCase();
+    for (var ei = 0; ei < existingList.length; ei++) {
+      var existingItem = existingList[ei];
+      if (existingItem && String(existingItem.name || '').trim().toLowerCase() === nameLower) {
+        var dupErr = new Error('已存在同名整体主题「' + name + '」，请更换其他名称');
+        dupErr.code = 'DUPLICATE_NAME';
+        throw dupErr;
+      }
+    }
+
+    var rawSource = p.sections && typeof p.sections === 'object'
+      ? { sections: p.sections }
+      : (p.appearanceConfig && typeof p.appearanceConfig === 'object'
+        ? p.appearanceConfig
+        : (p.config && typeof p.config === 'object' ? p.config : {}));
+
+    var sections = normalizeDreamThemePresetSections(rawSource);
+    var tempRefs = collectDreamThemeAssetRefs(sections);
+    var verifiedMetaMap = {};
+
+    // 校验本地字体资源已持久化在 IndexedDB
+    for (var fi = 0; fi < tempRefs.fontAssetIds.length; fi++) {
+      var fid = tempRefs.fontAssetIds[fi];
+      var fontAsset = await getDreamFontAsset(fid);
+      if (!fontAsset || !fontAsset.dataUrl) {
+        throw new Error('当前本地字体资源未持久保存或已失效，请重新上传后再保存整体主题');
+      }
+      verifiedMetaMap[fid] = { mimeType: fontAsset.mimeType || '', size: Number(fontAsset.size) || 0 };
+    }
+
+    // 校验本地背景图片资源已持久化在 IndexedDB
+    for (var bi = 0; bi < tempRefs.bgAssetIds.length; bi++) {
+      var bgId = tempRefs.bgAssetIds[bi];
+      var bgAsset = await getDreamBgAsset(bgId);
+      if (!bgAsset || !bgAsset.dataUrl) {
+        throw new Error('当前本地背景图片资源未持久保存或已失效，请重新上传后再保存整体主题');
+      }
+      verifiedMetaMap[bgId] = { mimeType: bgAsset.mimeType || '', size: Number(bgAsset.size) || 0 };
+    }
+
+    // 校验本地用户/AI 头像图片资源已持久化在 IndexedDB
+    for (var ai = 0; ai < tempRefs.avatarAssetIds.length; ai++) {
+      var avaId = tempRefs.avatarAssetIds[ai];
+      var avaAsset = await getDreamAvatarAsset(avaId);
+      if (!avaAsset || !avaAsset.dataUrl) {
+        throw new Error('当前本地头像图片资源未持久保存或已失效，请重新上传后再保存整体主题');
+      }
+      verifiedMetaMap[avaId] = { mimeType: avaAsset.mimeType || '', size: Number(avaAsset.size) || 0 };
+    }
+
+    // 校验九图异形气泡所有引用的原图与裁剪图资源均已持久化在 IndexedDB
+    for (var ni = 0; ni < tempRefs.bubbleAssetIds.length; ni++) {
+      var bid = tempRefs.bubbleAssetIds[ni];
+      var bubbleAsset = await getDreamBubbleAsset(bid);
+      if (!bubbleAsset || !bubbleAsset.dataUrl || String(bubbleAsset.dataUrl).indexOf('data:image/') !== 0) {
+        throw new Error('九图异形气泡关联的本地图片资源未持久保存或已失效，请重新上传后再保存整体主题');
+      }
+      verifiedMetaMap[bid] = { mimeType: bubbleAsset.mimeType || '', size: Number(bubbleAsset.size) || 0 };
+    }
+
+    var assetRefs = collectDreamThemeAssetRefs(sections, verifiedMetaMap);
+    var now = Date.now();
+    var presetId = generateDreamThemePresetId();
+    var record = {
+      id: presetId,
+      name: name,
+      schemaVersion: 1,
+      createdAt: now,
+      updatedAt: now,
+      sections: deepClone(sections),
+      assetRefs: deepClone(assetRefs)
+    };
+
+    await writeDreamThemePresetKey(KEYS.DREAM_THEME_PRESET_PREFIX + presetId, record);
+
+    var existingIds = await readDreamThemePresetKey(KEYS.DREAM_THEME_PRESET_IDS);
+    var nextIds = Array.isArray(existingIds) ? existingIds.slice() : [];
+    nextIds = nextIds.filter(function(item) {
+      return String(item || '').trim() && String(item || '').trim() !== presetId;
+    });
+    nextIds.unshift(presetId);
+    await writeDreamThemePresetKey(KEYS.DREAM_THEME_PRESET_IDS, nextIds);
 
     return deepClone(record);
   }
