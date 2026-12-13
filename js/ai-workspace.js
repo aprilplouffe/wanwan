@@ -3663,7 +3663,7 @@
 
     var presetListHtml = '';
     if (presets.length === 0) {
-      presetListHtml = '<div class="aiw-picker-empty">暂无角色预设，请先在知屿「设置 → 预设」中创建角色预设</div>';
+      presetListHtml = '<div class="aiw-picker-empty">暂无角色预设，请先在知屿「设置 → 角色预设」中创建角色预设</div>';
     } else {
       presetListHtml =
         '<div class="aiw-picker-list" id="aiw-dream-role-list" role="listbox" aria-label="选择角色预设">' +
@@ -3704,7 +3704,7 @@
         '<div class="aiw-st-group-title">1. 选择角色预设</div>' +
         '<div class="aiw-st-card aiw-st-pad">' +
           '<div class="aiw-field-head" style="margin-bottom:10px;">' +
-            '<span class="aiw-field-label" style="margin-bottom:0;">从「预设」中选择角色预设</span>' +
+            '<span class="aiw-field-label" style="margin-bottom:0;">从「角色预设」中选择角色预设</span>' +
             '<span class="aiw-char-meta">' + (presets.length ? ('共 ' + presets.length + ' 个角色预设') : '暂无预设') + '</span>' +
           '</div>' +
           presetListHtml +
@@ -5170,6 +5170,10 @@
       subTitle = '规则优先级';
       bodyContentHtml =
         '<div id="aiw-dream-preset-module-entry-priority-wrap"></div>';
+    } else if (subPageKey === 'preset-final-preview') {
+      subTitle = '提示词预览';
+      bodyContentHtml =
+        '<div id="aiw-dream-preset-final-preview-wrap"></div>';
     } else if (subPageKey === 'writing-style') {
       subTitle = '文风设置';
       var lengthOptions = [
@@ -5260,7 +5264,11 @@
       backBtnLabel = '返回预设中心';
     } else if (subPageKey === 'preset-edit' || subPageKey === 'preset-editor') {
       backBtnLabel = '返回预设详情';
-    } else if (subPageKey === 'preset-module-detail' || subPageKey === 'preset-module-create') {
+    } else if (
+      subPageKey === 'preset-module-detail' ||
+      subPageKey === 'preset-module-create' ||
+      subPageKey === 'preset-final-preview'
+    ) {
       backBtnLabel = '返回提示词模块';
     } else if (
       subPageKey === 'preset-module-edit' ||
@@ -5284,7 +5292,8 @@
       subPageKey === 'preset-module-entry-detail' ||
       subPageKey === 'preset-module-entry-edit' ||
       subPageKey === 'preset-module-entry-injection' ||
-      subPageKey === 'preset-module-entry-priority'
+      subPageKey === 'preset-module-entry-priority' ||
+      subPageKey === 'preset-final-preview'
     )
       ? String((opts.preset && opts.preset.name) || '自定义预设')
       : (storyTitle + ' · ' + roleName);
@@ -5443,7 +5452,11 @@
             } else {
               openDreamSettingsSubPage(page, storySession, 'preset-center');
             }
-          } else if (subPageKey === 'preset-module-detail' || subPageKey === 'preset-module-create') {
+          } else if (
+            subPageKey === 'preset-module-detail' ||
+            subPageKey === 'preset-module-create' ||
+            subPageKey === 'preset-final-preview'
+          ) {
             var backToEditorPreset = presetEditorBackTarget || opts.preset || null;
             var editorPresetId = (backToEditorPreset && backToEditorPreset.id) || String(opts.presetId || '').trim();
             if (editorPresetId) {
@@ -6600,9 +6613,13 @@
               '<p class="aiw-dream-preset-module-intro">将创作规则拆分为独立模块，自由组合属于你的叙事方式。</p>' +
             '</div>' +
             '<div class="aiw-dream-preset-module-list" id="aiw-dream-preset-module-list"></div>' +
-            '<div class="aiw-dream-preset-create-wrap">' +
+            '<div class="aiw-dream-preset-create-wrap aiw-dream-preset-adv-actions">' +
               '<button type="button" class="aiw-dream-preset-create-btn" id="aiw-dream-preset-module-create-btn">' +
                 '<span>＋ 新建提示词模块</span>' +
+              '</button>' +
+              '<button type="button" class="aiw-dream-preset-preview-trigger-btn" id="aiw-dream-preset-final-preview-btn">' +
+                '<i class="fa-regular fa-eye" aria-hidden="true"></i>' +
+                '<span>预览最终提示词</span>' +
               '</button>' +
             '</div>' +
           '</div>';
@@ -6619,6 +6636,7 @@
         var saveBtn = editorWrapEl.querySelector('#aiw-dream-preset-editor-save-btn');
         var moduleListEl = editorWrapEl.querySelector('#aiw-dream-preset-module-list');
         var createModuleBtn = editorWrapEl.querySelector('#aiw-dream-preset-module-create-btn');
+        var finalPreviewBtn = editorWrapEl.querySelector('#aiw-dream-preset-final-preview-btn');
 
         function renderAdvancedModulesList() {
           if (!moduleListEl) return;
@@ -7372,6 +7390,17 @@
           });
         }
 
+        if (finalPreviewBtn) {
+          finalPreviewBtn.addEventListener('click', function() {
+            runWithDiscardConfirmIfDirty(function() {
+              openDreamSettingsSubPage(page, storySession, 'preset-final-preview', {
+                presetId: activePresetRecord.id,
+                preset: activePresetRecord
+              });
+            });
+          });
+        }
+
         editorWrapEl.addEventListener('click', function(ev) {
           var helpBtn = ev.target && ev.target.closest ? ev.target.closest('[data-preset-help-key]') : null;
           if (!helpBtn) return;
@@ -7452,6 +7481,212 @@
       if (closeBtn) {
         closeBtn.addEventListener('click', function() {
           closeInlineModal(page);
+        });
+      }
+    }
+
+    var DREAM_PROMPT_VARIABLES = [
+      {
+        token: '{{char}}',
+        label: '当前角色名称',
+        desc: '引用当前织梦剧场中的角色名称。',
+        example: '请保持 {{char}} 的性格与行为逻辑一致。'
+      },
+      {
+        token: '{{user}}',
+        label: '用户角色名称',
+        desc: '引用当前剧场中用户扮演的角色名称。',
+        example: '不要替 {{user}} 决定关键行动或心理活动。'
+      },
+      {
+        token: '{{story}}',
+        label: '当前故事名称',
+        desc: '引用当前织梦剧场的故事标题。',
+        example: '请根据《{{story}}》的故事背景自然推进剧情。'
+      }
+    ];
+
+    function openDreamVariablesHelpModal() {
+      var listHtml = DREAM_PROMPT_VARIABLES.map(function(item) {
+        return (
+          '<div class="aiw-dream-preset-help-example-item aiw-dream-var-help-item">' +
+            '<div class="aiw-dream-var-help-item-head">' +
+              '<code class="aiw-dream-var-token-badge">' + escapeHtml(item.token) + '</code>' +
+              '<span class="aiw-dream-preset-help-example-tag">' + escapeHtml(item.label) + '</span>' +
+            '</div>' +
+            '<p class="aiw-dream-preset-help-text">' + escapeHtml(item.desc) + '</p>' +
+            '<p class="aiw-dream-var-help-example">示例：「' + escapeHtml(item.example) + '」</p>' +
+          '</div>'
+        );
+      }).join('');
+      var helpBodyHtml =
+        '<div class="aiw-dream-preset-help-body">' +
+          '<div class="aiw-dream-preset-help-block">' +
+            '<div class="aiw-dream-preset-help-label">简单解释</div>' +
+            '<p class="aiw-dream-preset-help-text">变量是一种可以在提示词中使用的动态占位符。后续在织梦剧场应用预设时，它们会对应当前故事中的角色名称、用户角色名称或故事标题，让你编写一次规则即可自然适配不同剧场。</p>' +
+          '</div>' +
+          '<div class="aiw-dream-preset-help-block">' +
+            '<div class="aiw-dream-preset-help-label">内置织梦变量</div>' +
+            '<div class="aiw-dream-preset-help-examples">' + listHtml + '</div>' +
+          '</div>' +
+          '<div class="aiw-dream-preset-help-block">' +
+            '<div class="aiw-dream-preset-help-label">使用提示</div>' +
+            '<p class="aiw-dream-preset-help-text">插入变量只会把占位符写入当前编辑框的光标位置，不会自动保存。完成编辑后请记得点击底部的保存按钮。</p>' +
+          '</div>' +
+        '</div>';
+      var helpFooterHtml =
+        '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm aiw-dream-preset-help-close-btn" id="aiw-dream-var-help-close">关闭</button>';
+      var modal = showInlineModal(page, '什么是织梦变量？', helpBodyHtml, helpFooterHtml);
+      if (!modal) return;
+      var closeBtn = modal.querySelector('#aiw-dream-var-help-close');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', function() {
+          closeInlineModal(page);
+        });
+      }
+    }
+
+    function insertDreamVariableAtCursor(textareaEl, token, savedSelection, maxLength) {
+      if (!textareaEl || !token) return { inserted: false };
+      var rawVal = String(textareaEl.value || '');
+      var limit = typeof maxLength === 'number' && maxLength > 0 ? maxLength : 10000;
+      var start = rawVal.length;
+      var end = rawVal.length;
+      if (
+        savedSelection &&
+        typeof savedSelection.start === 'number' &&
+        typeof savedSelection.end === 'number' &&
+        isFinite(savedSelection.start) &&
+        isFinite(savedSelection.end)
+      ) {
+        start = Math.max(0, Math.min(rawVal.length, savedSelection.start));
+        end = Math.max(start, Math.min(rawVal.length, savedSelection.end));
+      } else if (
+        typeof document !== 'undefined' &&
+        document.activeElement === textareaEl &&
+        typeof textareaEl.selectionStart === 'number' &&
+        typeof textareaEl.selectionEnd === 'number' &&
+        isFinite(textareaEl.selectionStart) &&
+        isFinite(textareaEl.selectionEnd)
+      ) {
+        start = Math.max(0, Math.min(rawVal.length, textareaEl.selectionStart));
+        end = Math.max(start, Math.min(rawVal.length, textareaEl.selectionEnd));
+      }
+      var nextVal = rawVal.slice(0, start) + token + rawVal.slice(end);
+      if (nextVal.length > limit) {
+        notifyToast('提示词内容已接近字数上限，无法继续插入变量');
+        return { inserted: false, reason: 'max_length' };
+      }
+      textareaEl.value = nextVal;
+      var newCaret = start + token.length;
+      try {
+        textareaEl.focus();
+        if (typeof textareaEl.setSelectionRange === 'function') {
+          textareaEl.setSelectionRange(newCaret, newCaret);
+        }
+      } catch (_focusErr) {}
+      try {
+        textareaEl.dispatchEvent(new Event('input', { bubbles: true }));
+      } catch (_evErr) {}
+      return { inserted: true, value: nextVal, caret: newCaret };
+    }
+
+    function bindDreamVariableToolbar(textareaEl, insertBtnEl, helpBtnEl) {
+      if (!textareaEl) return;
+      var lastSelection = null;
+
+      function captureSelection(onlyWhenFocused) {
+        if (onlyWhenFocused && document.activeElement !== textareaEl) return;
+        try {
+          if (
+            typeof textareaEl.selectionStart === 'number' &&
+            typeof textareaEl.selectionEnd === 'number' &&
+            isFinite(textareaEl.selectionStart) &&
+            isFinite(textareaEl.selectionEnd)
+          ) {
+            lastSelection = {
+              start: textareaEl.selectionStart,
+              end: textareaEl.selectionEnd
+            };
+          }
+        } catch (_selErr) {}
+      }
+
+      ['keyup', 'mouseup', 'select', 'input', 'click', 'blur'].forEach(function(evtName) {
+        textareaEl.addEventListener(evtName, function() {
+          captureSelection(false);
+        });
+      });
+
+      if (insertBtnEl) {
+        ['pointerdown', 'mousedown'].forEach(function(evtName) {
+          insertBtnEl.addEventListener(evtName, function() {
+            captureSelection(true);
+          });
+        });
+
+        insertBtnEl.addEventListener('click', function() {
+          captureSelection(true);
+          var snapshot = lastSelection
+            ? { start: lastSelection.start, end: lastSelection.end }
+            : null;
+          var cardsHtml = DREAM_PROMPT_VARIABLES.map(function(item) {
+            return (
+              '<div class="aiw-dream-var-picker-card">' +
+                '<div class="aiw-dream-var-picker-top">' +
+                  '<div class="aiw-dream-var-picker-title-wrap">' +
+                    '<code class="aiw-dream-var-token-badge">' + escapeHtml(item.token) + '</code>' +
+                    '<span class="aiw-dream-var-name">' + escapeHtml(item.label) + '</span>' +
+                  '</div>' +
+                  '<button type="button" class="aiw-dream-var-pick-btn" data-dream-var-token="' + escapeHtml(item.token) + '">插入</button>' +
+                '</div>' +
+                '<p class="aiw-dream-var-desc">' + escapeHtml(item.desc) + '</p>' +
+                '<p class="aiw-dream-var-example">示例：「' + escapeHtml(item.example) + '」</p>' +
+              '</div>'
+            );
+          }).join('');
+          var pickerBodyHtml =
+            '<div class="aiw-dream-var-picker-body">' +
+              '<p class="aiw-dream-var-picker-hint">选择要插入的织梦变量，将自动写入当前光标位置。</p>' +
+              '<div class="aiw-dream-var-picker-list">' + cardsHtml + '</div>' +
+            '</div>';
+          var pickerFooterHtml =
+            '<button type="button" class="aiw-st-btn aiw-st-btn-sm" id="aiw-dream-var-picker-cancel">取消</button>';
+          var modal = showInlineModal(page, '插入织梦变量', pickerBodyHtml, pickerFooterHtml);
+          if (!modal) return;
+          var cancelBtn = modal.querySelector('#aiw-dream-var-picker-cancel');
+          if (cancelBtn) {
+            cancelBtn.addEventListener('click', function() {
+              closeInlineModal(page);
+              try {
+                textareaEl.focus();
+                if (snapshot && typeof textareaEl.setSelectionRange === 'function') {
+                  var len = String(textareaEl.value || '').length;
+                  var s = Math.max(0, Math.min(len, snapshot.start));
+                  var e = Math.max(s, Math.min(len, snapshot.end));
+                  textareaEl.setSelectionRange(s, e);
+                }
+              } catch (_restoreErr) {}
+            });
+          }
+          var pickBtns = modal.querySelectorAll('[data-dream-var-token]');
+          pickBtns.forEach(function(btn) {
+            btn.addEventListener('click', function() {
+              var token = String(btn.getAttribute('data-dream-var-token') || '');
+              if (!token) return;
+              closeInlineModal(page);
+              var res = insertDreamVariableAtCursor(textareaEl, token, snapshot, 10000);
+              if (res && res.inserted) {
+                lastSelection = { start: res.caret, end: res.caret };
+              }
+            });
+          });
+        });
+      }
+
+      if (helpBtnEl) {
+        helpBtnEl.addEventListener('click', function() {
+          openDreamVariablesHelpModal();
         });
       }
     }
@@ -7891,6 +8126,267 @@
       return [];
     }
 
+    function buildDreamTheaterVariableContext(session) {
+      var s = session && typeof session === 'object' ? session : {};
+      var charName = String(
+        s.roleName ||
+        (s.presetSnapshot && s.presetSnapshot.name) ||
+        (s.preset && s.preset.name) ||
+        s.chatTitle ||
+        ''
+      ).trim();
+      var userRoleName = String(
+        s.userRoleName ||
+        s.userCharacterName ||
+        (s.userPersona && typeof s.userPersona === 'object' ? (s.userPersona.name || '') : '') ||
+        s.playerName ||
+        (s.promptConfig && typeof s.promptConfig === 'object'
+          ? (s.promptConfig.userRoleName || s.promptConfig.userCharacterName || '')
+          : '') ||
+        ''
+      ).trim();
+      var storyName = String(s.storyTitle || '').trim();
+      return {
+        char: charName,
+        user: userRoleName,
+        story: storyName
+      };
+    }
+
+    function getDreamPromptVariableLabel(token) {
+      for (var i = 0; i < DREAM_PROMPT_VARIABLES.length; i++) {
+        if (DREAM_PROMPT_VARIABLES[i].token === token) {
+          return DREAM_PROMPT_VARIABLES[i].label;
+        }
+      }
+      return '';
+    }
+
+    function resolveDreamPromptVariables(text, variableContext) {
+      var rawText = String(text == null ? '' : text);
+      var ctx = variableContext && typeof variableContext === 'object' ? variableContext : {};
+      var values = {
+        char: ctx.char != null ? String(ctx.char).trim() : '',
+        user: ctx.user != null ? String(ctx.user).trim() : '',
+        story: ctx.story != null ? String(ctx.story).trim() : ''
+      };
+      var resolvedTokens = [];
+      var resolvedSeen = {};
+      var unresolvedTokens = [];
+      var unresolvedSeen = {};
+
+      var replacedText = rawText.replace(/\{\{(char|user|story)\}\}/g, function(match, key) {
+        var val = values[key];
+        if (val) {
+          if (!resolvedSeen[match]) {
+            resolvedSeen[match] = true;
+            resolvedTokens.push(match);
+          }
+          return val;
+        }
+        if (!unresolvedSeen[match]) {
+          unresolvedSeen[match] = true;
+          unresolvedTokens.push(match);
+        }
+        return match;
+      });
+
+      return {
+        text: replacedText,
+        originalText: rawText,
+        resolvedVariables: resolvedTokens,
+        unresolvedVariables: unresolvedTokens,
+        hasUnresolved: unresolvedTokens.length > 0
+      };
+    }
+
+    function assembleDreamPresetFinalPreview(presetRecord, options) {
+      var previewOpts = options && typeof options === 'object' ? options : {};
+      var hasVarContext = !!(previewOpts.variableContext && typeof previewOpts.variableContext === 'object');
+      var varContext = hasVarContext ? previewOpts.variableContext : null;
+
+      var sections = DREAM_MODULE_INJECTION_OPTIONS.map(function(opt) {
+        return {
+          key: opt.value,
+          emoji: opt.emoji,
+          title: opt.shortLabel,
+          items: []
+        };
+      });
+      var sectionMap = {};
+      for (var si = 0; si < sections.length; si++) {
+        sectionMap[sections[si].key] = sections[si];
+      }
+
+      var modulesList = [];
+      if (presetRecord && typeof presetRecord === 'object') {
+        if (S() && typeof S().getDreamNarrativePresetModules === 'function') {
+          modulesList = S().getDreamNarrativePresetModules(presetRecord);
+        } else if (presetRecord.advancedConfig && Array.isArray(presetRecord.advancedConfig.modules)) {
+          modulesList = presetRecord.advancedConfig.modules.slice();
+        }
+      }
+
+      var totalCount = 0;
+      var allUnresolved = [];
+      var allUnresolvedSeen = {};
+
+      for (var mi = 0; mi < modulesList.length; mi++) {
+        var mod = modulesList[mi];
+        if (!mod || typeof mod !== 'object' || mod.enabled !== true) {
+          continue;
+        }
+        var moduleName = String(mod.name == null ? '' : mod.name).trim() || '未命名模块';
+        var entries = resolveDreamModuleEntries(mod);
+        for (var ei = 0; ei < entries.length; ei++) {
+          var entry = entries[ei];
+          if (!entry || typeof entry !== 'object') continue;
+          if (!resolveDreamEntryEnabled(entry)) continue;
+          var rawContent = typeof entry.content === 'string' ? entry.content : '';
+          if (!rawContent.trim()) continue;
+
+          var posKey = resolveDreamEntryInjectionPosition(entry);
+          var posOpt = getDreamModuleInjectionOption(posKey);
+          var prioKey = resolveDreamEntryPriority(entry);
+          var prioOpt = getDreamModulePriorityOption(prioKey);
+          var targetSection = sectionMap[posOpt.value] || sections[0];
+          var resolvedRes = hasVarContext
+            ? resolveDreamPromptVariables(rawContent, varContext)
+            : {
+                text: rawContent,
+                originalText: rawContent,
+                resolvedVariables: [],
+                unresolvedVariables: [],
+                hasUnresolved: false
+              };
+
+          for (var ui = 0; ui < resolvedRes.unresolvedVariables.length; ui++) {
+            var uTok = resolvedRes.unresolvedVariables[ui];
+            if (!allUnresolvedSeen[uTok]) {
+              allUnresolvedSeen[uTok] = true;
+              allUnresolved.push(uTok);
+            }
+          }
+
+          targetSection.items.push({
+            moduleId: String(mod.id || ''),
+            moduleName: moduleName,
+            entryId: String(entry.id || ''),
+            entryTitle: String(entry.title == null ? '' : entry.title).trim() || '未命名提示词',
+            content: rawContent,
+            resolvedContent: resolvedRes.text,
+            unresolvedVariables: resolvedRes.unresolvedVariables,
+            hasUnresolved: resolvedRes.hasUnresolved,
+            injectionPosition: posOpt.value,
+            injectionLabel: posOpt.shortLabel,
+            injectionEmoji: posOpt.emoji,
+            priority: prioOpt.value,
+            priorityLabel: prioOpt.shortLabel,
+            priorityEmoji: prioOpt.emoji
+          });
+          totalCount += 1;
+        }
+      }
+
+      return {
+        presetId: String((presetRecord && presetRecord.id) || ''),
+        presetName: String((presetRecord && presetRecord.name) || '自定义预设'),
+        totalCount: totalCount,
+        unresolvedVariables: allUnresolved,
+        hasUnresolved: allUnresolved.length > 0,
+        sections: sections
+      };
+    }
+
+    function formatDreamPresetPreviewPlainText(previewData, previewMode) {
+      if (!previewData || !Array.isArray(previewData.sections)) return '';
+      var useResolved = previewMode === 'resolved';
+      var sectionBlocks = [];
+      for (var i = 0; i < previewData.sections.length; i++) {
+        var sec = previewData.sections[i];
+        if (!sec || !Array.isArray(sec.items) || sec.items.length === 0) continue;
+        var entryBlocks = [];
+        for (var j = 0; j < sec.items.length; j++) {
+          var item = sec.items[j];
+          var bodyText = useResolved && typeof item.resolvedContent === 'string'
+            ? item.resolvedContent
+            : item.content;
+          entryBlocks.push(
+            '[' + item.moduleName + '] ' + item.entryTitle + '\n' + bodyText
+          );
+        }
+        sectionBlocks.push(
+          '【' + sec.title + '】\n\n' + entryBlocks.join('\n\n')
+        );
+      }
+      return sectionBlocks.join('\n\n\n');
+    }
+
+    function openDreamVariablePreviewHelpModal() {
+      var helpBodyHtml =
+        '<div class="aiw-dream-preset-help-body">' +
+          '<div class="aiw-dream-preset-help-block">' +
+            '<div class="aiw-dream-preset-help-label">说明</div>' +
+            '<p class="aiw-dream-preset-help-text">织梦会根据当前剧场的信息，将提示词中的变量转换为对应的名称，方便你检查实际使用效果。</p>' +
+          '</div>' +
+          '<div class="aiw-dream-preset-help-block">' +
+            '<div class="aiw-dream-preset-help-label">示例</div>' +
+            '<div class="aiw-dream-preset-help-example-list">' +
+              '<div class="aiw-dream-preset-help-example-item">' +
+                '<div class="aiw-dream-preset-help-example-tag">原始提示词：</div>' +
+                '<p class="aiw-dream-preset-help-text">「请保持 {{char}} 的性格一致，不要替 {{user}} 决定行动。」</p>' +
+              '</div>' +
+              '<div class="aiw-dream-preset-help-example-item">' +
+                '<div class="aiw-dream-preset-help-example-tag">替换预览：</div>' +
+                '<p class="aiw-dream-preset-help-text">「请保持阿屿的性格一致，不要替林知夏决定行动。」</p>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="aiw-dream-preset-help-block">' +
+            '<div class="aiw-dream-preset-help-label">推荐建议</div>' +
+            '<p class="aiw-dream-preset-help-text">如果预览中出现未解析的变量，请检查当前剧场是否已经设置对应的信息。</p>' +
+          '</div>' +
+        '</div>';
+      var helpFooterHtml =
+        '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm aiw-dream-preset-help-close-btn" id="aiw-dream-var-preview-help-close">关闭</button>';
+      var modal = showInlineModal(page, '什么是变量替换预览？', helpBodyHtml, helpFooterHtml);
+      if (!modal) return;
+      var closeBtn = modal.querySelector('#aiw-dream-var-preview-help-close');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', function() {
+          closeInlineModal(page);
+        });
+      }
+    }
+
+    function openDreamFinalPreviewHelpModal() {
+      var helpBodyHtml =
+        '<div class="aiw-dream-preset-help-body">' +
+          '<div class="aiw-dream-preset-help-block">' +
+            '<div class="aiw-dream-preset-help-label">说明</div>' +
+            '<p class="aiw-dream-preset-help-text">这里展示当前预设中已经启用的创作规则，以及它们在不同注入区域中的排列方式。</p>' +
+          '</div>' +
+          '<div class="aiw-dream-preset-help-block">' +
+            '<div class="aiw-dream-preset-help-label">推荐建议</div>' +
+            '<p class="aiw-dream-preset-help-text">如果发现某条规则没有显示，请检查所属模块和条目是否都已开启。</p>' +
+          '</div>' +
+          '<div class="aiw-dream-preset-help-block">' +
+            '<div class="aiw-dream-preset-help-label">特别提醒</div>' +
+            '<p class="aiw-dream-preset-help-text">预览仅展示用户可编辑的预设内容，不包含平台内部固定规则，也不代表 AI 最终一定会遵循所有提示词。</p>' +
+          '</div>' +
+        '</div>';
+      var helpFooterHtml =
+        '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm aiw-dream-preset-help-close-btn" id="aiw-dream-preview-help-close">关闭</button>';
+      var modal = showInlineModal(page, '什么是最终提示词预览？', helpBodyHtml, helpFooterHtml);
+      if (!modal) return;
+      var closeBtn = modal.querySelector('#aiw-dream-preview-help-close');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', function() {
+          closeInlineModal(page);
+        });
+      }
+    }
+
     function formatDreamEntrySummary(contentText) {
       var singleLine = String(contentText == null ? '' : contentText)
         .replace(/\r?\n+/g, ' ')
@@ -7942,6 +8438,10 @@
               '</ol>' +
             '</div>' +
             '<p class="aiw-dream-preset-help-text" style="margin-top:8px;">提醒：条目顺序只决定同一注入区域内的排列次序。不同注入位置的条目，后续会按照各自的注入区域组装。</p>' +
+          '</div>' +
+          '<div class="aiw-dream-preset-help-block aiw-dream-preset-help-divider">' +
+            '<div class="aiw-dream-preset-help-label">关于删除条目</div>' +
+            '<p class="aiw-dream-preset-help-text">删除会移除当前提示词条目。如果只是暂时不想使用，建议关闭条目开关，而不是删除。</p>' +
           '</div>' +
         '</div>';
       var helpFooterHtml =
@@ -8185,6 +8685,124 @@
         if (currentDetailModule) {
           modDetailWrapEl.innerHTML = renderPresetModuleDetailHtml(currentDetailModule, currentDetailModPreset);
           focusHighlightedEntryCard();
+        }
+
+        function showDreamEntryDeleteUndoBar(undoPayload) {
+          if (!undoPayload || !undoPayload.entry || !undoPayload.entry.id || !undoPayload.presetId || !undoPayload.moduleId) {
+            return;
+          }
+          var existingBar = layer.querySelector('#aiw-dream-entry-undo-toast');
+          if (existingBar) {
+            if (existingBar._dismissTimer) {
+              window.clearTimeout(existingBar._dismissTimer);
+            }
+            existingBar.remove();
+          }
+          var undoBar = document.createElement('div');
+          undoBar.id = 'aiw-dream-entry-undo-toast';
+          undoBar.className = 'aiw-dream-entry-undo-toast';
+          undoBar.setAttribute('role', 'status');
+          undoBar.setAttribute('aria-live', 'polite');
+          undoBar.innerHTML =
+            '<span class="aiw-dream-entry-undo-text">提示词条目已删除</span>' +
+            '<button type="button" class="aiw-dream-entry-undo-btn" id="aiw-dream-entry-undo-btn">撤销</button>';
+          layer.appendChild(undoBar);
+
+          var isRestoring = false;
+          var dismissed = false;
+
+          function dismissUndoBar() {
+            if (dismissed) return;
+            dismissed = true;
+            if (undoBar._dismissTimer) {
+              window.clearTimeout(undoBar._dismissTimer);
+              undoBar._dismissTimer = null;
+            }
+            undoBar.classList.add('is-leaving');
+            window.setTimeout(function() {
+              if (undoBar && undoBar.parentNode) {
+                undoBar.parentNode.removeChild(undoBar);
+              }
+            }, 180);
+          }
+
+          undoBar._dismissTimer = window.setTimeout(function() {
+            undoBar._dismissTimer = null;
+            if (!isRestoring) {
+              dismissUndoBar();
+            }
+          }, 5000);
+
+          var undoBtn = undoBar.querySelector('#aiw-dream-entry-undo-btn');
+          if (undoBtn) {
+            undoBtn.addEventListener('click', function(ev) {
+              ev.stopPropagation();
+              if (isRestoring || dismissed) return;
+              if (!S() || typeof S().restoreDreamNarrativePresetModuleEntry !== 'function') {
+                notifyToast('本地存储模块尚未就绪，暂时无法撤销删除');
+                return;
+              }
+              isRestoring = true;
+              if (undoBar._dismissTimer) {
+                window.clearTimeout(undoBar._dismissTimer);
+                undoBar._dismissTimer = null;
+              }
+              undoBtn.disabled = true;
+              undoBtn.textContent = '恢复中…';
+
+              entryReorderSaveChain = entryReorderSaveChain.then(function() {
+                return S().restoreDreamNarrativePresetModuleEntry(
+                  undoPayload.presetId,
+                  undoPayload.moduleId,
+                  undoPayload.entry,
+                  undoPayload.index
+                ).then(function(restoreRes) {
+                  entryReorderSeq++;
+                  if (restoreRes && restoreRes.preset) {
+                    var syncedPreset = Object.assign({}, restoreRes.preset, {
+                      isActive: !!(currentDetailModPreset && currentDetailModPreset.isActive) || (storySession.dreamPresetId === restoreRes.preset.id)
+                    });
+                    currentDetailModPreset = syncedPreset;
+                    presetEditorBackTarget = syncedPreset;
+                    if (syncedPreset.isActive) {
+                      storySession._activeDreamPreset = syncedPreset;
+                    }
+                  }
+                  if (restoreRes && restoreRes.module) {
+                    currentDetailModule = restoreRes.module;
+                    presetModuleEntryBackTarget = restoreRes.module;
+                    currentEntriesList = resolveDreamModuleEntries(restoreRes.module);
+                    lastSavedEntryIds = currentEntriesList.map(function(e) { return e.id; });
+                  }
+                  dismissUndoBar();
+                  if (modDetailWrapEl && layer.isConnected) {
+                    highlightEntryId = (restoreRes && restoreRes.entry && restoreRes.entry.id) ? restoreRes.entry.id : undoPayload.entry.id;
+                    modDetailWrapEl.innerHTML = renderPresetModuleDetailHtml(currentDetailModule, currentDetailModPreset);
+                    focusHighlightedEntryCard();
+                  }
+                  notifyToast('提示词条目已恢复');
+                }).catch(function(restoreErr) {
+                  console.warn('[DreamPreset] restore deleted entry failed:', restoreErr);
+                  isRestoring = false;
+                  if (undoBtn && undoBtn.isConnected) {
+                    undoBtn.disabled = false;
+                    undoBtn.textContent = '撤销';
+                  }
+                  notifyToast(String((restoreErr && restoreErr.message) || '恢复提示词条目失败，请稍后重试'));
+                  if (!dismissed) {
+                    undoBar._dismissTimer = window.setTimeout(function() {
+                      undoBar._dismissTimer = null;
+                      if (!isRestoring) dismissUndoBar();
+                    }, 3500);
+                  }
+                });
+              });
+            });
+          }
+        }
+
+        if (opts && opts.deletedUndoPayload) {
+          showDreamEntryDeleteUndoBar(opts.deletedUndoPayload);
         }
 
         function renderCurrentEntriesList() {
@@ -9597,6 +10215,15 @@
                     '<span class="aiw-dream-preset-help-badge" aria-hidden="true">?</span>' +
                   '</button>' +
                 '</div>' +
+                '<div class="aiw-dream-var-toolbar" role="toolbar" aria-label="织梦变量快捷插入">' +
+                  '<button type="button" class="aiw-dream-var-insert-trigger" id="aiw-dream-entry-create-var-btn">' +
+                    '<i class="fa-solid fa-code" aria-hidden="true"></i>' +
+                    '<span>插入变量</span>' +
+                  '</button>' +
+                  '<button type="button" class="aiw-dream-preset-help-btn aiw-dream-var-help-btn" id="aiw-dream-entry-create-var-help-btn" title="查看「什么是织梦变量？」" aria-label="查看什么是织梦变量帮助说明">' +
+                    '<span class="aiw-dream-preset-help-badge" aria-hidden="true">?</span>' +
+                  '</button>' +
+                '</div>' +
                 '<textarea class="aiw-field-input aiw-dream-preset-textarea aiw-dream-module-content-textarea" id="aiw-dream-entry-content-input" maxlength="10000" rows="8" placeholder="在这里写下希望 AI 遵循的创作规则……"></textarea>' +
                 '<div class="aiw-dream-module-content-foot">' +
                   '<div class="aiw-dream-preset-error" id="aiw-dream-entry-content-error" role="alert" hidden></div>' +
@@ -9646,6 +10273,8 @@
         var contentCount = entryCreateWrapEl.querySelector('#aiw-dream-entry-content-count');
         var contentError = entryCreateWrapEl.querySelector('#aiw-dream-entry-content-error');
         var contentHelpBtn = entryCreateWrapEl.querySelector('#aiw-dream-entry-content-help-btn');
+        var varInsertBtn = entryCreateWrapEl.querySelector('#aiw-dream-entry-create-var-btn');
+        var varHelpBtn = entryCreateWrapEl.querySelector('#aiw-dream-entry-create-var-help-btn');
         var injHelpBtn = entryCreateWrapEl.querySelector('#aiw-dream-entry-create-injection-help');
         var prioHelpBtn = entryCreateWrapEl.querySelector('#aiw-dream-entry-create-priority-help');
         var posBtns = entryCreateWrapEl.querySelectorAll('[data-create-entry-pos]');
@@ -9731,6 +10360,7 @@
             openDreamPromptContentHelpModal(false);
           });
         }
+        bindDreamVariableToolbar(contentInput, varInsertBtn, varHelpBtn);
 
         if (formEl) {
           formEl.addEventListener('submit', async function(ev) {
@@ -9900,6 +10530,7 @@
       var currentEntryDetailModule = opts.module || null;
       var currentEntryDetailRecord = opts.entry || null;
       var isDuplicatingEntry = false;
+      var isDeletingEntry = false;
 
       function renderEntryDetailHtml(modRecord, entryRecord, presetRecord) {
         if (!entryRecord) {
@@ -9981,6 +10612,10 @@
                   '<span class="aiw-dream-preset-help-badge" aria-hidden="true">?</span>' +
                 '</button>' +
               '</div>' +
+              '<button type="button" class="aiw-dream-entry-delete-btn" id="aiw-dream-entry-delete-btn">' +
+                '<i class="fa-regular fa-trash-can" aria-hidden="true"></i>' +
+                '<span>删除条目</span>' +
+              '</button>' +
             '</div>'
           )
           : '';
@@ -10133,6 +10768,94 @@
             });
             return;
           }
+          var deleteEntryBtn = ev.target && ev.target.closest ? ev.target.closest('#aiw-dream-entry-delete-btn') : null;
+          if (deleteEntryBtn) {
+            if (isDeletingEntry) return;
+            if (!currentEntryDetailPreset || currentEntryDetailPreset.type === 'builtin' || currentEntryDetailPreset.isBuiltin === true || currentEntryDetailPreset.id === entryDetailBuiltinId) {
+              notifyToast('内置默认预设不支持删除提示词条目');
+              return;
+            }
+            if (!currentEntryDetailModule || !currentEntryDetailModule.id || !currentEntryDetailRecord || !currentEntryDetailRecord.id) {
+              notifyToast('未找到可删除的提示词条目');
+              return;
+            }
+            var entryNameForConfirm = String(currentEntryDetailRecord.title || '未命名提示词');
+            var confirmBodyHtml =
+              '<p class="aiw-st-modal-msg aiw-dream-entry-del-msg">' +
+                '确定要删除『' + escapeHtml(entryNameForConfirm) + '』吗？删除后，这条提示词将从当前模块中移除。' +
+              '</p>';
+            var confirmFooterHtml =
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-entry-del-cancel">取消</button>' +
+              '<button type="button" class="aiw-st-btn-danger aiw-st-btn-sm" id="aiw-dream-entry-del-confirm">确认删除</button>';
+            var modal = showInlineModal(page, '删除提示词条目？', confirmBodyHtml, confirmFooterHtml);
+            if (!modal) return;
+            var cancelBtn = modal.querySelector('#aiw-dream-entry-del-cancel');
+            var confirmBtn = modal.querySelector('#aiw-dream-entry-del-confirm');
+            if (cancelBtn) {
+              cancelBtn.addEventListener('click', function() {
+                if (isDeletingEntry) return;
+                closeInlineModal(page);
+              });
+            }
+            if (confirmBtn) {
+              confirmBtn.addEventListener('click', function() {
+                if (isDeletingEntry) return;
+                if (!S() || typeof S().deleteDreamNarrativePresetModuleEntry !== 'function') {
+                  notifyToast('本地存储模块尚未就绪，暂时无法删除');
+                  return;
+                }
+                isDeletingEntry = true;
+                confirmBtn.disabled = true;
+                confirmBtn.textContent = '删除中…';
+                if (cancelBtn) cancelBtn.disabled = true;
+                var delPresetId = currentEntryDetailPreset.id;
+                var delModuleId = currentEntryDetailModule.id;
+                var delEntryId = currentEntryDetailRecord.id;
+                S().deleteDreamNarrativePresetModuleEntry(delPresetId, delModuleId, delEntryId).then(function(delRes) {
+                  var updatedPreset = delRes && delRes.preset
+                    ? Object.assign({}, delRes.preset, {
+                        isActive: !!currentEntryDetailPreset.isActive || (storySession.dreamPresetId === delRes.preset.id)
+                      })
+                    : currentEntryDetailPreset;
+                  var updatedMod = (delRes && delRes.module) ? delRes.module : currentEntryDetailModule;
+                  presetEditorBackTarget = updatedPreset;
+                  presetModuleEntryBackTarget = updatedMod;
+                  presetModuleEntryDetailBackTarget = null;
+                  if (updatedPreset && updatedPreset.isActive) {
+                    storySession._activeDreamPreset = updatedPreset;
+                  }
+                  closeInlineModal(page);
+                  openDreamSettingsSubPage(page, storySession, 'preset-module-detail', {
+                    presetId: updatedPreset.id,
+                    preset: updatedPreset,
+                    moduleId: updatedMod.id,
+                    module: updatedMod,
+                    deletedUndoPayload: (delRes && delRes.deletedEntry)
+                      ? {
+                          presetId: updatedPreset.id,
+                          moduleId: updatedMod.id,
+                          entry: delRes.deletedEntry,
+                          index: typeof delRes.deletedIndex === 'number' ? delRes.deletedIndex : 0
+                        }
+                      : null
+                  });
+                }).catch(function(delErr) {
+                  console.warn('[DreamPreset] delete entry failed:', delErr);
+                  notifyToast(String((delErr && delErr.message) || '删除提示词条目失败，请稍后重试'));
+                  if (confirmBtn && confirmBtn.isConnected) {
+                    confirmBtn.disabled = false;
+                    confirmBtn.textContent = '确认删除';
+                  }
+                  if (cancelBtn && cancelBtn.isConnected) {
+                    cancelBtn.disabled = false;
+                  }
+                }).finally(function() {
+                  isDeletingEntry = false;
+                });
+              });
+            }
+            return;
+          }
           var editEntryBtn = ev.target && ev.target.closest ? ev.target.closest('#aiw-dream-entry-edit-btn') : null;
           if (!editEntryBtn) return;
           if (!currentEntryDetailPreset || currentEntryDetailPreset.type === 'builtin' || currentEntryDetailPreset.isBuiltin === true || currentEntryDetailPreset.id === entryDetailBuiltinId) {
@@ -10277,6 +11000,15 @@
                     '<span class="aiw-dream-preset-help-badge" aria-hidden="true">?</span>' +
                   '</button>' +
                 '</div>' +
+                '<div class="aiw-dream-var-toolbar" role="toolbar" aria-label="织梦变量快捷插入">' +
+                  '<button type="button" class="aiw-dream-var-insert-trigger" id="aiw-dream-entry-edit-var-btn">' +
+                    '<i class="fa-solid fa-code" aria-hidden="true"></i>' +
+                    '<span>插入变量</span>' +
+                  '</button>' +
+                  '<button type="button" class="aiw-dream-preset-help-btn aiw-dream-var-help-btn" id="aiw-dream-entry-edit-var-help-btn" title="查看「什么是织梦变量？」" aria-label="查看什么是织梦变量帮助说明">' +
+                    '<span class="aiw-dream-preset-help-badge" aria-hidden="true">?</span>' +
+                  '</button>' +
+                '</div>' +
                 '<textarea class="aiw-field-input aiw-dream-preset-textarea aiw-dream-module-content-textarea" id="aiw-dream-entry-edit-content-input" maxlength="10000" rows="8" placeholder="在这里写下希望 AI 遵循的创作规则……">' + escapeHtml(initialContent) + '</textarea>' +
                 '<div class="aiw-dream-module-content-foot">' +
                   '<div class="aiw-dream-preset-error" id="aiw-dream-entry-edit-content-error" role="alert" hidden></div>' +
@@ -10298,6 +11030,8 @@
         var contentCount = entryEditWrapEl.querySelector('#aiw-dream-entry-edit-content-count');
         var contentError = entryEditWrapEl.querySelector('#aiw-dream-entry-edit-content-error');
         var contentHelpBtn = entryEditWrapEl.querySelector('#aiw-dream-entry-edit-content-help-btn');
+        var varInsertBtn = entryEditWrapEl.querySelector('#aiw-dream-entry-edit-var-btn');
+        var varHelpBtn = entryEditWrapEl.querySelector('#aiw-dream-entry-edit-var-help-btn');
         var formError = entryEditWrapEl.querySelector('#aiw-dream-entry-edit-form-error');
         var submitBtn = entryEditWrapEl.querySelector('#aiw-dream-entry-edit-submit-btn');
 
@@ -10342,6 +11076,7 @@
             openDreamPromptContentHelpModal(true);
           });
         }
+        bindDreamVariableToolbar(contentInput, varInsertBtn, varHelpBtn);
 
         if (formEl) {
           formEl.addEventListener('submit', async function(ev) {
@@ -10492,6 +11227,232 @@
         mountEntryEditForm(opts.preset, opts.module, opts.entry);
       } else {
         renderEntryEditUnavailable('本地存储模块尚未就绪');
+      }
+    }
+
+    if (subPageKey === 'preset-final-preview') {
+      var previewWrapEl = layer.querySelector('#aiw-dream-preset-final-preview-wrap');
+      var previewSubtitleEl = layer.querySelector('#aiw-dream-sub-topbar-subtitle');
+      var previewBuiltinId = (S() && S().BUILTIN_DREAM_NARRATIVE_PRESET_ID) || 'builtin_default_dream_preset';
+      var targetPreviewPresetId = String(opts.presetId || (opts.preset && opts.preset.id) || '').trim();
+
+      function renderFinalPreviewUnavailable(messageText) {
+        if (!previewWrapEl) return;
+        previewWrapEl.innerHTML =
+          '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-center-empty">' +
+            '<span class="aiw-dream-preset-center-icon" aria-hidden="true"><i class="fa-solid fa-circle-exclamation"></i></span>' +
+            '<div class="aiw-dream-preset-center-slogan">' + escapeHtml(messageText || '暂时无法加载提示词预览') + '</div>' +
+          '</div>';
+      }
+
+      function mountFinalPreviewUI(presetRecord) {
+        if (!previewWrapEl) return;
+        if (!presetRecord || presetRecord.type === 'builtin' || presetRecord.isBuiltin === true || presetRecord.id === previewBuiltinId) {
+          renderFinalPreviewUnavailable('内置的默认织梦预设不支持高级模式提示词预览');
+          return;
+        }
+        presetEditorBackTarget = presetRecord;
+        if (previewSubtitleEl) {
+          previewSubtitleEl.textContent = String(presetRecord.name || '自定义预设');
+        }
+
+        var theaterVarContext = buildDreamTheaterVariableContext(storySession);
+        var previewData = assembleDreamPresetFinalPreview(presetRecord, {
+          variableContext: theaterVarContext
+        });
+        var currentPreviewMode = 'resolved';
+
+        function formatUnresolvedTokenSummary(tokens) {
+          return tokens.map(function(tok) {
+            var lbl = getDreamPromptVariableLabel(tok);
+            return lbl ? (tok + '（' + lbl + '）') : tok;
+          }).join('、');
+        }
+
+        function buildPreviewSectionsHtml(mode) {
+          var isResolvedMode = mode === 'resolved';
+          return previewData.sections.map(function(sec) {
+            var countText = sec.items.length + ' 条';
+            var bodyHtml = '';
+            if (sec.items.length === 0) {
+              bodyHtml =
+                '<div class="aiw-dream-preview-section-empty">暂无有效提示词</div>';
+            } else {
+              bodyHtml =
+                '<div class="aiw-dream-preview-entry-list">' +
+                  sec.items.map(function(item) {
+                    var displayContent = isResolvedMode ? item.resolvedContent : item.content;
+                    var unresolvedHintHtml = (isResolvedMode && item.hasUnresolved && item.unresolvedVariables.length > 0)
+                      ? (
+                        '<div class="aiw-dream-preview-entry-unresolved" role="status">' +
+                          '<i class="fa-solid fa-circle-info" aria-hidden="true"></i>' +
+                          '<span>以下变量尚未解析，已保留原占位符：' + escapeHtml(formatUnresolvedTokenSummary(item.unresolvedVariables)) + '</span>' +
+                        '</div>'
+                      )
+                      : '';
+                    return (
+                      '<article class="aiw-dream-preview-entry-card">' +
+                        '<div class="aiw-dream-preview-entry-head">' +
+                          '<span class="aiw-dream-preview-module-tag">' + escapeHtml(item.moduleName) + '</span>' +
+                          '<h3 class="aiw-dream-preview-entry-title">' + escapeHtml(item.entryTitle) + '</h3>' +
+                        '</div>' +
+                        '<div class="aiw-dream-preview-entry-meta">' +
+                          '<span class="aiw-dream-preview-meta-chip">' +
+                            '<span aria-hidden="true">' + escapeHtml(item.injectionEmoji) + '</span>' +
+                            '<span>注入位置：' + escapeHtml(item.injectionLabel) + '</span>' +
+                          '</span>' +
+                          '<span class="aiw-dream-preview-meta-chip">' +
+                            '<span aria-hidden="true">' + escapeHtml(item.priorityEmoji) + '</span>' +
+                            '<span>规则优先级：' + escapeHtml(item.priorityLabel) + '</span>' +
+                          '</span>' +
+                        '</div>' +
+                        unresolvedHintHtml +
+                        '<div class="aiw-dream-preview-entry-content">' + escapeHtml(displayContent) + '</div>' +
+                      '</article>'
+                    );
+                  }).join('') +
+                '</div>';
+            }
+            return (
+              '<section class="aiw-st-card aiw-dream-preview-section-card" data-preview-zone="' + escapeHtml(sec.key) + '">' +
+                '<div class="aiw-dream-preview-section-header">' +
+                  '<div class="aiw-dream-preview-section-title-wrap">' +
+                    '<span class="aiw-dream-preview-section-emoji" aria-hidden="true">' + escapeHtml(sec.emoji) + '</span>' +
+                    '<span class="aiw-dream-preview-section-title">' + escapeHtml(sec.title) + '</span>' +
+                  '</div>' +
+                  '<span class="aiw-dream-preview-section-count">' + escapeHtml(countText) + '</span>' +
+                '</div>' +
+                bodyHtml +
+              '</section>'
+            );
+          }).join('');
+        }
+
+        function buildUnresolvedBannerHtml(mode) {
+          if (mode !== 'resolved' || !previewData.hasUnresolved || previewData.unresolvedVariables.length === 0) {
+            return '';
+          }
+          return (
+            '<div class="aiw-dream-preview-unresolved-banner" role="status">' +
+              '<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>' +
+              '<span>当前剧场缺少部分变量对应的数据，以下变量尚未解析并保留原占位符：' + escapeHtml(formatUnresolvedTokenSummary(previewData.unresolvedVariables)) + '</span>' +
+            '</div>'
+          );
+        }
+
+        var initialUnresolvedBannerHtml = buildUnresolvedBannerHtml(currentPreviewMode);
+        previewWrapEl.innerHTML =
+          '<div class="aiw-dream-preview-page">' +
+            '<div class="aiw-st-card aiw-dream-preset-module-header-card aiw-dream-preview-intro-card">' +
+              '<div class="aiw-dream-preset-editor-group-header">' +
+                '<div class="aiw-dream-preset-editor-group-title-wrap">' +
+                  '<span class="aiw-dream-preset-editor-group-icon" aria-hidden="true"><i class="fa-regular fa-file-lines"></i></span>' +
+                  '<span class="aiw-dream-preset-editor-group-title">提示词预览</span>' +
+                '</div>' +
+                '<button type="button" class="aiw-dream-preset-help-btn" id="aiw-dream-preview-help-btn" title="查看「什么是最终提示词预览？」" aria-label="查看什么是最终提示词预览帮助说明">' +
+                  '<span class="aiw-dream-preset-help-badge" aria-hidden="true">?</span>' +
+                '</button>' +
+              '</div>' +
+              '<p class="aiw-dream-preset-module-intro">查看当前预设中参与故事生成的创作规则。</p>' +
+              '<div class="aiw-dream-preview-mode-row">' +
+                '<div class="aiw-dream-preview-mode-switch" role="tablist" aria-label="提示词预览模式切换">' +
+                  '<button type="button" class="aiw-dream-preview-mode-tab" data-preview-mode="raw" role="tab" aria-selected="false">原始提示词</button>' +
+                  '<button type="button" class="aiw-dream-preview-mode-tab is-active" data-preview-mode="resolved" role="tab" aria-selected="true">变量替换预览</button>' +
+                '</div>' +
+                '<button type="button" class="aiw-dream-preset-help-btn aiw-dream-preview-var-help-btn" id="aiw-dream-preview-var-help-btn" title="查看「什么是变量替换预览？」" aria-label="查看什么是变量替换预览帮助说明">' +
+                  '<span class="aiw-dream-preset-help-badge" aria-hidden="true">?</span>' +
+                '</button>' +
+              '</div>' +
+            '</div>' +
+            '<div id="aiw-dream-preview-unresolved-wrap"' + (initialUnresolvedBannerHtml ? '' : ' hidden') + '>' + initialUnresolvedBannerHtml + '</div>' +
+            '<div class="aiw-dream-preview-sections" id="aiw-dream-preview-sections">' +
+              buildPreviewSectionsHtml(currentPreviewMode) +
+            '</div>' +
+            '<div class="aiw-dream-preview-footer">' +
+              '<button type="button" class="aiw-dream-preset-submit-btn aiw-dream-preview-copy-btn" id="aiw-dream-preview-copy-btn">' +
+                '<i class="fa-regular fa-copy" aria-hidden="true"></i>' +
+                '<span>复制预览内容</span>' +
+              '</button>' +
+            '</div>' +
+          '</div>';
+
+        var helpBtn = previewWrapEl.querySelector('#aiw-dream-preview-help-btn');
+        var varHelpBtn = previewWrapEl.querySelector('#aiw-dream-preview-var-help-btn');
+        var modeBtns = previewWrapEl.querySelectorAll('[data-preview-mode]');
+        var unresolvedWrapEl = previewWrapEl.querySelector('#aiw-dream-preview-unresolved-wrap');
+        var sectionsEl = previewWrapEl.querySelector('#aiw-dream-preview-sections');
+        var copyBtn = previewWrapEl.querySelector('#aiw-dream-preview-copy-btn');
+
+        function switchPreviewMode(nextMode) {
+          var normalizedMode = nextMode === 'raw' ? 'raw' : 'resolved';
+          if (normalizedMode === currentPreviewMode) return;
+          currentPreviewMode = normalizedMode;
+          modeBtns.forEach(function(btn) {
+            var matched = btn.getAttribute('data-preview-mode') === normalizedMode;
+            btn.classList.toggle('is-active', matched);
+            btn.setAttribute('aria-selected', matched ? 'true' : 'false');
+          });
+          if (unresolvedWrapEl) {
+            var nextBannerHtml = buildUnresolvedBannerHtml(currentPreviewMode);
+            unresolvedWrapEl.innerHTML = nextBannerHtml;
+            unresolvedWrapEl.hidden = !nextBannerHtml;
+          }
+          if (sectionsEl) {
+            sectionsEl.innerHTML = buildPreviewSectionsHtml(currentPreviewMode);
+          }
+        }
+
+        modeBtns.forEach(function(btn) {
+          btn.addEventListener('click', function() {
+            switchPreviewMode(btn.getAttribute('data-preview-mode'));
+          });
+        });
+
+        if (helpBtn) {
+          helpBtn.addEventListener('click', function() {
+            openDreamFinalPreviewHelpModal();
+          });
+        }
+        if (varHelpBtn) {
+          varHelpBtn.addEventListener('click', function() {
+            openDreamVariablePreviewHelpModal();
+          });
+        }
+        if (copyBtn) {
+          copyBtn.addEventListener('click', async function() {
+            var plainText = formatDreamPresetPreviewPlainText(previewData, currentPreviewMode);
+            if (!plainText) {
+              notifyToast('当前暂无有效提示词可复制');
+              return;
+            }
+            await copyTextSafely(plainText);
+          });
+        }
+      }
+
+      if (!targetPreviewPresetId || targetPreviewPresetId === previewBuiltinId) {
+        renderFinalPreviewUnavailable('内置的默认织梦预设不支持高级模式提示词预览');
+      } else if (S() && typeof S().getDreamNarrativePreset === 'function') {
+        S().getDreamNarrativePreset(targetPreviewPresetId, { storyId: storySession.id, storySession: storySession }).then(function(foundPreset) {
+          var liveWrap = layer.querySelector('#aiw-dream-preset-final-preview-wrap');
+          if (!liveWrap) return;
+          if (!foundPreset) {
+            renderFinalPreviewUnavailable('未找到该自定义预设');
+            return;
+          }
+          mountFinalPreviewUI(foundPreset);
+        }).catch(function(err) {
+          console.warn('[DreamPreset] load preset for final preview failed:', err);
+          if (opts.preset && opts.preset.id === targetPreviewPresetId && opts.preset.type === 'custom' && !opts.preset.isBuiltin) {
+            mountFinalPreviewUI(opts.preset);
+          } else {
+            renderFinalPreviewUnavailable('加载提示词预览失败，请返回重试');
+          }
+        });
+      } else if (opts.preset && opts.preset.id === targetPreviewPresetId && opts.preset.type === 'custom' && !opts.preset.isBuiltin) {
+        mountFinalPreviewUI(opts.preset);
+      } else {
+        renderFinalPreviewUnavailable('本地存储模块尚未就绪');
       }
     }
 

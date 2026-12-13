@@ -1788,7 +1788,7 @@
           '</button>' +
           '<button type="button" class="aiw-st-row" data-st-nav="presets">' +
             '<span class="aiw-st-row-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></span>' +
-            '<span class="aiw-st-row-label">预设</span>' +
+            '<span class="aiw-st-row-label">角色预设</span>' +
             '<span class="aiw-st-row-val">' + escapeHtml(presetSummary) + '</span>' +
             '<span class="aiw-st-row-arrow"><i class="fa-solid fa-angle-right"></i></span>' +
           '</button>' +
@@ -2165,9 +2165,9 @@
       : (
         '<div class="aiw-preset-empty">' +
           '<div class="aiw-preset-empty-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>' +
-          '<div class="aiw-preset-empty-title">还没有预设角色</div>' +
+          '<div class="aiw-preset-empty-title">还没有角色预设</div>' +
           '<div class="aiw-preset-empty-sub">创建不同性格与分工的 AI 角色，或从文件/文本导入提示词</div>' +
-          '<button type="button" class="aiw-st-btn-primary" id="aiw-pr-empty-create">新建第一个预设</button>' +
+          '<button type="button" class="aiw-st-btn-primary" id="aiw-pr-empty-create">新建第一个角色预设</button>' +
         '</div>'
       );
 
@@ -2176,7 +2176,7 @@
         '<button type="button" class="aiw-circle-btn" id="aiw-st-sub-back" aria-label="返回设置">' +
           '<i class="fa-solid fa-arrow-left"></i>' +
         '</button>' +
-        '<div class="aiw-st-topbar-title">预设</div>' +
+        '<div class="aiw-st-topbar-title">角色预设</div>' +
         '<button type="button" class="aiw-st-top-action" id="aiw-pr-new-btn"><i class="fa-solid fa-plus"></i> 新建</button>' +
       '</div>' +
 
@@ -2184,7 +2184,7 @@
         '<div class="aiw-pr-toolbar">' +
           '<span class="aiw-pr-count">共 ' + list.length + ' 个角色预设（独立持久化）</span>' +
           '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-pr-import-btn">' +
-            '<i class="fa-solid fa-file-import"></i> 导入预设' +
+            '<i class="fa-solid fa-file-import"></i> 导入角色预设' +
           '</button>' +
         '</div>' +
         '<div class="aiw-preset-list">' + cardsHtml + '</div>' +
@@ -2381,8 +2381,8 @@
           openExportPresetModal(preset);
         } else if (act === 'delete') {
           showConfirmModal(
-            '删除预设',
-            '确定要删除「' + preset.name + '」吗？此操作会从本地存储永久移除该预设。',
+            '删除角色预设',
+            '确定要删除「' + preset.name + '」吗？此操作会从本地存储永久移除该角色预设。',
             '确认删除',
             true,
             async function() {
@@ -2480,10 +2480,10 @@
 
     return (
       '<div class="aiw-st-topbar">' +
-        '<button type="button" class="aiw-circle-btn" id="aiw-st-sub-back" aria-label="返回预设列表">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-st-sub-back" aria-label="返回角色预设列表">' +
           '<i class="fa-solid fa-arrow-left"></i>' +
         '</button>' +
-        '<div class="aiw-st-topbar-title">' + (isEdit ? '编辑预设' : '新建预设') + '</div>' +
+        '<div class="aiw-st-topbar-title">' + (isEdit ? '编辑角色预设' : '新建角色预设') + '</div>' +
         '<button type="button" class="aiw-st-top-action" id="aiw-pe-save-top">保存</button>' +
       '</div>' +
 
@@ -2561,7 +2561,7 @@
         '</div>' +
 
         '<div class="aiw-st-bottom-bar">' +
-          '<button type="button" class="aiw-st-btn-primary aiw-st-btn-block" id="aiw-pe-save-btn">' + (isEdit ? '保存修改' : '创建并保存预设') + '</button>' +
+          '<button type="button" class="aiw-st-btn-primary aiw-st-btn-block" id="aiw-pe-save-btn">' + (isEdit ? '保存修改' : '创建并保存角色预设') + '</button>' +
         '</div>' +
       '</div>'
     );
@@ -2856,8 +2856,8 @@
           '</div>' +
           '<div class="aiw-st-row aiw-st-row-static">' +
             '<div class="aiw-st-row-col">' +
-              '<div class="aiw-st-row-label">新对话自动使用默认预设</div>' +
-              '<div class="aiw-st-row-desc">新建知屿对话时自动展示当前默认预设信息</div>' +
+              '<div class="aiw-st-row-label">新对话自动使用默认角色预设</div>' +
+              '<div class="aiw-st-row-desc">新建知屿对话时自动展示当前默认角色预设信息</div>' +
             '</div>' +
             '<label class="aiw-switch">' +
               '<input type="checkbox" id="aiw-gen-autopreset"' + (gen.autoUseDefaultPreset !== false ? ' checked' : '') + '>' +
