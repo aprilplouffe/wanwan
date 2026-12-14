@@ -88,7 +88,37 @@
     apiPresets: [],
     selectedApiPresetId: '',
     summaryTimelineExpandedIds: {},
-    onNavigateToChatMessage: null
+    onNavigateToChatMessage: null,
+    zhiyuPromptPresets: [],
+    zhiyuPromptPresetsStatus: 'idle',
+    zhiyuPromptPresetsError: '',
+    zhiyuPromptPresetsEpoch: 0,
+    zhiyuSelectedPresetId: '',
+    zhiyuPresetDetail: null,
+    zhiyuPresetDetailStatus: 'idle',
+    zhiyuPresetDetailError: '',
+    zhiyuPresetDetailEpoch: 0,
+    zhiyuPresetActivating: false,
+    zhiyuPresetActivateError: '',
+    zhiyuPresetCreateDraft: { name: '', description: '' },
+    zhiyuPresetCreating: false,
+    zhiyuPresetCreateEpoch: 0,
+    zhiyuEditInfoPresetId: '',
+    zhiyuEditInfoPreset: null,
+    zhiyuEditInfoInitial: { name: '', description: '' },
+    zhiyuEditInfoDraft: { name: '', description: '' },
+    zhiyuEditInfoStatus: 'idle',
+    zhiyuEditInfoError: '',
+    zhiyuEditInfoSaving: false,
+    zhiyuEditInfoEpoch: 0,
+    zhiyuEditorPresetId: '',
+    zhiyuEditorInitialMode: 'simple',
+    zhiyuEditorModuleId: '',
+    zhiyuEditorEntryId: '',
+    zhiyuEditorHighlightEntryId: '',
+    zhiyuEditorDeletedUndoPayload: null,
+    zhiyuEditorEpoch: 0,
+    zhiyuEditorCleanup: null
   };
 
   function S() {
@@ -109,6 +139,17 @@
 
   function Mgr() {
     return global.AiWorkspaceMemoryManager;
+  }
+
+  function ZPE() {
+    return global.AiWorkspaceZhiyuPresetEditor || null;
+  }
+
+  function runZhiyuEditorCleanup() {
+    if (typeof _ctx.zhiyuEditorCleanup === 'function') {
+      try { _ctx.zhiyuEditorCleanup(); } catch (_err) {}
+    }
+    _ctx.zhiyuEditorCleanup = null;
   }
 
   function escapeHtml(str) {
@@ -322,6 +363,29 @@
     _ctx.viewStack = [];
     _ctx.summaryApiPanelOpen = false;
     _ctx.summaryTimelineExpandedIds = {};
+    _ctx.zhiyuPromptPresetsEpoch = (_ctx.zhiyuPromptPresetsEpoch || 0) + 1;
+    _ctx.zhiyuPresetDetailEpoch = (_ctx.zhiyuPresetDetailEpoch || 0) + 1;
+    _ctx.zhiyuPresetActivating = false;
+    _ctx.zhiyuPresetActivateError = '';
+    _ctx.zhiyuPresetCreateDraft = { name: '', description: '' };
+    _ctx.zhiyuPresetCreating = false;
+    _ctx.zhiyuPresetCreateEpoch = (_ctx.zhiyuPresetCreateEpoch || 0) + 1;
+    _ctx.zhiyuEditInfoPresetId = '';
+    _ctx.zhiyuEditInfoPreset = null;
+    _ctx.zhiyuEditInfoInitial = { name: '', description: '' };
+    _ctx.zhiyuEditInfoDraft = { name: '', description: '' };
+    _ctx.zhiyuEditInfoStatus = 'idle';
+    _ctx.zhiyuEditInfoError = '';
+    _ctx.zhiyuEditInfoSaving = false;
+    _ctx.zhiyuEditInfoEpoch = (_ctx.zhiyuEditInfoEpoch || 0) + 1;
+    runZhiyuEditorCleanup();
+    _ctx.zhiyuEditorPresetId = '';
+    _ctx.zhiyuEditorInitialMode = 'simple';
+    _ctx.zhiyuEditorModuleId = '';
+    _ctx.zhiyuEditorEntryId = '';
+    _ctx.zhiyuEditorHighlightEntryId = '';
+    _ctx.zhiyuEditorDeletedUndoPayload = null;
+    _ctx.zhiyuEditorEpoch = (_ctx.zhiyuEditorEpoch || 0) + 1;
     clearExpiredArchivePreviewState();
     notifyWorkspaceStateChanged();
   }
@@ -1796,6 +1860,11 @@
             '<span class="aiw-st-row-icon"><i class="fa-solid fa-book-open"></i></span>' +
             '<span class="aiw-st-row-label">世界书</span>' +
             '<span class="aiw-st-row-val">' + escapeHtml(wbSummary) + '</span>' +
+            '<span class="aiw-st-row-arrow"><i class="fa-solid fa-angle-right"></i></span>' +
+          '</button>' +
+          '<button type="button" class="aiw-st-row" data-st-nav="zhiyu-presets">' +
+            '<span class="aiw-st-row-icon"><i class="fa-solid fa-sliders"></i></span>' +
+            '<span class="aiw-st-row-label">预设</span>' +
             '<span class="aiw-st-row-arrow"><i class="fa-solid fa-angle-right"></i></span>' +
           '</button>' +
           '<button type="button" class="aiw-st-row" data-st-nav="memory">' +
@@ -7555,6 +7624,7 @@
 
   // ===== 导航栈管理 =====
   function pushView(viewName) {
+    runZhiyuEditorCleanup();
     clearExpiredArchivePreviewState();
     _ctx.summaryApiPanelOpen = false;
     _ctx.viewStack.push(viewName);
@@ -7570,12 +7640,87 @@
         }
       }).catch(function() {});
     }
+    if (viewName === 'zhiyu-presets') {
+      loadZhiyuPromptPresets({ skipInitialRender: true });
+    } else if (viewName === 'zhiyu-preset-detail') {
+      loadZhiyuPresetDetail(_ctx.zhiyuSelectedPresetId, { skipInitialRender: true });
+    } else if (viewName === 'zhiyu-preset-create') {
+      _ctx.zhiyuPresetCreateDraft = { name: '', description: '' };
+      _ctx.zhiyuPresetCreating = false;
+      _ctx.zhiyuPresetCreateEpoch = (_ctx.zhiyuPresetCreateEpoch || 0) + 1;
+    } else if (viewName === 'zhiyu-preset-edit-info') {
+      loadZhiyuPresetForEditInfo(_ctx.zhiyuEditInfoPresetId, { skipInitialRender: true });
+    } else if (
+      viewName === 'zhiyu-preset-editor' ||
+      viewName === 'zhiyu-preset-module-create' ||
+      viewName === 'zhiyu-preset-module-edit' ||
+      viewName === 'zhiyu-preset-module-detail' ||
+      viewName === 'zhiyu-preset-module-entry-create' ||
+      viewName === 'zhiyu-preset-module-entry-detail' ||
+      viewName === 'zhiyu-preset-module-entry-edit' ||
+      viewName === 'zhiyu-preset-module-entry-injection' ||
+      viewName === 'zhiyu-preset-module-entry-priority' ||
+      viewName === 'zhiyu-preset-final-preview'
+    ) {
+      _ctx.zhiyuEditorEpoch = (_ctx.zhiyuEditorEpoch || 0) + 1;
+    }
     renderCurrentView();
   }
 
   function popView() {
+    runZhiyuEditorCleanup();
     clearExpiredArchivePreviewState();
     _ctx.summaryApiPanelOpen = false;
+    var poppedView = _ctx.viewStack[_ctx.viewStack.length - 1] || '';
+    if (poppedView === 'zhiyu-preset-detail') {
+      _ctx.zhiyuPresetDetailEpoch = (_ctx.zhiyuPresetDetailEpoch || 0) + 1;
+      _ctx.zhiyuPresetActivating = false;
+      _ctx.zhiyuPresetActivateError = '';
+    } else if (poppedView === 'zhiyu-preset-create') {
+      _ctx.zhiyuPresetCreateDraft = { name: '', description: '' };
+      _ctx.zhiyuPresetCreating = false;
+      _ctx.zhiyuPresetCreateEpoch = (_ctx.zhiyuPresetCreateEpoch || 0) + 1;
+    } else if (poppedView === 'zhiyu-preset-edit-info') {
+      _ctx.zhiyuEditInfoEpoch = (_ctx.zhiyuEditInfoEpoch || 0) + 1;
+      _ctx.zhiyuEditInfoSaving = false;
+      _ctx.zhiyuEditInfoPreset = null;
+      _ctx.zhiyuEditInfoInitial = { name: '', description: '' };
+      _ctx.zhiyuEditInfoDraft = { name: '', description: '' };
+      _ctx.zhiyuEditInfoError = '';
+    } else if (poppedView === 'zhiyu-preset-editor') {
+      _ctx.zhiyuEditorEpoch = (_ctx.zhiyuEditorEpoch || 0) + 1;
+      _ctx.zhiyuEditorInitialMode = 'simple';
+      _ctx.zhiyuEditorModuleId = '';
+      _ctx.zhiyuEditorEntryId = '';
+      _ctx.zhiyuEditorHighlightEntryId = '';
+      _ctx.zhiyuEditorDeletedUndoPayload = null;
+    } else if (poppedView === 'zhiyu-preset-module-detail' || poppedView === 'zhiyu-preset-module-create') {
+      _ctx.zhiyuEditorEpoch = (_ctx.zhiyuEditorEpoch || 0) + 1;
+      _ctx.zhiyuEditorModuleId = '';
+      _ctx.zhiyuEditorEntryId = '';
+      _ctx.zhiyuEditorHighlightEntryId = '';
+      _ctx.zhiyuEditorDeletedUndoPayload = null;
+      _ctx.zhiyuEditorInitialMode = 'advanced';
+    } else if (
+      poppedView === 'zhiyu-preset-module-edit' ||
+      poppedView === 'zhiyu-preset-module-entry-create' ||
+      poppedView === 'zhiyu-preset-module-entry-detail'
+    ) {
+      _ctx.zhiyuEditorEpoch = (_ctx.zhiyuEditorEpoch || 0) + 1;
+      _ctx.zhiyuEditorEntryId = '';
+      _ctx.zhiyuEditorInitialMode = 'advanced';
+    } else if (
+      poppedView === 'zhiyu-preset-module-entry-edit' ||
+      poppedView === 'zhiyu-preset-module-entry-injection' ||
+      poppedView === 'zhiyu-preset-module-entry-priority'
+    ) {
+      _ctx.zhiyuEditorEpoch = (_ctx.zhiyuEditorEpoch || 0) + 1;
+      _ctx.zhiyuEditorInitialMode = 'advanced';
+    } else if (poppedView === 'zhiyu-preset-final-preview') {
+      _ctx.zhiyuEditorEpoch = (_ctx.zhiyuEditorEpoch || 0) + 1;
+    } else if (poppedView === 'zhiyu-presets') {
+      _ctx.zhiyuPromptPresetsEpoch = (_ctx.zhiyuPromptPresetsEpoch || 0) + 1;
+    }
     if (_ctx.viewStack.length <= 1) {
       closeLayer();
       return;
@@ -8602,9 +8747,1550 @@
     bindFavoritesItemEvents(layer);
   }
 
+  function loadZhiyuPromptPresets(options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    _ctx.zhiyuPromptPresetsEpoch = (_ctx.zhiyuPromptPresetsEpoch || 0) + 1;
+    var reqEpoch = _ctx.zhiyuPromptPresetsEpoch;
+    var store = S();
+
+    if (!store || typeof store.listZhiyuPromptPresets !== 'function') {
+      _ctx.zhiyuPromptPresetsStatus = 'error';
+      _ctx.zhiyuPromptPresetsError = '预设存储接口暂不可用，请刷新页面后重试。';
+      if (!opts.skipInitialRender && (_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-presets') {
+        renderCurrentView();
+      }
+      return;
+    }
+
+    _ctx.zhiyuPromptPresetsStatus = 'loading';
+    _ctx.zhiyuPromptPresetsError = '';
+    if (!opts.skipInitialRender && (_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-presets') {
+      renderCurrentView();
+    }
+
+    Promise.resolve().then(function() {
+      return store.listZhiyuPromptPresets();
+    }).then(function(list) {
+      if (reqEpoch !== _ctx.zhiyuPromptPresetsEpoch) return;
+      if (!Array.isArray(list) || !list.length) {
+        _ctx.zhiyuPromptPresetsStatus = 'error';
+        _ctx.zhiyuPromptPresetsError = '预设列表数据异常，未能获取到有效预设。';
+      } else {
+        _ctx.zhiyuPromptPresets = list;
+        _ctx.zhiyuPromptPresetsStatus = 'ready';
+        _ctx.zhiyuPromptPresetsError = '';
+      }
+      if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-presets') {
+        renderCurrentView();
+      }
+    }).catch(function(err) {
+      if (reqEpoch !== _ctx.zhiyuPromptPresetsEpoch) return;
+      console.warn('[ZhiyuPreset] load list failed:', err);
+      _ctx.zhiyuPromptPresetsStatus = 'error';
+      _ctx.zhiyuPromptPresetsError = (err && err.message)
+        ? String(err.message)
+        : '读取预设列表失败，请稍后重试。';
+      if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-presets') {
+        renderCurrentView();
+      }
+    });
+  }
+
+  function renderZhiyuPresetListCardHtml(preset) {
+    if (!preset) return '';
+    var isBuiltin = preset.type === 'builtin' || preset.isBuiltin === true;
+    var isActive = !!preset.isActive;
+    var nameText = String(preset.name || (isBuiltin ? '默认知屿预设' : '未命名预设'));
+    var descText = String(preset.description || '').trim();
+    var descHtml = descText
+      ? '<div class="aiw-dream-active-preset-desc">' + escapeHtml(descText) + '</div>'
+      : '<div class="aiw-dream-active-preset-desc is-empty">暂无简介</div>';
+    var statusHtml = isActive
+      ? '<span class="aiw-dream-active-preset-status">使用中</span>'
+      : '';
+    var typeTagHtml = isBuiltin
+      ? '<span class="aiw-dream-preset-type-tag">内置预设</span>'
+      : '<span class="aiw-dream-preset-type-tag is-custom">自定义预设</span>';
+    var iconClass = isBuiltin ? 'fa-solid fa-sliders' : 'fa-solid fa-wand-magic-sparkles';
+
+    return (
+      '<button type="button" class="aiw-st-card aiw-st-pad aiw-dream-preset-item-card" data-zhiyu-preset-id="' + escapeHtml(String(preset.id || '')) + '">' +
+        '<div class="aiw-dream-preset-item-main">' +
+          '<span class="aiw-dream-active-preset-icon" aria-hidden="true"><i class="' + iconClass + '"></i></span>' +
+          '<div class="aiw-dream-preset-item-info">' +
+            '<div class="aiw-dream-active-preset-title-row">' +
+              '<span class="aiw-dream-active-preset-name">' + escapeHtml(nameText) + '</span>' +
+              statusHtml +
+              typeTagHtml +
+            '</div>' +
+            descHtml +
+          '</div>' +
+        '</div>' +
+        '<span class="aiw-dream-preset-item-arrow" aria-hidden="true"><i class="fa-solid fa-angle-right"></i></span>' +
+      '</button>'
+    );
+  }
+
+  function renderZhiyuPresetsCenterHtml() {
+    var listHtml = '';
+    if (_ctx.zhiyuPromptPresetsStatus === 'error') {
+      listHtml =
+        '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-center-empty" role="alert">' +
+          '<span class="aiw-dream-preset-center-icon" aria-hidden="true"><i class="fa-solid fa-circle-exclamation"></i></span>' +
+          '<div class="aiw-dream-preset-center-slogan">预设列表读取失败</div>' +
+          '<div class="aiw-dream-active-preset-desc">' + escapeHtml(_ctx.zhiyuPromptPresetsError || '读取本地预设数据失败，请稍后重试。') + '</div>' +
+          '<button type="button" class="aiw-st-btn-secondary" id="aiw-zhiyu-preset-retry-btn">重新加载</button>' +
+        '</div>';
+    } else if (_ctx.zhiyuPromptPresetsStatus === 'ready' && Array.isArray(_ctx.zhiyuPromptPresets) && _ctx.zhiyuPromptPresets.length > 0) {
+      listHtml = _ctx.zhiyuPromptPresets.map(renderZhiyuPresetListCardHtml).join('');
+    } else {
+      listHtml =
+        '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-center-empty">' +
+          '<div class="aiw-dream-preset-center-slogan">正在加载预设列表…</div>' +
+        '</div>';
+    }
+
+    return (
+      '<div class="aiw-st-topbar">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-st-sub-back" aria-label="返回设置">' +
+          '<i class="fa-solid fa-arrow-left"></i>' +
+        '</button>' +
+        '<div class="aiw-st-topbar-title">预设中心</div>' +
+        '<div class="aiw-st-topbar-spacer"></div>' +
+      '</div>' +
+      '<div class="aiw-st-scroll">' +
+        '<div class="aiw-dream-preset-center-intro">为每一次对话，定制独一无二的表达与规则。</div>' +
+        '<div class="aiw-st-group-title">我的预设</div>' +
+        '<div class="aiw-dream-preset-list" id="aiw-zhiyu-preset-list">' +
+          listHtml +
+        '</div>' +
+        '<div class="aiw-dream-preset-create-wrap">' +
+          '<button type="button" class="aiw-dream-preset-create-btn" id="aiw-zhiyu-preset-create-btn">' +
+            '<span>＋ 创建新预设</span>' +
+          '</button>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function bindZhiyuPresetsCenterEvents(layer) {
+    if (!layer) return;
+    var retryBtn = layer.querySelector('#aiw-zhiyu-preset-retry-btn');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', function() {
+        loadZhiyuPromptPresets();
+      });
+    }
+    var createBtn = layer.querySelector('#aiw-zhiyu-preset-create-btn');
+    if (createBtn) {
+      createBtn.addEventListener('click', function() {
+        pushView('zhiyu-preset-create');
+      });
+    }
+    layer.querySelectorAll('[data-zhiyu-preset-id]').forEach(function(cardBtn) {
+      cardBtn.addEventListener('click', function() {
+        var targetId = String(cardBtn.getAttribute('data-zhiyu-preset-id') || '').trim();
+        if (!targetId) return;
+        _ctx.zhiyuSelectedPresetId = targetId;
+        pushView('zhiyu-preset-detail');
+      });
+    });
+  }
+
+  var ZHIYU_PRESET_CREATE_NAME_MAX = 30;
+  var ZHIYU_PRESET_CREATE_DESC_MAX = 200;
+
+  function validateZhiyuPresetCreateInput(rawName, rawDesc) {
+    var name = String(rawName == null ? '' : rawName).trim();
+    var description = String(rawDesc == null ? '' : rawDesc).trim();
+    if (!name) {
+      return {
+        valid: false,
+        field: 'name',
+        code: 'EMPTY_NAME',
+        message: '请输入预设名称，不能留空或仅填写空格'
+      };
+    }
+    if (name.length > ZHIYU_PRESET_CREATE_NAME_MAX) {
+      return {
+        valid: false,
+        field: 'name',
+        code: 'NAME_TOO_LONG',
+        message: '预设名称最多 ' + ZHIYU_PRESET_CREATE_NAME_MAX + ' 个字符'
+      };
+    }
+    if (description.length > ZHIYU_PRESET_CREATE_DESC_MAX) {
+      return {
+        valid: false,
+        field: 'description',
+        code: 'DESC_TOO_LONG',
+        message: '预设简介最多 ' + ZHIYU_PRESET_CREATE_DESC_MAX + ' 个字符'
+      };
+    }
+    return {
+      valid: true,
+      name: name,
+      description: description
+    };
+  }
+
+  function hasZhiyuPresetCreateUnsavedChanges(layer) {
+    var nameVal = '';
+    var descVal = '';
+    var nameInput = layer ? layer.querySelector('#aiw-zhiyu-preset-name-input') : null;
+    var descInput = layer ? layer.querySelector('#aiw-zhiyu-preset-desc-input') : null;
+    if (nameInput || descInput) {
+      nameVal = nameInput ? String(nameInput.value || '') : '';
+      descVal = descInput ? String(descInput.value || '') : '';
+    } else if (_ctx.zhiyuPresetCreateDraft && typeof _ctx.zhiyuPresetCreateDraft === 'object') {
+      nameVal = String(_ctx.zhiyuPresetCreateDraft.name || '');
+      descVal = String(_ctx.zhiyuPresetCreateDraft.description || '');
+    }
+    return nameVal.length > 0 || descVal.length > 0;
+  }
+
+  function renderZhiyuPresetCreateHtml() {
+    var draft = _ctx.zhiyuPresetCreateDraft && typeof _ctx.zhiyuPresetCreateDraft === 'object'
+      ? _ctx.zhiyuPresetCreateDraft
+      : { name: '', description: '' };
+    var initName = String(draft.name == null ? '' : draft.name).slice(0, ZHIYU_PRESET_CREATE_NAME_MAX);
+    var initDesc = String(draft.description == null ? '' : draft.description).slice(0, ZHIYU_PRESET_CREATE_DESC_MAX);
+    var initValid = validateZhiyuPresetCreateInput(initName, initDesc).valid;
+    var isCreating = !!_ctx.zhiyuPresetCreating;
+    var submitDisabled = isCreating || !initValid;
+    var submitText = isCreating ? '正在创建…' : '创建预设';
+
+    return (
+      '<div class="aiw-st-topbar">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-zhiyu-preset-create-back" aria-label="返回预设中心">' +
+          '<i class="fa-solid fa-arrow-left"></i>' +
+        '</button>' +
+        '<div class="aiw-st-topbar-title">创建预设</div>' +
+        '<div class="aiw-st-topbar-spacer"></div>' +
+      '</div>' +
+      '<div class="aiw-st-scroll">' +
+        '<div id="aiw-zhiyu-preset-create-wrap">' +
+          '<form class="aiw-dream-preset-create-form" id="aiw-zhiyu-preset-create-form" novalidate>' +
+            '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-form-card">' +
+              '<div class="aiw-dream-preset-field">' +
+                '<div class="aiw-dream-preset-label-row">' +
+                  '<label class="aiw-dream-preset-label" for="aiw-zhiyu-preset-name-input">' +
+                    '预设名称 <span class="aiw-dream-preset-required" aria-hidden="true">*</span>' +
+                  '</label>' +
+                  '<span class="aiw-dream-preset-counter" id="aiw-zhiyu-preset-name-count">' + initName.length + ' / ' + ZHIYU_PRESET_CREATE_NAME_MAX + '</span>' +
+                '</div>' +
+                '<input type="text" class="aiw-field-input aiw-dream-preset-input" id="aiw-zhiyu-preset-name-input" maxlength="' + ZHIYU_PRESET_CREATE_NAME_MAX + '" autocomplete="off" placeholder="给你的预设起个名字" value="' + escapeHtml(initName) + '" />' +
+                '<div class="aiw-dream-preset-error" id="aiw-zhiyu-preset-name-error" role="alert" hidden></div>' +
+              '</div>' +
+              '<div class="aiw-dream-preset-field">' +
+                '<div class="aiw-dream-preset-label-row">' +
+                  '<label class="aiw-dream-preset-label" for="aiw-zhiyu-preset-desc-input">' +
+                    '预设简介 <span class="aiw-dream-preset-optional">选填</span>' +
+                  '</label>' +
+                  '<span class="aiw-dream-preset-counter" id="aiw-zhiyu-preset-desc-count">' + initDesc.length + ' / ' + ZHIYU_PRESET_CREATE_DESC_MAX + '</span>' +
+                '</div>' +
+                '<textarea class="aiw-field-input aiw-dream-preset-textarea" id="aiw-zhiyu-preset-desc-input" maxlength="' + ZHIYU_PRESET_CREATE_DESC_MAX + '" rows="4" placeholder="简单介绍这个预设的风格与特色">' + escapeHtml(initDesc) + '</textarea>' +
+                '<div class="aiw-dream-preset-error" id="aiw-zhiyu-preset-desc-error" role="alert" hidden></div>' +
+              '</div>' +
+              '<div class="aiw-dream-preset-form-error" id="aiw-zhiyu-preset-form-error" role="alert" hidden></div>' +
+            '</div>' +
+            '<div class="aiw-dream-preset-submit-wrap">' +
+              '<button type="submit" class="aiw-dream-preset-submit-btn" id="aiw-zhiyu-preset-submit-btn"' + (submitDisabled ? ' disabled aria-disabled="true"' : '') + '>' + submitText + '</button>' +
+            '</div>' +
+          '</form>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function bindZhiyuPresetCreateEvents(layer) {
+    if (!layer) return;
+    var formEl = layer.querySelector('#aiw-zhiyu-preset-create-form');
+    var nameInput = layer.querySelector('#aiw-zhiyu-preset-name-input');
+    var descInput = layer.querySelector('#aiw-zhiyu-preset-desc-input');
+    var nameCountEl = layer.querySelector('#aiw-zhiyu-preset-name-count');
+    var descCountEl = layer.querySelector('#aiw-zhiyu-preset-desc-count');
+    var nameErrorEl = layer.querySelector('#aiw-zhiyu-preset-name-error');
+    var descErrorEl = layer.querySelector('#aiw-zhiyu-preset-desc-error');
+    var formErrorEl = layer.querySelector('#aiw-zhiyu-preset-form-error');
+    var submitBtn = layer.querySelector('#aiw-zhiyu-preset-submit-btn');
+    var backBtn = layer.querySelector('#aiw-zhiyu-preset-create-back');
+
+    function syncSubmitButtonState() {
+      if (!submitBtn) return;
+      var curName = nameInput ? String(nameInput.value || '') : '';
+      var curDesc = descInput ? String(descInput.value || '') : '';
+      var isValid = validateZhiyuPresetCreateInput(curName, curDesc).valid;
+      var shouldDisable = !!_ctx.zhiyuPresetCreating || !isValid;
+      submitBtn.disabled = shouldDisable;
+      if (shouldDisable) {
+        submitBtn.setAttribute('aria-disabled', 'true');
+      } else if (typeof submitBtn.removeAttribute === 'function') {
+        submitBtn.removeAttribute('aria-disabled');
+      }
+      submitBtn.textContent = _ctx.zhiyuPresetCreating ? '正在创建…' : '创建预设';
+    }
+
+    function clearNameError() {
+      if (nameErrorEl) {
+        nameErrorEl.textContent = '';
+        nameErrorEl.hidden = true;
+      }
+      if (nameInput) {
+        nameInput.classList.remove('is-invalid');
+      }
+    }
+
+    function showNameError(msg) {
+      if (nameErrorEl) {
+        nameErrorEl.textContent = String(msg || '请输入预设名称');
+        nameErrorEl.hidden = false;
+      }
+      if (nameInput) {
+        nameInput.classList.add('is-invalid');
+      }
+    }
+
+    function clearDescError() {
+      if (descErrorEl) {
+        descErrorEl.textContent = '';
+        descErrorEl.hidden = true;
+      }
+      if (descInput) {
+        descInput.classList.remove('is-invalid');
+      }
+    }
+
+    function showDescError(msg) {
+      if (descErrorEl) {
+        descErrorEl.textContent = String(msg || '预设简介字数超出限制');
+        descErrorEl.hidden = false;
+      }
+      if (descInput) {
+        descInput.classList.add('is-invalid');
+      }
+    }
+
+    function clearFormError() {
+      if (formErrorEl) {
+        formErrorEl.textContent = '';
+        formErrorEl.hidden = true;
+      }
+    }
+
+    function showFormError(msg) {
+      if (formErrorEl) {
+        formErrorEl.textContent = String(msg || '创建预设失败，请稍后重试');
+        formErrorEl.hidden = false;
+      }
+    }
+
+    if (nameInput) {
+      nameInput.addEventListener('input', function() {
+        var val = String(nameInput.value == null ? '' : nameInput.value);
+        if (val.length > ZHIYU_PRESET_CREATE_NAME_MAX) {
+          val = val.slice(0, ZHIYU_PRESET_CREATE_NAME_MAX);
+          nameInput.value = val;
+        }
+        _ctx.zhiyuPresetCreateDraft = {
+          name: val,
+          description: descInput ? String(descInput.value || '') : ''
+        };
+        if (nameCountEl) {
+          nameCountEl.textContent = val.length + ' / ' + ZHIYU_PRESET_CREATE_NAME_MAX;
+        }
+        clearFormError();
+        if (val.length > 0 && !val.trim()) {
+          showNameError('请输入预设名称，不能留空或仅填写空格');
+        } else {
+          clearNameError();
+        }
+        syncSubmitButtonState();
+      });
+
+      nameInput.addEventListener('blur', function() {
+        var val = String(nameInput.value == null ? '' : nameInput.value);
+        if (!val.trim()) {
+          showNameError('请输入预设名称，不能留空或仅填写空格');
+        }
+        syncSubmitButtonState();
+      });
+    }
+
+    if (descInput) {
+      descInput.addEventListener('input', function() {
+        var val = String(descInput.value == null ? '' : descInput.value);
+        if (val.length > ZHIYU_PRESET_CREATE_DESC_MAX) {
+          val = val.slice(0, ZHIYU_PRESET_CREATE_DESC_MAX);
+          descInput.value = val;
+        }
+        _ctx.zhiyuPresetCreateDraft = {
+          name: nameInput ? String(nameInput.value || '') : '',
+          description: val
+        };
+        if (descCountEl) {
+          descCountEl.textContent = val.length + ' / ' + ZHIYU_PRESET_CREATE_DESC_MAX;
+        }
+        clearDescError();
+        clearFormError();
+        syncSubmitButtonState();
+      });
+    }
+
+    if (formEl) {
+      formEl.addEventListener('submit', function(ev) {
+        ev.preventDefault();
+        if (_ctx.zhiyuPresetCreating) return;
+        clearNameError();
+        clearDescError();
+        clearFormError();
+
+        var rawName = nameInput ? String(nameInput.value || '') : '';
+        var rawDesc = descInput ? String(descInput.value || '') : '';
+        var check = validateZhiyuPresetCreateInput(rawName, rawDesc);
+        if (!check.valid) {
+          if (check.field === 'name') {
+            showNameError(check.message);
+          } else if (check.field === 'description') {
+            showDescError(check.message);
+          }
+          syncSubmitButtonState();
+          return;
+        }
+
+        var store = S();
+        if (!store || typeof store.createZhiyuPromptPreset !== 'function') {
+          var noStoreMsg = '预设存储接口暂不可用，请刷新页面后重试';
+          showFormError(noStoreMsg);
+          notifyToast(noStoreMsg);
+          return;
+        }
+
+        var reqEpoch = _ctx.zhiyuPresetCreateEpoch;
+        _ctx.zhiyuPresetCreating = true;
+        if (nameInput) nameInput.disabled = true;
+        if (descInput) descInput.disabled = true;
+        syncSubmitButtonState();
+
+        Promise.resolve().then(function() {
+          return store.createZhiyuPromptPreset({
+            name: check.name,
+            description: check.description
+          });
+        }).then(function(created) {
+          if (reqEpoch !== _ctx.zhiyuPresetCreateEpoch) return;
+          _ctx.zhiyuPresetCreating = false;
+          _ctx.zhiyuPresetCreateDraft = { name: '', description: '' };
+
+          var refreshPromise = (typeof store.listZhiyuPromptPresets === 'function')
+            ? Promise.resolve().then(function() { return store.listZhiyuPromptPresets(); })
+            : Promise.resolve(null);
+
+          return refreshPromise.then(function(freshList) {
+            if (Array.isArray(freshList) && freshList.length > 0) {
+              _ctx.zhiyuPromptPresets = freshList;
+              _ctx.zhiyuPromptPresetsStatus = 'ready';
+              _ctx.zhiyuPromptPresetsError = '';
+            }
+            if (reqEpoch !== _ctx.zhiyuPresetCreateEpoch) return;
+            notifyToast('已创建预设「' + (created && created.name ? created.name : check.name) + '」');
+            if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-preset-create') {
+              popView();
+            }
+          }).catch(function() {
+            if (reqEpoch !== _ctx.zhiyuPresetCreateEpoch) return;
+            notifyToast('已创建预设「' + (created && created.name ? created.name : check.name) + '」');
+            if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-preset-create') {
+              popView();
+              loadZhiyuPromptPresets();
+            }
+          });
+        }).catch(function(err) {
+          console.warn('[ZhiyuPreset] create failed:', err);
+          if (reqEpoch !== _ctx.zhiyuPresetCreateEpoch) return;
+          _ctx.zhiyuPresetCreating = false;
+          if (nameInput) nameInput.disabled = false;
+          if (descInput) descInput.disabled = false;
+          syncSubmitButtonState();
+
+          var errMsg = (err && err.message) ? String(err.message) : '创建预设失败，请稍后重试';
+          if (err && (err.code === 'EMPTY_NAME' || err.code === 'NAME_TOO_LONG')) {
+            showNameError(errMsg);
+          } else if (err && err.code === 'DESC_TOO_LONG') {
+            showDescError(errMsg);
+          } else {
+            showFormError(errMsg);
+          }
+          notifyToast(errMsg);
+        });
+      });
+    }
+
+    if (backBtn) {
+      backBtn.addEventListener('click', function() {
+        if (_ctx.zhiyuPresetCreating) return;
+        if (hasZhiyuPresetCreateUnsavedChanges(layer)) {
+          showConfirmModal(
+            '放弃未保存的内容？',
+            '当前新建预设尚未保存，离开后填写内容将不会保留。',
+            '放弃离开',
+            true,
+            function() {
+              _ctx.zhiyuPresetCreateDraft = { name: '', description: '' };
+              popView();
+            }
+          );
+          return;
+        }
+        _ctx.zhiyuPresetCreateDraft = { name: '', description: '' };
+        popView();
+      });
+    }
+
+    syncSubmitButtonState();
+  }
+
+  function loadZhiyuPresetDetail(presetId, options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    _ctx.zhiyuPresetDetailEpoch = (_ctx.zhiyuPresetDetailEpoch || 0) + 1;
+    var reqEpoch = _ctx.zhiyuPresetDetailEpoch;
+    var targetId = String(presetId || '').trim();
+    _ctx.zhiyuSelectedPresetId = targetId;
+    _ctx.zhiyuPresetDetail = null;
+    _ctx.zhiyuPresetActivating = false;
+    _ctx.zhiyuPresetActivateError = '';
+
+    if (!targetId) {
+      _ctx.zhiyuPresetDetailStatus = 'not-found';
+      _ctx.zhiyuPresetDetailError = '';
+      if (!opts.skipInitialRender && (_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-preset-detail') {
+        renderCurrentView();
+      }
+      return;
+    }
+
+    var store = S();
+    if (!store || typeof store.getZhiyuPromptPreset !== 'function') {
+      _ctx.zhiyuPresetDetailStatus = 'error';
+      _ctx.zhiyuPresetDetailError = '预设存储接口暂不可用，请刷新页面后重试。';
+      if (!opts.skipInitialRender && (_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-preset-detail') {
+        renderCurrentView();
+      }
+      return;
+    }
+
+    _ctx.zhiyuPresetDetailStatus = 'loading';
+    _ctx.zhiyuPresetDetailError = '';
+    if (!opts.skipInitialRender && (_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-preset-detail') {
+      renderCurrentView();
+    }
+
+    Promise.resolve().then(function() {
+      return store.getZhiyuPromptPreset(targetId);
+    }).then(function(foundPreset) {
+      if (reqEpoch !== _ctx.zhiyuPresetDetailEpoch) return;
+      if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') !== 'zhiyu-preset-detail') return;
+      if (_ctx.zhiyuSelectedPresetId !== targetId) return;
+
+      if (!foundPreset || typeof foundPreset !== 'object') {
+        _ctx.zhiyuPresetDetail = null;
+        _ctx.zhiyuPresetDetailStatus = 'not-found';
+        _ctx.zhiyuPresetDetailError = '';
+      } else {
+        _ctx.zhiyuPresetDetail = foundPreset;
+        _ctx.zhiyuPresetDetailStatus = 'ready';
+        _ctx.zhiyuPresetDetailError = '';
+      }
+      renderCurrentView();
+    }).catch(function(err) {
+      if (reqEpoch !== _ctx.zhiyuPresetDetailEpoch) return;
+      if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') !== 'zhiyu-preset-detail') return;
+      if (_ctx.zhiyuSelectedPresetId !== targetId) return;
+
+      console.warn('[ZhiyuPreset] load detail failed:', err);
+      _ctx.zhiyuPresetDetail = null;
+      _ctx.zhiyuPresetDetailStatus = 'error';
+      _ctx.zhiyuPresetDetailError = (err && err.message)
+        ? String(err.message)
+        : '读取预设详情失败，请稍后重试。';
+      renderCurrentView();
+    });
+  }
+
+  function renderZhiyuPresetDetailCardHtml(preset) {
+    if (!preset) {
+      return (
+        '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-center-empty">' +
+          '<span class="aiw-dream-preset-center-icon" aria-hidden="true"><i class="fa-solid fa-circle-exclamation"></i></span>' +
+          '<div class="aiw-dream-preset-center-slogan">未找到该预设信息</div>' +
+        '</div>'
+      );
+    }
+    var isBuiltin = preset.type === 'builtin' || preset.isBuiltin === true;
+    var isActive = !!preset.isActive;
+    var nameText = String(preset.name || (isBuiltin ? '默认知屿预设' : '未命名预设'));
+    var descText = String(preset.description || '').trim();
+    var iconClass = isBuiltin ? 'fa-solid fa-sliders' : 'fa-solid fa-wand-magic-sparkles';
+    var typeTagHtml = isBuiltin
+      ? '<span class="aiw-dream-preset-type-tag">内置预设</span>'
+      : '<span class="aiw-dream-preset-type-tag is-custom">自定义预设</span>';
+    var statusTagHtml = isActive
+      ? '<span class="aiw-dream-active-preset-status">使用中</span>'
+      : '<span class="aiw-dream-preset-status-inactive">未启用</span>';
+    var descHtml = descText
+      ? '<div class="aiw-dream-preset-detail-desc">' + escapeHtml(descText) + '</div>'
+      : '<div class="aiw-dream-preset-detail-desc is-empty">暂无简介</div>';
+    var isActivating = !!_ctx.zhiyuPresetActivating;
+    var activateErrText = String(_ctx.zhiyuPresetActivateError || '').trim();
+    var activateErrHtml = activateErrText
+      ? '<div class="aiw-dream-preset-form-error" id="aiw-zhiyu-preset-activate-error" role="alert">' + escapeHtml(activateErrText) + '</div>'
+      : '';
+    var useBtnHtml = isActive
+      ? (
+          '<button type="button" class="aiw-dream-preset-use-btn is-active" id="aiw-zhiyu-preset-use-btn" disabled aria-disabled="true">' +
+            '<i class="fa-solid fa-check" aria-hidden="true"></i>' +
+            '<span>当前使用中</span>' +
+          '</button>'
+        )
+      : (isActivating
+          ? (
+              '<button type="button" class="aiw-dream-preset-use-btn" id="aiw-zhiyu-preset-use-btn" disabled aria-disabled="true">' +
+                '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>' +
+                '<span>正在切换…</span>' +
+              '</button>'
+            )
+          : (
+              '<button type="button" class="aiw-dream-preset-use-btn" id="aiw-zhiyu-preset-use-btn">' +
+                '<i class="fa-solid fa-circle-check" aria-hidden="true"></i>' +
+                '<span>使用此预设</span>' +
+              '</button>'
+            ));
+    var editorBtnHtml = !isBuiltin
+      ? (
+          '<button type="button" class="aiw-dream-preset-editor-entry-btn" id="aiw-zhiyu-preset-editor-btn">' +
+            '<i class="fa-solid fa-sliders" aria-hidden="true"></i>' +
+            '<span>编辑预设内容</span>' +
+          '</button>'
+        )
+      : '';
+    var editBtnHtml = !isBuiltin
+      ? (
+          '<button type="button" class="aiw-dream-preset-edit-btn" id="aiw-zhiyu-preset-edit-btn">' +
+            '<i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>' +
+            '<span>编辑信息</span>' +
+          '</button>'
+        )
+      : '';
+
+    return (
+      '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-detail-card">' +
+        '<div class="aiw-dream-preset-detail-header">' +
+          '<span class="aiw-dream-active-preset-icon" aria-hidden="true"><i class="' + iconClass + '"></i></span>' +
+          '<div class="aiw-dream-preset-detail-heading">' +
+            '<div class="aiw-dream-preset-detail-name">' + escapeHtml(nameText) + '</div>' +
+            '<div class="aiw-dream-preset-detail-tags">' +
+              typeTagHtml +
+              statusTagHtml +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        descHtml +
+      '</div>' +
+      '<div class="aiw-dream-preset-detail-actions">' +
+        activateErrHtml +
+        useBtnHtml +
+        editorBtnHtml +
+        editBtnHtml +
+      '</div>'
+    );
+  }
+
+  function syncZhiyuPromptPresetActiveStateInList(activePresetId) {
+    var activeId = String(activePresetId || '').trim();
+    if (!activeId || !Array.isArray(_ctx.zhiyuPromptPresets)) return;
+    _ctx.zhiyuPromptPresets = _ctx.zhiyuPromptPresets.map(function(item) {
+      if (!item || typeof item !== 'object') return item;
+      return Object.assign({}, item, {
+        isActive: String(item.id || '') === activeId
+      });
+    });
+  }
+
+  function activateCurrentZhiyuPreset() {
+    if (_ctx.zhiyuPresetActivating) return;
+    var detail = _ctx.zhiyuPresetDetail;
+    if (!detail || typeof detail !== 'object' || detail.isActive) return;
+
+    var targetId = String(detail.id || '').trim();
+    if (!targetId) return;
+
+    var store = S();
+    if (!store || typeof store.setZhiyuActivePromptPresetId !== 'function') {
+      _ctx.zhiyuPresetActivateError = '预设存储接口暂不可用，请刷新页面后重试。';
+      notifyToast(_ctx.zhiyuPresetActivateError);
+      if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-preset-detail') {
+        renderCurrentView();
+      }
+      return;
+    }
+
+    var reqEpoch = _ctx.zhiyuPresetDetailEpoch;
+    _ctx.zhiyuPresetActivating = true;
+    _ctx.zhiyuPresetActivateError = '';
+    if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-preset-detail') {
+      renderCurrentView();
+    }
+
+    Promise.resolve().then(function() {
+      return store.setZhiyuActivePromptPresetId(targetId);
+    }).then(function(result) {
+      var activeId = (result && result.activePresetId) ? String(result.activePresetId) : targetId;
+      syncZhiyuPromptPresetActiveStateInList(activeId);
+
+      var currentTopView = _ctx.viewStack[_ctx.viewStack.length - 1] || '';
+      if (reqEpoch !== _ctx.zhiyuPresetDetailEpoch || currentTopView !== 'zhiyu-preset-detail' || _ctx.zhiyuSelectedPresetId !== targetId) {
+        if (currentTopView === 'zhiyu-presets') {
+          renderCurrentView();
+        }
+        return;
+      }
+
+      _ctx.zhiyuPresetActivating = false;
+      _ctx.zhiyuPresetActivateError = '';
+      if (result && result.preset && typeof result.preset === 'object') {
+        _ctx.zhiyuPresetDetail = Object.assign({}, result.preset, { isActive: true });
+      } else {
+        _ctx.zhiyuPresetDetail = Object.assign({}, detail, { isActive: true });
+      }
+      renderCurrentView();
+      notifyToast('已切换知屿预设');
+    }).catch(function(err) {
+      console.warn('[ZhiyuPreset] activate failed:', err);
+      var currentTopView = _ctx.viewStack[_ctx.viewStack.length - 1] || '';
+      if (reqEpoch !== _ctx.zhiyuPresetDetailEpoch || currentTopView !== 'zhiyu-preset-detail' || _ctx.zhiyuSelectedPresetId !== targetId) {
+        return;
+      }
+      _ctx.zhiyuPresetActivating = false;
+      _ctx.zhiyuPresetActivateError = (err && err.message)
+        ? String(err.message)
+        : '切换预设失败，请稍后重试。';
+      renderCurrentView();
+      notifyToast(_ctx.zhiyuPresetActivateError);
+    });
+  }
+
+  function renderZhiyuPresetDetailHtml() {
+    var bodyHtml = '';
+    if (_ctx.zhiyuPresetDetailStatus === 'error') {
+      bodyHtml =
+        '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-center-empty" role="alert">' +
+          '<span class="aiw-dream-preset-center-icon" aria-hidden="true"><i class="fa-solid fa-circle-exclamation"></i></span>' +
+          '<div class="aiw-dream-preset-center-slogan">预设详情读取失败</div>' +
+          '<div class="aiw-dream-active-preset-desc">' + escapeHtml(_ctx.zhiyuPresetDetailError || '读取本地预设详情失败，请稍后重试。') + '</div>' +
+          '<button type="button" class="aiw-st-btn-secondary" id="aiw-zhiyu-preset-detail-retry-btn">重新加载</button>' +
+        '</div>';
+    } else if (_ctx.zhiyuPresetDetailStatus === 'not-found') {
+      bodyHtml = renderZhiyuPresetDetailCardHtml(null);
+    } else if (_ctx.zhiyuPresetDetailStatus === 'ready' && _ctx.zhiyuPresetDetail) {
+      bodyHtml = renderZhiyuPresetDetailCardHtml(_ctx.zhiyuPresetDetail);
+    } else {
+      bodyHtml =
+        '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-center-empty">' +
+          '<div class="aiw-dream-preset-center-slogan">正在加载预设详情…</div>' +
+        '</div>';
+    }
+
+    return (
+      '<div class="aiw-st-topbar">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-st-sub-back" aria-label="返回预设中心">' +
+          '<i class="fa-solid fa-arrow-left"></i>' +
+        '</button>' +
+        '<div class="aiw-st-topbar-title">预设详情</div>' +
+        '<div class="aiw-st-topbar-spacer"></div>' +
+      '</div>' +
+      '<div class="aiw-st-scroll">' +
+        '<div id="aiw-zhiyu-preset-detail-wrap">' +
+          bodyHtml +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function bindZhiyuPresetDetailEvents(layer) {
+    if (!layer) return;
+    var retryBtn = layer.querySelector('#aiw-zhiyu-preset-detail-retry-btn');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', function() {
+        loadZhiyuPresetDetail(_ctx.zhiyuSelectedPresetId);
+      });
+    }
+    var useBtn = layer.querySelector('#aiw-zhiyu-preset-use-btn');
+    if (useBtn && !useBtn.disabled) {
+      useBtn.addEventListener('click', function() {
+        activateCurrentZhiyuPreset();
+      });
+    }
+    var editorBtn = layer.querySelector('#aiw-zhiyu-preset-editor-btn');
+    if (editorBtn && !editorBtn.disabled) {
+      editorBtn.addEventListener('click', function() {
+        var detail = _ctx.zhiyuPresetDetail;
+        if (!detail || detail.type === 'builtin' || detail.isBuiltin === true) {
+          notifyToast('内置默认预设不支持编辑');
+          return;
+        }
+        var targetId = String(detail.id || '').trim();
+        if (!targetId) return;
+        _ctx.zhiyuEditorPresetId = targetId;
+        _ctx.zhiyuEditorInitialMode = 'simple';
+        _ctx.zhiyuEditorModuleId = '';
+        _ctx.zhiyuEditorEntryId = '';
+        _ctx.zhiyuEditorHighlightEntryId = '';
+        _ctx.zhiyuEditorDeletedUndoPayload = null;
+        pushView('zhiyu-preset-editor');
+      });
+    }
+    var editBtn = layer.querySelector('#aiw-zhiyu-preset-edit-btn');
+    if (editBtn && !editBtn.disabled) {
+      editBtn.addEventListener('click', function() {
+        var detail = _ctx.zhiyuPresetDetail;
+        if (!detail || detail.type === 'builtin' || detail.isBuiltin === true) {
+          notifyToast('内置默认预设不支持编辑');
+          return;
+        }
+        var targetId = String(detail.id || '').trim();
+        if (!targetId) return;
+        _ctx.zhiyuEditInfoPresetId = targetId;
+        pushView('zhiyu-preset-edit-info');
+      });
+    }
+  }
+
+  function loadZhiyuPresetForEditInfo(presetId, options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    _ctx.zhiyuEditInfoEpoch = (_ctx.zhiyuEditInfoEpoch || 0) + 1;
+    var reqEpoch = _ctx.zhiyuEditInfoEpoch;
+    var targetId = String(presetId || '').trim();
+    var builtinId = (S() && S().BUILTIN_ZHIYU_PROMPT_PRESET_ID) || 'builtin_default_zhiyu_preset';
+
+    _ctx.zhiyuEditInfoPresetId = targetId;
+    _ctx.zhiyuEditInfoPreset = null;
+    _ctx.zhiyuEditInfoInitial = { name: '', description: '' };
+    _ctx.zhiyuEditInfoDraft = { name: '', description: '' };
+    _ctx.zhiyuEditInfoSaving = false;
+    _ctx.zhiyuEditInfoError = '';
+
+    if (!targetId || targetId === builtinId) {
+      _ctx.zhiyuEditInfoStatus = 'builtin';
+      if (!opts.skipInitialRender && (_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-preset-edit-info') {
+        renderCurrentView();
+      }
+      return;
+    }
+
+    var store = S();
+    if (!store || typeof store.getZhiyuPromptPreset !== 'function') {
+      _ctx.zhiyuEditInfoStatus = 'error';
+      _ctx.zhiyuEditInfoError = '预设存储接口暂不可用，请刷新页面后重试。';
+      if (!opts.skipInitialRender && (_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-preset-edit-info') {
+        renderCurrentView();
+      }
+      return;
+    }
+
+    _ctx.zhiyuEditInfoStatus = 'loading';
+    if (!opts.skipInitialRender && (_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-preset-edit-info') {
+      renderCurrentView();
+    }
+
+    Promise.resolve().then(function() {
+      return store.getZhiyuPromptPreset(targetId);
+    }).then(function(foundPreset) {
+      if (reqEpoch !== _ctx.zhiyuEditInfoEpoch) return;
+      if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') !== 'zhiyu-preset-edit-info') return;
+      if (_ctx.zhiyuEditInfoPresetId !== targetId) return;
+
+      if (!foundPreset || typeof foundPreset !== 'object') {
+        _ctx.zhiyuEditInfoPreset = null;
+        _ctx.zhiyuEditInfoStatus = 'not-found';
+        _ctx.zhiyuEditInfoError = '';
+      } else if (foundPreset.type === 'builtin' || foundPreset.isBuiltin === true || foundPreset.id === builtinId) {
+        _ctx.zhiyuEditInfoPreset = null;
+        _ctx.zhiyuEditInfoStatus = 'builtin';
+        _ctx.zhiyuEditInfoError = '';
+      } else {
+        var initName = String(foundPreset.name == null ? '' : foundPreset.name).slice(0, ZHIYU_PRESET_CREATE_NAME_MAX);
+        var initDesc = String(foundPreset.description == null ? '' : foundPreset.description).slice(0, ZHIYU_PRESET_CREATE_DESC_MAX);
+        _ctx.zhiyuEditInfoPreset = foundPreset;
+        _ctx.zhiyuEditInfoInitial = { name: initName, description: initDesc };
+        _ctx.zhiyuEditInfoDraft = { name: initName, description: initDesc };
+        _ctx.zhiyuEditInfoStatus = 'ready';
+        _ctx.zhiyuEditInfoError = '';
+      }
+      renderCurrentView();
+    }).catch(function(err) {
+      if (reqEpoch !== _ctx.zhiyuEditInfoEpoch) return;
+      if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') !== 'zhiyu-preset-edit-info') return;
+      if (_ctx.zhiyuEditInfoPresetId !== targetId) return;
+
+      console.warn('[ZhiyuPreset] load preset for edit info failed:', err);
+      _ctx.zhiyuEditInfoPreset = null;
+      _ctx.zhiyuEditInfoStatus = 'error';
+      _ctx.zhiyuEditInfoError = (err && err.message)
+        ? String(err.message)
+        : '读取预设信息失败，请稍后重试。';
+      renderCurrentView();
+    });
+  }
+
+  function hasZhiyuPresetEditInfoUnsavedChanges(layer) {
+    if (_ctx.zhiyuEditInfoStatus !== 'ready') return false;
+    var init = _ctx.zhiyuEditInfoInitial && typeof _ctx.zhiyuEditInfoInitial === 'object'
+      ? _ctx.zhiyuEditInfoInitial
+      : { name: '', description: '' };
+    var nameInput = layer ? layer.querySelector('#aiw-zhiyu-preset-edit-name-input') : null;
+    var descInput = layer ? layer.querySelector('#aiw-zhiyu-preset-edit-desc-input') : null;
+    var curName = nameInput
+      ? String(nameInput.value || '')
+      : String((_ctx.zhiyuEditInfoDraft && _ctx.zhiyuEditInfoDraft.name) || '');
+    var curDesc = descInput
+      ? String(descInput.value || '')
+      : String((_ctx.zhiyuEditInfoDraft && _ctx.zhiyuEditInfoDraft.description) || '');
+    return curName !== String(init.name || '') || curDesc !== String(init.description || '');
+  }
+
+  function renderZhiyuPresetEditInfoHtml() {
+    var bodyHtml = '';
+    if (_ctx.zhiyuEditInfoStatus === 'builtin') {
+      bodyHtml =
+        '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-center-empty">' +
+          '<span class="aiw-dream-preset-center-icon" aria-hidden="true"><i class="fa-solid fa-circle-exclamation"></i></span>' +
+          '<div class="aiw-dream-preset-center-slogan">内置默认预设不支持编辑</div>' +
+        '</div>';
+    } else if (_ctx.zhiyuEditInfoStatus === 'not-found') {
+      bodyHtml =
+        '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-center-empty">' +
+          '<span class="aiw-dream-preset-center-icon" aria-hidden="true"><i class="fa-solid fa-circle-exclamation"></i></span>' +
+          '<div class="aiw-dream-preset-center-slogan">未找到该自定义预设</div>' +
+        '</div>';
+    } else if (_ctx.zhiyuEditInfoStatus === 'error') {
+      bodyHtml =
+        '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-center-empty" role="alert">' +
+          '<span class="aiw-dream-preset-center-icon" aria-hidden="true"><i class="fa-solid fa-circle-exclamation"></i></span>' +
+          '<div class="aiw-dream-preset-center-slogan">预设信息读取失败</div>' +
+          '<div class="aiw-dream-active-preset-desc">' + escapeHtml(_ctx.zhiyuEditInfoError || '读取本地预设信息失败，请稍后重试。') + '</div>' +
+          '<button type="button" class="aiw-st-btn-secondary" id="aiw-zhiyu-preset-edit-info-retry-btn">重新加载</button>' +
+        '</div>';
+    } else if (_ctx.zhiyuEditInfoStatus === 'ready' && _ctx.zhiyuEditInfoPreset) {
+      var draft = _ctx.zhiyuEditInfoDraft && typeof _ctx.zhiyuEditInfoDraft === 'object'
+        ? _ctx.zhiyuEditInfoDraft
+        : { name: '', description: '' };
+      var curName = String(draft.name == null ? '' : draft.name).slice(0, ZHIYU_PRESET_CREATE_NAME_MAX);
+      var curDesc = String(draft.description == null ? '' : draft.description).slice(0, ZHIYU_PRESET_CREATE_DESC_MAX);
+      var isValid = validateZhiyuPresetCreateInput(curName, curDesc).valid;
+      var isSaving = !!_ctx.zhiyuEditInfoSaving;
+      var submitDisabled = isSaving || !isValid;
+      var submitText = isSaving ? '保存中…' : '保存修改';
+
+      bodyHtml =
+        '<form class="aiw-dream-preset-create-form" id="aiw-zhiyu-preset-edit-info-form" novalidate>' +
+          '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-form-card">' +
+            '<div class="aiw-dream-preset-field">' +
+              '<div class="aiw-dream-preset-label-row">' +
+                '<label class="aiw-dream-preset-label" for="aiw-zhiyu-preset-edit-name-input">' +
+                  '预设名称 <span class="aiw-dream-preset-required" aria-hidden="true">*</span>' +
+                '</label>' +
+                '<span class="aiw-dream-preset-counter" id="aiw-zhiyu-preset-edit-name-count">' + curName.length + ' / ' + ZHIYU_PRESET_CREATE_NAME_MAX + '</span>' +
+              '</div>' +
+              '<input type="text" class="aiw-field-input aiw-dream-preset-input" id="aiw-zhiyu-preset-edit-name-input" maxlength="' + ZHIYU_PRESET_CREATE_NAME_MAX + '" autocomplete="off" placeholder="给你的预设起个名字" value="' + escapeHtml(curName) + '" />' +
+              '<div class="aiw-dream-preset-error" id="aiw-zhiyu-preset-edit-name-error" role="alert" hidden></div>' +
+            '</div>' +
+            '<div class="aiw-dream-preset-field">' +
+              '<div class="aiw-dream-preset-label-row">' +
+                '<label class="aiw-dream-preset-label" for="aiw-zhiyu-preset-edit-desc-input">' +
+                  '预设简介 <span class="aiw-dream-preset-optional">选填</span>' +
+                '</label>' +
+                '<span class="aiw-dream-preset-counter" id="aiw-zhiyu-preset-edit-desc-count">' + curDesc.length + ' / ' + ZHIYU_PRESET_CREATE_DESC_MAX + '</span>' +
+              '</div>' +
+              '<textarea class="aiw-field-input aiw-dream-preset-textarea" id="aiw-zhiyu-preset-edit-desc-input" maxlength="' + ZHIYU_PRESET_CREATE_DESC_MAX + '" rows="4" placeholder="简单介绍这个预设的风格与特色">' + escapeHtml(curDesc) + '</textarea>' +
+              '<div class="aiw-dream-preset-error" id="aiw-zhiyu-preset-edit-desc-error" role="alert" hidden></div>' +
+            '</div>' +
+            '<div class="aiw-dream-preset-form-error" id="aiw-zhiyu-preset-edit-form-error" role="alert" hidden></div>' +
+          '</div>' +
+          '<div class="aiw-dream-preset-submit-wrap">' +
+            '<button type="submit" class="aiw-dream-preset-submit-btn" id="aiw-zhiyu-preset-edit-submit-btn"' + (submitDisabled ? ' disabled aria-disabled="true"' : '') + '>' + submitText + '</button>' +
+          '</div>' +
+        '</form>';
+    } else {
+      bodyHtml =
+        '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-center-empty">' +
+          '<div class="aiw-dream-preset-center-slogan">正在加载预设信息…</div>' +
+        '</div>';
+    }
+
+    return (
+      '<div class="aiw-st-topbar">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-zhiyu-preset-edit-info-back" aria-label="返回预设详情">' +
+          '<i class="fa-solid fa-arrow-left"></i>' +
+        '</button>' +
+        '<div class="aiw-st-topbar-title">编辑预设信息</div>' +
+        '<div class="aiw-st-topbar-spacer"></div>' +
+      '</div>' +
+      '<div class="aiw-st-scroll">' +
+        '<div id="aiw-zhiyu-preset-edit-info-wrap">' +
+          bodyHtml +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function bindZhiyuPresetEditInfoEvents(layer) {
+    if (!layer) return;
+    var backBtn = layer.querySelector('#aiw-zhiyu-preset-edit-info-back');
+    var retryBtn = layer.querySelector('#aiw-zhiyu-preset-edit-info-retry-btn');
+    var formEl = layer.querySelector('#aiw-zhiyu-preset-edit-info-form');
+    var nameInput = layer.querySelector('#aiw-zhiyu-preset-edit-name-input');
+    var descInput = layer.querySelector('#aiw-zhiyu-preset-edit-desc-input');
+    var nameCountEl = layer.querySelector('#aiw-zhiyu-preset-edit-name-count');
+    var descCountEl = layer.querySelector('#aiw-zhiyu-preset-edit-desc-count');
+    var nameErrorEl = layer.querySelector('#aiw-zhiyu-preset-edit-name-error');
+    var descErrorEl = layer.querySelector('#aiw-zhiyu-preset-edit-desc-error');
+    var formErrorEl = layer.querySelector('#aiw-zhiyu-preset-edit-form-error');
+    var submitBtn = layer.querySelector('#aiw-zhiyu-preset-edit-submit-btn');
+
+    if (retryBtn) {
+      retryBtn.addEventListener('click', function() {
+        loadZhiyuPresetForEditInfo(_ctx.zhiyuEditInfoPresetId);
+      });
+    }
+
+    if (backBtn) {
+      backBtn.addEventListener('click', function() {
+        if (_ctx.zhiyuEditInfoSaving) return;
+        if (hasZhiyuPresetEditInfoUnsavedChanges(layer)) {
+          showConfirmModal(
+            '放弃未保存的修改？',
+            '当前预设信息有未保存的更改，离开后修改内容将不会保留。',
+            '放弃离开',
+            true,
+            function() {
+              popView();
+            }
+          );
+          return;
+        }
+        popView();
+      });
+    }
+
+    if (!formEl) return;
+
+    function syncSubmitButtonState() {
+      if (!submitBtn) return;
+      var curName = nameInput ? String(nameInput.value || '') : '';
+      var curDesc = descInput ? String(descInput.value || '') : '';
+      var isValid = validateZhiyuPresetCreateInput(curName, curDesc).valid;
+      var shouldDisable = !!_ctx.zhiyuEditInfoSaving || !isValid;
+      submitBtn.disabled = shouldDisable;
+      if (shouldDisable) {
+        submitBtn.setAttribute('aria-disabled', 'true');
+      } else if (typeof submitBtn.removeAttribute === 'function') {
+        submitBtn.removeAttribute('aria-disabled');
+      }
+      submitBtn.textContent = _ctx.zhiyuEditInfoSaving ? '保存中…' : '保存修改';
+    }
+
+    function clearNameError() {
+      if (nameErrorEl) {
+        nameErrorEl.textContent = '';
+        nameErrorEl.hidden = true;
+      }
+      if (nameInput) nameInput.classList.remove('is-invalid');
+    }
+
+    function showNameError(msg) {
+      if (nameErrorEl) {
+        nameErrorEl.textContent = String(msg || '请输入预设名称');
+        nameErrorEl.hidden = false;
+      }
+      if (nameInput) nameInput.classList.add('is-invalid');
+    }
+
+    function clearDescError() {
+      if (descErrorEl) {
+        descErrorEl.textContent = '';
+        descErrorEl.hidden = true;
+      }
+      if (descInput) descInput.classList.remove('is-invalid');
+    }
+
+    function showDescError(msg) {
+      if (descErrorEl) {
+        descErrorEl.textContent = String(msg || '预设简介字数超出限制');
+        descErrorEl.hidden = false;
+      }
+      if (descInput) descInput.classList.add('is-invalid');
+    }
+
+    function clearFormError() {
+      if (formErrorEl) {
+        formErrorEl.textContent = '';
+        formErrorEl.hidden = true;
+      }
+    }
+
+    function showFormError(msg) {
+      if (formErrorEl) {
+        formErrorEl.textContent = String(msg || '保存修改失败，请稍后重试');
+        formErrorEl.hidden = false;
+      }
+    }
+
+    if (nameInput) {
+      nameInput.addEventListener('input', function() {
+        var val = String(nameInput.value == null ? '' : nameInput.value);
+        if (val.length > ZHIYU_PRESET_CREATE_NAME_MAX) {
+          val = val.slice(0, ZHIYU_PRESET_CREATE_NAME_MAX);
+          nameInput.value = val;
+        }
+        _ctx.zhiyuEditInfoDraft = {
+          name: val,
+          description: descInput ? String(descInput.value || '') : ''
+        };
+        if (nameCountEl) {
+          nameCountEl.textContent = val.length + ' / ' + ZHIYU_PRESET_CREATE_NAME_MAX;
+        }
+        clearFormError();
+        if (val.length > 0 && !val.trim()) {
+          showNameError('请输入预设名称，不能留空或仅填写空格');
+        } else {
+          clearNameError();
+        }
+        syncSubmitButtonState();
+      });
+
+      nameInput.addEventListener('blur', function() {
+        var val = String(nameInput.value == null ? '' : nameInput.value);
+        if (!val.trim()) {
+          showNameError('请输入预设名称，不能留空或仅填写空格');
+        }
+        syncSubmitButtonState();
+      });
+    }
+
+    if (descInput) {
+      descInput.addEventListener('input', function() {
+        var val = String(descInput.value == null ? '' : descInput.value);
+        if (val.length > ZHIYU_PRESET_CREATE_DESC_MAX) {
+          val = val.slice(0, ZHIYU_PRESET_CREATE_DESC_MAX);
+          descInput.value = val;
+        }
+        _ctx.zhiyuEditInfoDraft = {
+          name: nameInput ? String(nameInput.value || '') : '',
+          description: val
+        };
+        if (descCountEl) {
+          descCountEl.textContent = val.length + ' / ' + ZHIYU_PRESET_CREATE_DESC_MAX;
+        }
+        clearDescError();
+        clearFormError();
+        syncSubmitButtonState();
+      });
+    }
+
+    formEl.addEventListener('submit', function(ev) {
+      ev.preventDefault();
+      if (_ctx.zhiyuEditInfoSaving) return;
+      clearNameError();
+      clearDescError();
+      clearFormError();
+
+      var targetPreset = _ctx.zhiyuEditInfoPreset;
+      var targetId = String((targetPreset && targetPreset.id) || _ctx.zhiyuEditInfoPresetId || '').trim();
+      var builtinId = (S() && S().BUILTIN_ZHIYU_PROMPT_PRESET_ID) || 'builtin_default_zhiyu_preset';
+      if (!targetPreset || !targetId || targetId === builtinId || targetPreset.type === 'builtin' || targetPreset.isBuiltin === true) {
+        var roMsg = '内置默认预设不支持编辑';
+        showFormError(roMsg);
+        notifyToast(roMsg);
+        return;
+      }
+
+      var rawName = nameInput ? String(nameInput.value || '') : '';
+      var rawDesc = descInput ? String(descInput.value || '') : '';
+      var check = validateZhiyuPresetCreateInput(rawName, rawDesc);
+      if (!check.valid) {
+        if (check.field === 'name') {
+          showNameError(check.message);
+        } else if (check.field === 'description') {
+          showDescError(check.message);
+        }
+        syncSubmitButtonState();
+        return;
+      }
+
+      var store = S();
+      if (!store || typeof store.updateZhiyuPromptPresetBasicInfo !== 'function') {
+        var noStoreMsg = '预设存储接口暂不可用，请刷新页面后重试';
+        showFormError(noStoreMsg);
+        notifyToast(noStoreMsg);
+        return;
+      }
+
+      var reqEpoch = _ctx.zhiyuEditInfoEpoch;
+      _ctx.zhiyuEditInfoSaving = true;
+      if (nameInput) nameInput.disabled = true;
+      if (descInput) descInput.disabled = true;
+      syncSubmitButtonState();
+
+      Promise.resolve().then(function() {
+        return store.updateZhiyuPromptPresetBasicInfo(targetId, {
+          name: check.name,
+          description: check.description
+        });
+      }).then(function(updated) {
+        // 同步刷新详情与预设中心列表（即便期间视图切换也保持缓存一致，同时校验 epoch 防止串台渲染）
+        var refreshDetailPromise = (typeof store.getZhiyuPromptPreset === 'function')
+          ? Promise.resolve().then(function() { return store.getZhiyuPromptPreset(targetId); }).catch(function() { return null; })
+          : Promise.resolve(null);
+        var refreshListPromise = (typeof store.listZhiyuPromptPresets === 'function')
+          ? Promise.resolve().then(function() { return store.listZhiyuPromptPresets(); }).catch(function() { return null; })
+          : Promise.resolve(null);
+
+        return Promise.all([refreshDetailPromise, refreshListPromise]).then(function(pair) {
+          var freshDetail = pair[0];
+          var freshList = pair[1];
+
+          if (Array.isArray(freshList) && freshList.length > 0) {
+            _ctx.zhiyuPromptPresets = freshList;
+            _ctx.zhiyuPromptPresetsStatus = 'ready';
+            _ctx.zhiyuPromptPresetsError = '';
+          } else if (Array.isArray(_ctx.zhiyuPromptPresets) && updated) {
+            _ctx.zhiyuPromptPresets = _ctx.zhiyuPromptPresets.map(function(item) {
+              if (!item || String(item.id || '') !== targetId) return item;
+              return Object.assign({}, item, {
+                name: updated.name,
+                description: updated.description,
+                updatedAt: updated.updatedAt
+              });
+            });
+          }
+
+          if (_ctx.zhiyuSelectedPresetId === targetId) {
+            if (freshDetail && typeof freshDetail === 'object') {
+              _ctx.zhiyuPresetDetail = freshDetail;
+              _ctx.zhiyuPresetDetailStatus = 'ready';
+              _ctx.zhiyuPresetDetailError = '';
+            } else if (updated && typeof updated === 'object') {
+              var keepActive = !!(_ctx.zhiyuPresetDetail && _ctx.zhiyuPresetDetail.isActive);
+              _ctx.zhiyuPresetDetail = Object.assign({}, updated, { isActive: keepActive });
+              _ctx.zhiyuPresetDetailStatus = 'ready';
+              _ctx.zhiyuPresetDetailError = '';
+            }
+          }
+
+          if (reqEpoch !== _ctx.zhiyuEditInfoEpoch) return;
+          _ctx.zhiyuEditInfoSaving = false;
+          _ctx.zhiyuEditInfoInitial = { name: check.name, description: check.description };
+          _ctx.zhiyuEditInfoDraft = { name: check.name, description: check.description };
+          notifyToast('已保存预设信息');
+
+          if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-preset-edit-info') {
+            popView();
+          }
+        });
+      }).catch(function(err) {
+        console.warn('[ZhiyuPreset] update basic info failed:', err);
+        if (reqEpoch !== _ctx.zhiyuEditInfoEpoch) return;
+        if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') !== 'zhiyu-preset-edit-info') return;
+        _ctx.zhiyuEditInfoSaving = false;
+        if (nameInput) nameInput.disabled = false;
+        if (descInput) descInput.disabled = false;
+        syncSubmitButtonState();
+
+        var errMsg = (err && err.message) ? String(err.message) : '保存修改失败，请稍后重试';
+        if (err && (err.code === 'EMPTY_NAME' || err.code === 'NAME_TOO_LONG')) {
+          showNameError(errMsg);
+        } else if (err && err.code === 'DESC_TOO_LONG') {
+          showDescError(errMsg);
+        } else {
+          showFormError(errMsg);
+        }
+        notifyToast(errMsg);
+      });
+    });
+
+    syncSubmitButtonState();
+  }
+
+  function syncZhiyuPresetUpdatedFromEditor(updatedPreset) {
+    if (!updatedPreset || typeof updatedPreset !== 'object' || !updatedPreset.id) return;
+    var targetId = String(updatedPreset.id);
+    if (_ctx.zhiyuPresetDetail && String(_ctx.zhiyuPresetDetail.id || '') === targetId) {
+      _ctx.zhiyuPresetDetail = Object.assign({}, updatedPreset, {
+        isActive: !!_ctx.zhiyuPresetDetail.isActive
+      });
+    }
+    if (Array.isArray(_ctx.zhiyuPromptPresets) && _ctx.zhiyuPromptPresets.length > 0) {
+      _ctx.zhiyuPromptPresets = _ctx.zhiyuPromptPresets.map(function(item) {
+        if (!item || String(item.id || '') !== targetId) return item;
+        return Object.assign({}, updatedPreset, {
+          isActive: !!item.isActive
+        });
+      });
+    }
+  }
+
+  function getZhiyuEditorSubtitleName() {
+    if (_ctx.zhiyuPresetDetail && String(_ctx.zhiyuPresetDetail.id || '') === String(_ctx.zhiyuEditorPresetId || '')) {
+      return String(_ctx.zhiyuPresetDetail.name || '自定义预设');
+    }
+    if (Array.isArray(_ctx.zhiyuPromptPresets)) {
+      for (var i = 0; i < _ctx.zhiyuPromptPresets.length; i++) {
+        var item = _ctx.zhiyuPromptPresets[i];
+        if (item && String(item.id || '') === String(_ctx.zhiyuEditorPresetId || '')) {
+          return String(item.name || '自定义预设');
+        }
+      }
+    }
+    return '自定义预设';
+  }
+
+  async function resolveZhiyuPreviewVariableContext() {
+    var userName = (_ctx.profile && typeof _ctx.profile === 'object' && _ctx.profile.name != null)
+      ? String(_ctx.profile.name).trim()
+      : '';
+
+    var activeChatId = String(_ctx.activeChatId || '').trim();
+    var activeChat = null;
+    if (activeChatId) {
+      if (Array.isArray(_ctx.chats)) {
+        for (var ci = 0; ci < _ctx.chats.length; ci++) {
+          if (_ctx.chats[ci] && String(_ctx.chats[ci].id || '') === activeChatId) {
+            activeChat = _ctx.chats[ci];
+            break;
+          }
+        }
+      }
+      if (!activeChat && S() && typeof S().getChat === 'function') {
+        try {
+          activeChat = await S().getChat(activeChatId);
+        } catch (_) {
+          activeChat = null;
+        }
+      }
+    }
+
+    var storyTitle = (activeChat && activeChat.title != null)
+      ? String(activeChat.title).trim()
+      : '';
+
+    var charName = '';
+    if (activeChat) {
+      var boundRoleId = String(activeChat.presetId || '').trim();
+      var matchedRole = null;
+      if (boundRoleId) {
+        if (Array.isArray(_ctx.presets)) {
+          for (var pi = 0; pi < _ctx.presets.length; pi++) {
+            if (_ctx.presets[pi] && String(_ctx.presets[pi].id || '') === boundRoleId) {
+              matchedRole = _ctx.presets[pi];
+              break;
+            }
+          }
+        }
+        if (!matchedRole && S() && typeof S().getPreset === 'function') {
+          try {
+            matchedRole = await S().getPreset(boundRoleId);
+          } catch (_) {
+            matchedRole = null;
+          }
+        }
+      }
+      if (matchedRole && matchedRole.name != null) {
+        charName = String(matchedRole.name).trim();
+      } else if (activeChat.presetSnapshot && typeof activeChat.presetSnapshot === 'object' && activeChat.presetSnapshot.name != null) {
+        charName = String(activeChat.presetSnapshot.name).trim();
+      }
+    }
+
+    return {
+      char: charName,
+      user: userName,
+      story: storyTitle
+    };
+  }
+
+  function createZhiyuPresetEditorBridge() {
+    return {
+      getStorage: S,
+      getPresetId: function() {
+        return String(_ctx.zhiyuEditorPresetId || _ctx.zhiyuSelectedPresetId || '').trim();
+      },
+      getInitialMode: function() {
+        return _ctx.zhiyuEditorInitialMode === 'advanced' ? 'advanced' : 'simple';
+      },
+      setInitialMode: function(mode) {
+        _ctx.zhiyuEditorInitialMode = mode === 'advanced' ? 'advanced' : 'simple';
+      },
+      getModuleId: function() {
+        return String(_ctx.zhiyuEditorModuleId || '').trim();
+      },
+      getEntryId: function() {
+        return String(_ctx.zhiyuEditorEntryId || '').trim();
+      },
+      consumeHighlightEntryId: function() {
+        var val = String(_ctx.zhiyuEditorHighlightEntryId || '').trim();
+        _ctx.zhiyuEditorHighlightEntryId = '';
+        return val;
+      },
+      setHighlightEntryId: function(entryId) {
+        _ctx.zhiyuEditorHighlightEntryId = String(entryId || '').trim();
+      },
+      consumeDeletedUndoPayload: function() {
+        var payload = _ctx.zhiyuEditorDeletedUndoPayload || null;
+        _ctx.zhiyuEditorDeletedUndoPayload = null;
+        return payload;
+      },
+      setDeletedUndoPayload: function(payload) {
+        _ctx.zhiyuEditorDeletedUndoPayload = payload && typeof payload === 'object' ? payload : null;
+      },
+      getEpoch: function() {
+        return _ctx.zhiyuEditorEpoch || 0;
+      },
+      isActive: function(epoch, expectedView) {
+        var curTop = _ctx.viewStack[_ctx.viewStack.length - 1] || '';
+        return epoch === (_ctx.zhiyuEditorEpoch || 0) && curTop === expectedView;
+      },
+      popView: popView,
+      showCustomModal: showCustomModal,
+      showConfirmModal: showConfirmModal,
+      closeModalOverlay: closeModalOverlay,
+      notifyToast: notifyToast,
+      copyText: copyTextSafely,
+      getVariableContext: resolveZhiyuPreviewVariableContext,
+      escapeHtml: escapeHtml,
+      onPresetUpdated: syncZhiyuPresetUpdatedFromEditor,
+      registerCleanup: function(fn) {
+        _ctx.zhiyuEditorCleanup = typeof fn === 'function' ? fn : null;
+      },
+      openModuleCreate: function(presetRecord) {
+        if (presetRecord && presetRecord.id) {
+          _ctx.zhiyuEditorPresetId = String(presetRecord.id);
+        }
+        _ctx.zhiyuEditorInitialMode = 'advanced';
+        _ctx.zhiyuEditorModuleId = '';
+        _ctx.zhiyuEditorEntryId = '';
+        pushView('zhiyu-preset-module-create');
+      },
+      openModuleDetail: function(presetRecord, modRecord) {
+        if (presetRecord && presetRecord.id) {
+          _ctx.zhiyuEditorPresetId = String(presetRecord.id);
+        }
+        _ctx.zhiyuEditorInitialMode = 'advanced';
+        _ctx.zhiyuEditorModuleId = String((modRecord && modRecord.id) || '').trim();
+        _ctx.zhiyuEditorEntryId = '';
+        _ctx.zhiyuEditorHighlightEntryId = '';
+        _ctx.zhiyuEditorDeletedUndoPayload = null;
+        pushView('zhiyu-preset-module-detail');
+      },
+      openModuleEdit: function(presetRecord, modRecord) {
+        if (presetRecord && presetRecord.id) {
+          _ctx.zhiyuEditorPresetId = String(presetRecord.id);
+        }
+        _ctx.zhiyuEditorInitialMode = 'advanced';
+        _ctx.zhiyuEditorModuleId = String((modRecord && modRecord.id) || '').trim();
+        pushView('zhiyu-preset-module-edit');
+      },
+      openEntryCreate: function(presetRecord, modRecord) {
+        if (presetRecord && presetRecord.id) {
+          _ctx.zhiyuEditorPresetId = String(presetRecord.id);
+        }
+        if (modRecord && modRecord.id) {
+          _ctx.zhiyuEditorModuleId = String(modRecord.id);
+        }
+        _ctx.zhiyuEditorInitialMode = 'advanced';
+        _ctx.zhiyuEditorEntryId = '';
+        pushView('zhiyu-preset-module-entry-create');
+      },
+      openEntryDetail: function(presetRecord, modRecord, entryRecord) {
+        if (presetRecord && presetRecord.id) {
+          _ctx.zhiyuEditorPresetId = String(presetRecord.id);
+        }
+        if (modRecord && modRecord.id) {
+          _ctx.zhiyuEditorModuleId = String(modRecord.id);
+        }
+        _ctx.zhiyuEditorInitialMode = 'advanced';
+        _ctx.zhiyuEditorEntryId = String((entryRecord && entryRecord.id) || '').trim();
+        pushView('zhiyu-preset-module-entry-detail');
+      },
+      openEntryEdit: function(presetRecord, modRecord, entryRecord) {
+        if (presetRecord && presetRecord.id) {
+          _ctx.zhiyuEditorPresetId = String(presetRecord.id);
+        }
+        if (modRecord && modRecord.id) {
+          _ctx.zhiyuEditorModuleId = String(modRecord.id);
+        }
+        if (entryRecord && entryRecord.id) {
+          _ctx.zhiyuEditorEntryId = String(entryRecord.id);
+        }
+        _ctx.zhiyuEditorInitialMode = 'advanced';
+        pushView('zhiyu-preset-module-entry-edit');
+      },
+      openEntryInjection: function(presetRecord, modRecord, entryRecord) {
+        if (presetRecord && presetRecord.id) {
+          _ctx.zhiyuEditorPresetId = String(presetRecord.id);
+        }
+        if (modRecord && modRecord.id) {
+          _ctx.zhiyuEditorModuleId = String(modRecord.id);
+        }
+        if (entryRecord && entryRecord.id) {
+          _ctx.zhiyuEditorEntryId = String(entryRecord.id);
+        }
+        _ctx.zhiyuEditorInitialMode = 'advanced';
+        pushView('zhiyu-preset-module-entry-injection');
+      },
+      openEntryPriority: function(presetRecord, modRecord, entryRecord) {
+        if (presetRecord && presetRecord.id) {
+          _ctx.zhiyuEditorPresetId = String(presetRecord.id);
+        }
+        if (modRecord && modRecord.id) {
+          _ctx.zhiyuEditorModuleId = String(modRecord.id);
+        }
+        if (entryRecord && entryRecord.id) {
+          _ctx.zhiyuEditorEntryId = String(entryRecord.id);
+        }
+        _ctx.zhiyuEditorInitialMode = 'advanced';
+        pushView('zhiyu-preset-module-entry-priority');
+      },
+      openFinalPreview: function(presetRecord) {
+        if (presetRecord && presetRecord.id) {
+          _ctx.zhiyuEditorPresetId = String(presetRecord.id);
+        }
+        pushView('zhiyu-preset-final-preview');
+      }
+    };
+  }
+
+  function renderZhiyuEditorMissingModuleHtml(titleText) {
+    return (
+      '<div class="aiw-st-topbar">' +
+        '<button type="button" class="aiw-circle-btn" id="aiw-st-sub-back" aria-label="返回">' +
+          '<i class="fa-solid fa-arrow-left"></i>' +
+        '</button>' +
+        '<div class="aiw-st-topbar-title">' + escapeHtml(titleText || '编辑预设') + '</div>' +
+        '<div class="aiw-st-topbar-spacer"></div>' +
+      '</div>' +
+      '<div class="aiw-st-scroll">' +
+        '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-center-empty" role="alert">' +
+          '<span class="aiw-dream-preset-center-icon" aria-hidden="true"><i class="fa-solid fa-circle-exclamation"></i></span>' +
+          '<div class="aiw-dream-preset-center-slogan">预设编辑器模块尚未加载，请刷新页面后重试</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
   function renderCurrentView() {
     var layer = getLayer();
     if (!layer) return;
+    runZhiyuEditorCleanup();
     var view = _ctx.viewStack[_ctx.viewStack.length - 1] || 'home';
 
     if (view === 'home') {
@@ -8628,6 +10314,128 @@
     } else if (view === 'worldbook-entries') {
       layer.innerHTML = renderWorldBookEntriesHtml();
       bindWorldBookEntriesEvents(layer);
+    } else if (view === 'zhiyu-presets') {
+      layer.innerHTML = renderZhiyuPresetsCenterHtml();
+      bindZhiyuPresetsCenterEvents(layer);
+    } else if (view === 'zhiyu-preset-detail') {
+      layer.innerHTML = renderZhiyuPresetDetailHtml();
+      bindZhiyuPresetDetailEvents(layer);
+    } else if (view === 'zhiyu-preset-create') {
+      layer.innerHTML = renderZhiyuPresetCreateHtml();
+      bindZhiyuPresetCreateEvents(layer);
+    } else if (view === 'zhiyu-preset-edit-info') {
+      layer.innerHTML = renderZhiyuPresetEditInfoHtml();
+      bindZhiyuPresetEditInfoEvents(layer);
+    } else if (view === 'zhiyu-preset-editor') {
+      var zpe = ZPE();
+      if (zpe && typeof zpe.renderEditorViewHtml === 'function' && typeof zpe.mountEditorView === 'function') {
+        layer.innerHTML = zpe.renderEditorViewHtml({
+          presetName: getZhiyuEditorSubtitleName(),
+          escapeHtml: escapeHtml
+        });
+        zpe.mountEditorView(layer, createZhiyuPresetEditorBridge());
+      } else {
+        layer.innerHTML = renderZhiyuEditorMissingModuleHtml('编辑预设');
+      }
+    } else if (view === 'zhiyu-preset-module-create') {
+      var zpeCreate = ZPE();
+      if (zpeCreate && typeof zpeCreate.renderModuleCreateViewHtml === 'function' && typeof zpeCreate.mountModuleCreateView === 'function') {
+        layer.innerHTML = zpeCreate.renderModuleCreateViewHtml({
+          presetName: getZhiyuEditorSubtitleName(),
+          escapeHtml: escapeHtml
+        });
+        zpeCreate.mountModuleCreateView(layer, createZhiyuPresetEditorBridge());
+      } else {
+        layer.innerHTML = renderZhiyuEditorMissingModuleHtml('新建提示词模块');
+      }
+    } else if (view === 'zhiyu-preset-module-edit') {
+      var zpeEdit = ZPE();
+      if (zpeEdit && typeof zpeEdit.renderModuleEditViewHtml === 'function' && typeof zpeEdit.mountModuleEditView === 'function') {
+        layer.innerHTML = zpeEdit.renderModuleEditViewHtml({
+          presetName: getZhiyuEditorSubtitleName(),
+          escapeHtml: escapeHtml
+        });
+        zpeEdit.mountModuleEditView(layer, createZhiyuPresetEditorBridge());
+      } else {
+        layer.innerHTML = renderZhiyuEditorMissingModuleHtml('编辑提示词模块');
+      }
+    } else if (view === 'zhiyu-preset-module-detail') {
+      var zpeModDetail = ZPE();
+      if (zpeModDetail && typeof zpeModDetail.renderModuleDetailViewHtml === 'function' && typeof zpeModDetail.mountModuleDetailView === 'function') {
+        layer.innerHTML = zpeModDetail.renderModuleDetailViewHtml({
+          presetName: getZhiyuEditorSubtitleName(),
+          escapeHtml: escapeHtml
+        });
+        zpeModDetail.mountModuleDetailView(layer, createZhiyuPresetEditorBridge());
+      } else {
+        layer.innerHTML = renderZhiyuEditorMissingModuleHtml('模块详情');
+      }
+    } else if (view === 'zhiyu-preset-module-entry-create') {
+      var zpeEntryCreate = ZPE();
+      if (zpeEntryCreate && typeof zpeEntryCreate.renderEntryCreateViewHtml === 'function' && typeof zpeEntryCreate.mountEntryCreateView === 'function') {
+        layer.innerHTML = zpeEntryCreate.renderEntryCreateViewHtml({
+          presetName: getZhiyuEditorSubtitleName(),
+          escapeHtml: escapeHtml
+        });
+        zpeEntryCreate.mountEntryCreateView(layer, createZhiyuPresetEditorBridge());
+      } else {
+        layer.innerHTML = renderZhiyuEditorMissingModuleHtml('添加提示词');
+      }
+    } else if (view === 'zhiyu-preset-module-entry-detail') {
+      var zpeEntryDetail = ZPE();
+      if (zpeEntryDetail && typeof zpeEntryDetail.renderEntryDetailViewHtml === 'function' && typeof zpeEntryDetail.mountEntryDetailView === 'function') {
+        layer.innerHTML = zpeEntryDetail.renderEntryDetailViewHtml({
+          presetName: getZhiyuEditorSubtitleName(),
+          escapeHtml: escapeHtml
+        });
+        zpeEntryDetail.mountEntryDetailView(layer, createZhiyuPresetEditorBridge());
+      } else {
+        layer.innerHTML = renderZhiyuEditorMissingModuleHtml('提示词详情');
+      }
+    } else if (view === 'zhiyu-preset-module-entry-edit') {
+      var zpeEntryEdit = ZPE();
+      if (zpeEntryEdit && typeof zpeEntryEdit.renderEntryEditViewHtml === 'function' && typeof zpeEntryEdit.mountEntryEditView === 'function') {
+        layer.innerHTML = zpeEntryEdit.renderEntryEditViewHtml({
+          presetName: getZhiyuEditorSubtitleName(),
+          escapeHtml: escapeHtml
+        });
+        zpeEntryEdit.mountEntryEditView(layer, createZhiyuPresetEditorBridge());
+      } else {
+        layer.innerHTML = renderZhiyuEditorMissingModuleHtml('编辑提示词条目');
+      }
+    } else if (view === 'zhiyu-preset-module-entry-injection') {
+      var zpeEntryInj = ZPE();
+      if (zpeEntryInj && typeof zpeEntryInj.renderEntryInjectionViewHtml === 'function' && typeof zpeEntryInj.mountEntryInjectionView === 'function') {
+        layer.innerHTML = zpeEntryInj.renderEntryInjectionViewHtml({
+          presetName: getZhiyuEditorSubtitleName(),
+          escapeHtml: escapeHtml
+        });
+        zpeEntryInj.mountEntryInjectionView(layer, createZhiyuPresetEditorBridge());
+      } else {
+        layer.innerHTML = renderZhiyuEditorMissingModuleHtml('注入位置');
+      }
+    } else if (view === 'zhiyu-preset-module-entry-priority') {
+      var zpeEntryPrio = ZPE();
+      if (zpeEntryPrio && typeof zpeEntryPrio.renderEntryPriorityViewHtml === 'function' && typeof zpeEntryPrio.mountEntryPriorityView === 'function') {
+        layer.innerHTML = zpeEntryPrio.renderEntryPriorityViewHtml({
+          presetName: getZhiyuEditorSubtitleName(),
+          escapeHtml: escapeHtml
+        });
+        zpeEntryPrio.mountEntryPriorityView(layer, createZhiyuPresetEditorBridge());
+      } else {
+        layer.innerHTML = renderZhiyuEditorMissingModuleHtml('规则优先级');
+      }
+    } else if (view === 'zhiyu-preset-final-preview') {
+      var zpeFinalPreview = ZPE();
+      if (zpeFinalPreview && typeof zpeFinalPreview.renderFinalPreviewViewHtml === 'function' && typeof zpeFinalPreview.mountFinalPreviewView === 'function') {
+        layer.innerHTML = zpeFinalPreview.renderFinalPreviewViewHtml({
+          presetName: getZhiyuEditorSubtitleName(),
+          escapeHtml: escapeHtml
+        });
+        zpeFinalPreview.mountFinalPreviewView(layer, createZhiyuPresetEditorBridge());
+      } else {
+        layer.innerHTML = renderZhiyuEditorMissingModuleHtml('提示词预览');
+      }
     } else if (view === 'memory') {
       layer.innerHTML = renderMemoryPageHtml();
       bindMemoryPageEvents(layer);
@@ -8721,6 +10529,36 @@
     _ctx.favoritesSearchQuery = '';
     _ctx.favoritesRoleFilter = 'all';
     _ctx.summaryApiPanelOpen = false;
+    _ctx.zhiyuPromptPresets = [];
+    _ctx.zhiyuPromptPresetsStatus = 'idle';
+    _ctx.zhiyuPromptPresetsError = '';
+    _ctx.zhiyuPromptPresetsEpoch = (_ctx.zhiyuPromptPresetsEpoch || 0) + 1;
+    _ctx.zhiyuSelectedPresetId = '';
+    _ctx.zhiyuPresetDetail = null;
+    _ctx.zhiyuPresetDetailStatus = 'idle';
+    _ctx.zhiyuPresetDetailError = '';
+    _ctx.zhiyuPresetDetailEpoch = (_ctx.zhiyuPresetDetailEpoch || 0) + 1;
+    _ctx.zhiyuPresetActivating = false;
+    _ctx.zhiyuPresetActivateError = '';
+    _ctx.zhiyuPresetCreateDraft = { name: '', description: '' };
+    _ctx.zhiyuPresetCreating = false;
+    _ctx.zhiyuPresetCreateEpoch = (_ctx.zhiyuPresetCreateEpoch || 0) + 1;
+    _ctx.zhiyuEditInfoPresetId = '';
+    _ctx.zhiyuEditInfoPreset = null;
+    _ctx.zhiyuEditInfoInitial = { name: '', description: '' };
+    _ctx.zhiyuEditInfoDraft = { name: '', description: '' };
+    _ctx.zhiyuEditInfoStatus = 'idle';
+    _ctx.zhiyuEditInfoError = '';
+    _ctx.zhiyuEditInfoSaving = false;
+    _ctx.zhiyuEditInfoEpoch = (_ctx.zhiyuEditInfoEpoch || 0) + 1;
+    runZhiyuEditorCleanup();
+    _ctx.zhiyuEditorPresetId = '';
+    _ctx.zhiyuEditorInitialMode = 'simple';
+    _ctx.zhiyuEditorModuleId = '';
+    _ctx.zhiyuEditorEntryId = '';
+    _ctx.zhiyuEditorHighlightEntryId = '';
+    _ctx.zhiyuEditorDeletedUndoPayload = null;
+    _ctx.zhiyuEditorEpoch = (_ctx.zhiyuEditorEpoch || 0) + 1;
     clearExpiredArchivePreviewState();
 
     var layer = getLayer();
@@ -8735,6 +10573,11 @@
     await refreshAllData();
 
     _ctx.viewStack = initialView && initialView !== 'home' ? ['home', initialView] : ['home'];
+    if (initialView === 'zhiyu-presets') {
+      loadZhiyuPromptPresets({ skipInitialRender: true });
+    } else if (initialView === 'zhiyu-preset-detail') {
+      loadZhiyuPresetDetail(_ctx.zhiyuSelectedPresetId, { skipInitialRender: true });
+    }
     renderCurrentView();
     requestAnimationFrame(function() {
       layer.classList.add('open');

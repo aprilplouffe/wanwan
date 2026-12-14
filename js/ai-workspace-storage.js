@@ -65,7 +65,10 @@
     DREAM_THEME_PRESET_IDS: 'aiw_dream_theme_preset_ids_v1',
     DREAM_THEME_PRESET_PREFIX: 'aiw_dream_theme_preset:',
     DREAM_NARRATIVE_PRESET_IDS_PREFIX: 'aiw_dream_narrative_preset_ids_v1:',
-    DREAM_NARRATIVE_PRESET_PREFIX: 'aiw_dream_narrative_preset:'
+    DREAM_NARRATIVE_PRESET_PREFIX: 'aiw_dream_narrative_preset:',
+    ZHIYU_PROMPT_PRESET_IDS_PREFIX: 'aiw_zhiyu_prompt_preset_ids_v1:',
+    ZHIYU_PROMPT_PRESET_PREFIX: 'aiw_zhiyu_prompt_preset:',
+    ZHIYU_ACTIVE_PROMPT_PRESET_ID: 'aiw_zhiyu_active_prompt_preset_id_v1'
   };
 
   var DEFAULT_LOCAL_USER_ID = 'local_user';
@@ -124,6 +127,31 @@
       enabled: false
     }
   ];
+
+  // ===== 知屿主体独立预设存储常量（与织梦预设、角色预设、世界书完全隔离） =====
+  var BUILTIN_ZHIYU_PROMPT_PRESET_ID = 'builtin_default_zhiyu_preset';
+  var ZHIYU_PROMPT_PRESET_NAME_MAX = 30;
+  var ZHIYU_PROMPT_PRESET_DESC_MAX = 200;
+  var ZHIYU_PROMPT_MODULE_NAME_MAX = 30;
+  var ZHIYU_PROMPT_MODULE_DESC_MAX = 150;
+  var ZHIYU_PROMPT_MODULE_CONTENT_MAX = DREAM_PROMPT_MODULE_CONTENT_MAX;
+  var ZHIYU_PROMPT_ENTRY_TITLE_MAX = 50;
+  var ZHIYU_PROMPT_ENTRY_CONTENT_MAX = 10000;
+  var ZHIYU_PROMPT_DEFAULT_ENTRY_TITLE = '未命名提示词';
+  var ZHIYU_NARRATIVE_STYLE_VALUES = DREAM_NARRATIVE_STYLE_VALUES;
+  var DEFAULT_ZHIYU_NARRATIVE_STYLE = DEFAULT_DREAM_NARRATIVE_STYLE;
+  var ZHIYU_STORY_PACING_VALUES = DREAM_STORY_PACING_VALUES;
+  var DEFAULT_ZHIYU_STORY_PACING = DEFAULT_DREAM_STORY_PACING;
+  var ZHIYU_PROMPT_DETAIL_LEVEL_MIN = 0;
+  var ZHIYU_PROMPT_DETAIL_LEVEL_MAX = 100;
+  var ZHIYU_PROMPT_DETAIL_LEVEL_STEP = DREAM_DETAIL_LEVEL_STEP;
+  var DEFAULT_ZHIYU_DETAIL_LEVEL = DEFAULT_DREAM_DETAIL_LEVEL;
+  var ZHIYU_INTERACTION_STYLE_VALUES = DREAM_INTERACTION_STYLE_VALUES;
+  var DEFAULT_ZHIYU_INTERACTION_STYLE = DEFAULT_DREAM_INTERACTION_STYLE;
+  var ZHIYU_PROMPT_INJECTION_POSITIONS = ['preset', 'after_story', 'after_recent'];
+  var DEFAULT_ZHIYU_PROMPT_INJECTION_POSITION = 'preset';
+  var ZHIYU_PROMPT_PRIORITIES = ['normal', 'high', 'critical'];
+  var DEFAULT_ZHIYU_PROMPT_PRIORITY = 'normal';
 
   var MEMORY_STRATEGY_PRESETS = {
     natural: {
@@ -5519,7 +5547,81 @@
     buildDuplicateDreamPromptEntryTitle: buildDuplicateDreamPromptEntryTitle,
     duplicateDreamNarrativePresetModuleEntry: duplicateDreamNarrativePresetModuleEntry,
     deleteDreamNarrativePresetModuleEntry: deleteDreamNarrativePresetModuleEntry,
-    restoreDreamNarrativePresetModuleEntry: restoreDreamNarrativePresetModuleEntry
+    restoreDreamNarrativePresetModuleEntry: restoreDreamNarrativePresetModuleEntry,
+    // ===== 知屿主体独立预设存储 API =====
+    BUILTIN_ZHIYU_PROMPT_PRESET_ID: BUILTIN_ZHIYU_PROMPT_PRESET_ID,
+    ZHIYU_PROMPT_MODULE_NAME_MAX: ZHIYU_PROMPT_MODULE_NAME_MAX,
+    ZHIYU_PROMPT_MODULE_DESC_MAX: ZHIYU_PROMPT_MODULE_DESC_MAX,
+    ZHIYU_PROMPT_MODULE_CONTENT_MAX: ZHIYU_PROMPT_MODULE_CONTENT_MAX,
+    ZHIYU_PROMPT_ENTRY_TITLE_MAX: ZHIYU_PROMPT_ENTRY_TITLE_MAX,
+    ZHIYU_PROMPT_ENTRY_CONTENT_MAX: ZHIYU_PROMPT_ENTRY_CONTENT_MAX,
+    DEFAULT_ZHIYU_NARRATIVE_STYLE: DEFAULT_ZHIYU_NARRATIVE_STYLE,
+    ZHIYU_NARRATIVE_STYLE_VALUES: ZHIYU_NARRATIVE_STYLE_VALUES.slice(),
+    DEFAULT_ZHIYU_STORY_PACING: DEFAULT_ZHIYU_STORY_PACING,
+    ZHIYU_STORY_PACING_VALUES: ZHIYU_STORY_PACING_VALUES.slice(),
+    DEFAULT_ZHIYU_DETAIL_LEVEL: DEFAULT_ZHIYU_DETAIL_LEVEL,
+    ZHIYU_PROMPT_DETAIL_LEVEL_MIN: ZHIYU_PROMPT_DETAIL_LEVEL_MIN,
+    ZHIYU_PROMPT_DETAIL_LEVEL_MAX: ZHIYU_PROMPT_DETAIL_LEVEL_MAX,
+    ZHIYU_PROMPT_DETAIL_LEVEL_STEP: ZHIYU_PROMPT_DETAIL_LEVEL_STEP,
+    DEFAULT_ZHIYU_INTERACTION_STYLE: DEFAULT_ZHIYU_INTERACTION_STYLE,
+    ZHIYU_INTERACTION_STYLE_VALUES: ZHIYU_INTERACTION_STYLE_VALUES.slice(),
+    ZHIYU_PROMPT_INJECTION_POSITIONS: ZHIYU_PROMPT_INJECTION_POSITIONS.slice(),
+    DEFAULT_ZHIYU_PROMPT_INJECTION_POSITION: DEFAULT_ZHIYU_PROMPT_INJECTION_POSITION,
+    ZHIYU_PROMPT_PRIORITIES: ZHIYU_PROMPT_PRIORITIES.slice(),
+    DEFAULT_ZHIYU_PROMPT_PRIORITY: DEFAULT_ZHIYU_PROMPT_PRIORITY,
+    getBuiltinZhiyuPromptPreset: getBuiltinZhiyuPromptPreset,
+    normalizeZhiyuPromptInjectionPosition: normalizeZhiyuPromptInjectionPosition,
+    normalizeZhiyuPromptPriority: normalizeZhiyuPromptPriority,
+    normalizeZhiyuPromptSimpleConfig: normalizeZhiyuPromptSimpleConfig,
+    normalizeZhiyuPromptEntryRecord: normalizeZhiyuPromptEntryRecord,
+    normalizeZhiyuPromptModuleRecord: normalizeZhiyuPromptModuleRecord,
+    normalizeZhiyuPromptAdvancedConfig: normalizeZhiyuPromptAdvancedConfig,
+    normalizeZhiyuPromptPresetRecord: normalizeZhiyuPromptPresetRecord,
+    getZhiyuPresetNarrativeStyle: getZhiyuPresetNarrativeStyle,
+    updateZhiyuPromptPresetNarrativeStyle: updateZhiyuPromptPresetNarrativeStyle,
+    getZhiyuPresetStoryPacing: getZhiyuPresetStoryPacing,
+    updateZhiyuPromptPresetStoryPacing: updateZhiyuPromptPresetStoryPacing,
+    getZhiyuPresetDetailLevel: getZhiyuPresetDetailLevel,
+    updateZhiyuPromptPresetDetailLevel: updateZhiyuPromptPresetDetailLevel,
+    getZhiyuPresetInteractionStyle: getZhiyuPresetInteractionStyle,
+    updateZhiyuPromptPresetInteractionStyle: updateZhiyuPromptPresetInteractionStyle,
+    updateZhiyuPromptPresetSimpleSettings: updateZhiyuPromptPresetSimpleSettings,
+    getZhiyuPromptPresetModules: getZhiyuPromptPresetModules,
+    ensureZhiyuPromptPresetAdvancedModules: ensureZhiyuPromptPresetAdvancedModules,
+    setZhiyuPromptPresetModuleEnabled: setZhiyuPromptPresetModuleEnabled,
+    getZhiyuPromptModuleInjectionPosition: getZhiyuPromptModuleInjectionPosition,
+    getZhiyuPromptModulePriority: getZhiyuPromptModulePriority,
+    getZhiyuPromptEntryInjectionPosition: getZhiyuPromptEntryInjectionPosition,
+    getZhiyuPromptEntryPriority: getZhiyuPromptEntryPriority,
+    isZhiyuPromptEntryEnabled: isZhiyuPromptEntryEnabled,
+    isZhiyuPromptEntryEffective: isZhiyuPromptEntryEffective,
+    getEffectiveZhiyuPromptEntries: getEffectiveZhiyuPromptEntries,
+    getZhiyuPromptModuleEntries: getZhiyuPromptModuleEntries,
+    validateZhiyuPromptModuleInput: validateZhiyuPromptModuleInput,
+    validateZhiyuPromptEntryInput: validateZhiyuPromptEntryInput,
+    migrateZhiyuPromptPresetModuleEntries: migrateZhiyuPromptPresetModuleEntries,
+    createZhiyuPromptPresetModule: createZhiyuPromptPresetModule,
+    updateZhiyuPromptPresetModule: updateZhiyuPromptPresetModule,
+    updateZhiyuPromptPresetModuleInjectionPosition: updateZhiyuPromptPresetModuleInjectionPosition,
+    updateZhiyuPromptPresetModulePriority: updateZhiyuPromptPresetModulePriority,
+    reorderZhiyuPromptPresetModules: reorderZhiyuPromptPresetModules,
+    createZhiyuPromptPresetModuleEntry: createZhiyuPromptPresetModuleEntry,
+    updateZhiyuPromptPresetModuleEntry: updateZhiyuPromptPresetModuleEntry,
+    setZhiyuPromptPresetModuleEntryEnabled: setZhiyuPromptPresetModuleEntryEnabled,
+    updateZhiyuPromptPresetModuleEntryInjectionPosition: updateZhiyuPromptPresetModuleEntryInjectionPosition,
+    updateZhiyuPromptPresetModuleEntryPriority: updateZhiyuPromptPresetModuleEntryPriority,
+    reorderZhiyuPromptPresetModuleEntries: reorderZhiyuPromptPresetModuleEntries,
+    buildDuplicateZhiyuPromptEntryTitle: buildDuplicateZhiyuPromptEntryTitle,
+    duplicateZhiyuPromptPresetModuleEntry: duplicateZhiyuPromptPresetModuleEntry,
+    deleteZhiyuPromptPresetModuleEntry: deleteZhiyuPromptPresetModuleEntry,
+    restoreZhiyuPromptPresetModuleEntry: restoreZhiyuPromptPresetModuleEntry,
+    getZhiyuActivePromptPresetId: getZhiyuActivePromptPresetId,
+    setZhiyuActivePromptPresetId: setZhiyuActivePromptPresetId,
+    validateZhiyuPromptPresetBasicInfo: validateZhiyuPromptPresetBasicInfo,
+    createZhiyuPromptPreset: createZhiyuPromptPreset,
+    updateZhiyuPromptPresetBasicInfo: updateZhiyuPromptPresetBasicInfo,
+    listZhiyuPromptPresets: listZhiyuPromptPresets,
+    getZhiyuPromptPreset: getZhiyuPromptPreset
   };
 
   // ===== 织梦（Dream Weave）独立故事存档存储实现（与原聊天及记忆完全隔离） =====
@@ -14009,6 +14111,2322 @@
       hasMore: endIdx < total,
       nextOffset: endIdx < total ? (endIdx + 1) : null,
       segments: segments
+    };
+  }
+
+  // ===== 知屿主体独立预设存储基础（仅数据规范化、内置预设与只读查询，与织梦预设/角色预设/世界书完全独立） =====
+  function normalizeZhiyuPromptInjectionPosition(rawPos) {
+    var val = String(rawPos == null ? '' : rawPos).trim();
+    if (ZHIYU_PROMPT_INJECTION_POSITIONS.indexOf(val) >= 0) {
+      return val;
+    }
+    return DEFAULT_ZHIYU_PROMPT_INJECTION_POSITION;
+  }
+
+  function normalizeZhiyuPromptPriority(rawPriority) {
+    var val = String(rawPriority == null ? '' : rawPriority).trim();
+    if (ZHIYU_PROMPT_PRIORITIES.indexOf(val) >= 0) {
+      return val;
+    }
+    return DEFAULT_ZHIYU_PROMPT_PRIORITY;
+  }
+
+  function normalizeZhiyuPromptSimpleConfig(rawSimple) {
+    if (!rawSimple || typeof rawSimple !== 'object' || Array.isArray(rawSimple)) {
+      return null;
+    }
+    var normalized = deepClone(rawSimple);
+    if (Object.prototype.hasOwnProperty.call(normalized, 'narrativeStyle') && normalized.narrativeStyle != null) {
+      normalized.narrativeStyle = String(normalized.narrativeStyle).trim();
+    }
+    if (Object.prototype.hasOwnProperty.call(normalized, 'storyPacing') && normalized.storyPacing != null) {
+      normalized.storyPacing = String(normalized.storyPacing).trim();
+    }
+    if (Object.prototype.hasOwnProperty.call(normalized, 'interactionStyle') && normalized.interactionStyle != null) {
+      normalized.interactionStyle = String(normalized.interactionStyle).trim();
+    }
+    if (Object.prototype.hasOwnProperty.call(normalized, 'detailLevel') &&
+        normalized.detailLevel !== null &&
+        normalized.detailLevel !== undefined &&
+        normalized.detailLevel !== '') {
+      var num = Number(normalized.detailLevel);
+      if (Number.isFinite(num)) {
+        if (num < ZHIYU_PROMPT_DETAIL_LEVEL_MIN) num = ZHIYU_PROMPT_DETAIL_LEVEL_MIN;
+        if (num > ZHIYU_PROMPT_DETAIL_LEVEL_MAX) num = ZHIYU_PROMPT_DETAIL_LEVEL_MAX;
+        normalized.detailLevel = Math.round(num);
+      }
+    }
+    return normalized;
+  }
+
+  function normalizeZhiyuPromptEntryRecord(rawEntry, fallbackNow) {
+    if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) return null;
+    var id = String(rawEntry.id || '').trim();
+    if (!id) return null;
+    var title = String(rawEntry.title == null ? '' : rawEntry.title).trim();
+    if (!title) title = ZHIYU_PROMPT_DEFAULT_ENTRY_TITLE;
+    if (title.length > ZHIYU_PROMPT_ENTRY_TITLE_MAX) {
+      title = title.slice(0, ZHIYU_PROMPT_ENTRY_TITLE_MAX);
+    }
+    var content = typeof rawEntry.content === 'string' ? rawEntry.content : '';
+    if (content.length > ZHIYU_PROMPT_ENTRY_CONTENT_MAX) {
+      content = content.slice(0, ZHIYU_PROMPT_ENTRY_CONTENT_MAX);
+    }
+    var now = Number(fallbackNow) || Date.now();
+    var createdAt = Number(rawEntry.createdAt) || now;
+    var updatedAt = Number(rawEntry.updatedAt) || createdAt;
+    return Object.assign({}, deepClone(rawEntry), {
+      id: id,
+      title: title,
+      content: content,
+      enabled: rawEntry.enabled === false ? false : true,
+      injectionPosition: normalizeZhiyuPromptInjectionPosition(rawEntry.injectionPosition),
+      priority: normalizeZhiyuPromptPriority(rawEntry.priority),
+      createdAt: createdAt,
+      updatedAt: updatedAt
+    });
+  }
+
+  function getZhiyuPromptModuleEntries(modRecord) {
+    if (!modRecord || typeof modRecord !== 'object' || !Array.isArray(modRecord.entries)) {
+      return [];
+    }
+    var now = Number(modRecord.createdAt) || Date.now();
+    var list = [];
+    var seen = {};
+    for (var i = 0; i < modRecord.entries.length; i++) {
+      var norm = normalizeZhiyuPromptEntryRecord(modRecord.entries[i], now);
+      if (norm && !seen[norm.id]) {
+        seen[norm.id] = true;
+        list.push(norm);
+      }
+    }
+    return list;
+  }
+
+  function normalizeZhiyuPromptModuleRecord(rawMod, fallbackNow) {
+    if (!rawMod || typeof rawMod !== 'object' || Array.isArray(rawMod)) return null;
+    var id = String(rawMod.id || '').trim();
+    if (!id) return null;
+    var name = String(rawMod.name == null ? '' : rawMod.name).trim();
+    if (!name) return null;
+    if (name.length > ZHIYU_PROMPT_MODULE_NAME_MAX) {
+      name = name.slice(0, ZHIYU_PROMPT_MODULE_NAME_MAX);
+    }
+    var description = String(rawMod.description == null ? '' : rawMod.description).trim();
+    if (description.length > ZHIYU_PROMPT_MODULE_DESC_MAX) {
+      description = description.slice(0, ZHIYU_PROMPT_MODULE_DESC_MAX);
+    }
+    var now = Number(fallbackNow) || Date.now();
+    var createdAt = Number(rawMod.createdAt) || now;
+    var updatedAt = Number(rawMod.updatedAt) || createdAt;
+    var entries = getZhiyuPromptModuleEntries(rawMod);
+    return Object.assign({}, deepClone(rawMod), {
+      id: id,
+      name: name,
+      description: description,
+      enabled: rawMod.enabled === true,
+      entries: entries,
+      injectionPosition: normalizeZhiyuPromptInjectionPosition(rawMod.injectionPosition),
+      priority: normalizeZhiyuPromptPriority(rawMod.priority),
+      createdAt: createdAt,
+      updatedAt: updatedAt
+    });
+  }
+
+  function normalizeZhiyuPromptAdvancedConfig(rawAdvanced, fallbackNow) {
+    if (!rawAdvanced || typeof rawAdvanced !== 'object' || Array.isArray(rawAdvanced)) {
+      return null;
+    }
+    var now = Number(fallbackNow) || Date.now();
+    var modules = [];
+    if (Array.isArray(rawAdvanced.modules)) {
+      var seen = {};
+      for (var i = 0; i < rawAdvanced.modules.length; i++) {
+        var normMod = normalizeZhiyuPromptModuleRecord(rawAdvanced.modules[i], now);
+        if (normMod && !seen[normMod.id]) {
+          seen[normMod.id] = true;
+          modules.push(normMod);
+        }
+      }
+    }
+    return Object.assign({}, deepClone(rawAdvanced), {
+      modulesInitialized: rawAdvanced.modulesInitialized === true,
+      modules: modules
+    });
+  }
+
+  function getZhiyuPromptPresetModules(presetRecord) {
+    if (!presetRecord || typeof presetRecord !== 'object') return [];
+    var adv = normalizeZhiyuPromptAdvancedConfig(presetRecord.advancedConfig, presetRecord.createdAt);
+    return adv ? adv.modules : [];
+  }
+
+  function getBuiltinZhiyuPromptPreset() {
+    return {
+      id: BUILTIN_ZHIYU_PROMPT_PRESET_ID,
+      userId: '',
+      name: '默认知屿预设',
+      description: '',
+      type: 'builtin',
+      isBuiltin: true,
+      isActive: true,
+      schemaVersion: 1,
+      mode: 'simple',
+      simpleConfig: null,
+      advancedConfig: null,
+      createdAt: 0,
+      updatedAt: 0
+    };
+  }
+
+  function normalizeZhiyuPromptPresetRecord(raw, expectedUserId) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var id = String(raw.id || '').trim();
+    if (!id || id === BUILTIN_ZHIYU_PROMPT_PRESET_ID) return null;
+    var recordUserId = sanitizeUserId(raw.userId);
+    if (!recordUserId) return null;
+    if (expectedUserId && recordUserId !== expectedUserId) return null;
+    var name = String(raw.name == null ? '' : raw.name).trim();
+    if (!name) return null;
+    if (name.length > ZHIYU_PROMPT_PRESET_NAME_MAX) {
+      name = name.slice(0, ZHIYU_PROMPT_PRESET_NAME_MAX);
+    }
+    var description = String(raw.description == null ? '' : raw.description).trim();
+    if (description.length > ZHIYU_PROMPT_PRESET_DESC_MAX) {
+      description = description.slice(0, ZHIYU_PROMPT_PRESET_DESC_MAX);
+    }
+    var now = Date.now();
+    var createdAt = Number(raw.createdAt) || now;
+    var updatedAt = Number(raw.updatedAt) || createdAt;
+    var mode = raw.mode === 'advanced' ? 'advanced' : 'simple';
+    return {
+      id: id,
+      userId: recordUserId,
+      name: name,
+      description: description,
+      type: 'custom',
+      isBuiltin: false,
+      isActive: false,
+      schemaVersion: Number(raw.schemaVersion) || 1,
+      mode: mode,
+      simpleConfig: normalizeZhiyuPromptSimpleConfig(raw.simpleConfig),
+      advancedConfig: normalizeZhiyuPromptAdvancedConfig(raw.advancedConfig, createdAt),
+      createdAt: createdAt,
+      updatedAt: updatedAt
+    };
+  }
+
+  async function resolveValidZhiyuPromptPresetForUser(presetId, uid) {
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      return getBuiltinZhiyuPromptPreset();
+    }
+    var raw = await dbGetConfig(KEYS.ZHIYU_PROMPT_PRESET_PREFIX + pid);
+    var norm = normalizeZhiyuPromptPresetRecord(raw, uid);
+    return norm || null;
+  }
+
+  async function getZhiyuActivePromptPresetId(options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var rawActiveId = '';
+    if (opts.activePresetId) {
+      rawActiveId = String(opts.activePresetId).trim();
+    } else {
+      var stored = await dbGetConfig(KEYS.ZHIYU_ACTIVE_PROMPT_PRESET_ID);
+      if (typeof stored === 'string') {
+        rawActiveId = stored.trim();
+      } else if (stored && typeof stored === 'object' && typeof stored.presetId === 'string') {
+        rawActiveId = stored.presetId.trim();
+      }
+    }
+    if (!rawActiveId || rawActiveId === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      return BUILTIN_ZHIYU_PROMPT_PRESET_ID;
+    }
+    var resolved = await resolveValidZhiyuPromptPresetForUser(rawActiveId, uid);
+    return resolved ? resolved.id : BUILTIN_ZHIYU_PROMPT_PRESET_ID;
+  }
+
+  async function listZhiyuPromptPresets(options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var activeId = await getZhiyuActivePromptPresetId({
+      userId: uid,
+      activePresetId: opts.activePresetId
+    });
+
+    var indexKey = KEYS.ZHIYU_PROMPT_PRESET_IDS_PREFIX + uid;
+    var ids = await dbGetConfig(indexKey);
+    var customList = [];
+    if (Array.isArray(ids) && ids.length > 0) {
+      var seen = {};
+      for (var i = 0; i < ids.length; i++) {
+        var pid = String(ids[i] || '').trim();
+        if (!pid || pid === BUILTIN_ZHIYU_PROMPT_PRESET_ID || seen[pid]) continue;
+        seen[pid] = true;
+        var raw = await dbGetConfig(KEYS.ZHIYU_PROMPT_PRESET_PREFIX + pid);
+        var norm = normalizeZhiyuPromptPresetRecord(raw, uid);
+        if (norm) {
+          norm.isActive = (norm.id === activeId);
+          customList.push(norm);
+        }
+      }
+      customList.sort(function(a, b) {
+        return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+      });
+    }
+
+    var builtinItem = getBuiltinZhiyuPromptPreset();
+    builtinItem.isActive = (activeId === BUILTIN_ZHIYU_PROMPT_PRESET_ID);
+    return [builtinItem].concat(deepClone(customList));
+  }
+
+  async function getZhiyuPromptPreset(presetId, options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var activeId = await getZhiyuActivePromptPresetId({
+      userId: uid,
+      activePresetId: opts.activePresetId
+    });
+
+    var pid = String(presetId || '').trim();
+    if (!pid || pid === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinObj = getBuiltinZhiyuPromptPreset();
+      builtinObj.isActive = (activeId === BUILTIN_ZHIYU_PROMPT_PRESET_ID);
+      return builtinObj;
+    }
+    var raw = await dbGetConfig(KEYS.ZHIYU_PROMPT_PRESET_PREFIX + pid);
+    var norm = normalizeZhiyuPromptPresetRecord(raw, uid);
+    if (!norm) return null;
+    norm.isActive = (norm.id === activeId);
+    return deepClone(norm);
+  }
+
+  async function setZhiyuActivePromptPresetId(presetId, options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var targetPid = String(presetId == null ? '' : presetId).trim();
+    if (!targetPid) {
+      var emptyErr = new Error('未指定要启用的预设');
+      emptyErr.code = 'INVALID_PRESET_ID';
+      throw emptyErr;
+    }
+
+    var targetPreset = null;
+    if (targetPid === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      targetPreset = getBuiltinZhiyuPromptPreset();
+    } else {
+      targetPreset = await resolveValidZhiyuPromptPresetForUser(targetPid, uid);
+      if (!targetPreset) {
+        var notFoundErr = new Error('该预设不存在或无权使用');
+        notFoundErr.code = 'PRESET_NOT_FOUND';
+        throw notFoundErr;
+      }
+    }
+
+    await dbPutConfig(KEYS.ZHIYU_ACTIVE_PROMPT_PRESET_ID, targetPreset.id);
+
+    var activePresetCopy = deepClone(targetPreset);
+    activePresetCopy.isActive = true;
+    return {
+      activePresetId: activePresetCopy.id,
+      preset: activePresetCopy
+    };
+  }
+
+  function generateZhiyuPromptPresetId() {
+    return 'zhiyu_preset_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function validateZhiyuPromptPresetBasicInfo(input) {
+    var src = input && typeof input === 'object' ? input : {};
+    var name = String(src.name == null ? '' : src.name).trim();
+    if (!name) {
+      var emptyErr = new Error('请输入预设名称');
+      emptyErr.code = 'EMPTY_NAME';
+      throw emptyErr;
+    }
+    if (name.length > ZHIYU_PROMPT_PRESET_NAME_MAX) {
+      var nameLongErr = new Error('预设名称最多 ' + ZHIYU_PROMPT_PRESET_NAME_MAX + ' 个字符');
+      nameLongErr.code = 'NAME_TOO_LONG';
+      throw nameLongErr;
+    }
+    var description = String(src.description == null ? '' : src.description).trim();
+    if (description.length > ZHIYU_PROMPT_PRESET_DESC_MAX) {
+      var descLongErr = new Error('预设简介最多 ' + ZHIYU_PROMPT_PRESET_DESC_MAX + ' 个字符');
+      descLongErr.code = 'DESC_TOO_LONG';
+      throw descLongErr;
+    }
+    return {
+      name: name,
+      description: description
+    };
+  }
+
+  async function createZhiyuPromptPreset(input, options) {
+    var src = input && typeof input === 'object' ? input : {};
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId || src.userId);
+    var validated = validateZhiyuPromptPresetBasicInfo(src);
+
+    var indexKey = KEYS.ZHIYU_PROMPT_PRESET_IDS_PREFIX + uid;
+    var existingIds = await dbGetConfig(indexKey);
+    var cleanExistingIds = Array.isArray(existingIds)
+      ? existingIds.filter(function(item) {
+          var clean = String(item || '').trim();
+          return clean && clean !== BUILTIN_ZHIYU_PROMPT_PRESET_ID;
+        }).map(function(item) {
+          return String(item).trim();
+        })
+      : [];
+
+    var presetId = generateZhiyuPromptPresetId();
+    var attempts = 0;
+    while (
+      presetId === BUILTIN_ZHIYU_PROMPT_PRESET_ID ||
+      cleanExistingIds.indexOf(presetId) >= 0 ||
+      (await dbGetConfig(KEYS.ZHIYU_PROMPT_PRESET_PREFIX + presetId))
+    ) {
+      attempts += 1;
+      if (attempts > 12) {
+        var idErr = new Error('无法生成唯一预设 ID，请重试');
+        idErr.code = 'ID_COLLISION';
+        throw idErr;
+      }
+      presetId = generateZhiyuPromptPresetId();
+    }
+
+    var now = Date.now();
+    var record = {
+      id: presetId,
+      userId: uid,
+      name: validated.name,
+      description: validated.description,
+      type: 'custom',
+      isBuiltin: false,
+      isActive: false,
+      schemaVersion: 1,
+      mode: 'simple',
+      simpleConfig: null,
+      advancedConfig: null,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    var recordKey = KEYS.ZHIYU_PROMPT_PRESET_PREFIX + presetId;
+    var nextIds = [presetId].concat(cleanExistingIds.filter(function(item) {
+      return item !== presetId;
+    }));
+
+    // 先写预设记录，再更新 ID 索引，避免索引指向不存在的记录；若索引写入失败则补偿删除已写入记录，避免留下孤立数据
+    await dbPutConfig(recordKey, record);
+    try {
+      await dbPutConfig(indexKey, nextIds);
+    } catch (indexErr) {
+      try {
+        await dbDeleteConfig(recordKey);
+      } catch (rollbackErr) {
+        console.warn('[ZhiyuPreset] rollback orphan record failed:', recordKey, rollbackErr);
+      }
+      throw indexErr;
+    }
+
+    return deepClone(record);
+  }
+
+  async function updateZhiyuPromptPresetBasicInfo(presetId, patch, options) {
+    var pid = String(presetId == null ? '' : presetId).trim();
+    if (!pid || pid === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var validated = validateZhiyuPromptPresetBasicInfo(patch);
+
+    var storageKey = KEYS.ZHIYU_PROMPT_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object' || Array.isArray(existingRaw)) {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var readonlyErr = new Error('内置默认预设不支持编辑');
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || Date.now();
+    var nextUpdatedAt = Math.max(Date.now(), existingCreatedAt);
+    // 严格只更新 name、description、updatedAt，其余字段（id/type/mode/simpleConfig/advancedConfig/isActive 等）原样保留
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      name: validated.name,
+      description: validated.description,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(storageKey, updatedRecord);
+    return deepClone(updatedRecord);
+  }
+
+  // ===== 知屿主体独立预设编辑器存储接口（复用织梦校验与规范化逻辑，严格隔离在 aiw_zhiyu_prompt_preset:*） =====
+  function getZhiyuPresetNarrativeStyle(presetRecord) {
+    return getDreamPresetNarrativeStyle(presetRecord);
+  }
+
+  function getZhiyuPresetStoryPacing(presetRecord) {
+    return getDreamPresetStoryPacing(presetRecord);
+  }
+
+  function getZhiyuPresetDetailLevel(presetRecord) {
+    return getDreamPresetDetailLevel(presetRecord);
+  }
+
+  function getZhiyuPresetInteractionStyle(presetRecord) {
+    return getDreamPresetInteractionStyle(presetRecord);
+  }
+
+  function getZhiyuPromptModuleInjectionPosition(modRecord) {
+    if (!modRecord || typeof modRecord !== 'object') {
+      return DEFAULT_ZHIYU_PROMPT_INJECTION_POSITION;
+    }
+    return normalizeZhiyuPromptInjectionPosition(modRecord.injectionPosition);
+  }
+
+  function getZhiyuPromptModulePriority(modRecord) {
+    if (!modRecord || typeof modRecord !== 'object') {
+      return DEFAULT_ZHIYU_PROMPT_PRIORITY;
+    }
+    return normalizeZhiyuPromptPriority(modRecord.priority);
+  }
+
+  function getZhiyuPromptEntryInjectionPosition(entryRecord) {
+    if (!entryRecord || typeof entryRecord !== 'object') {
+      return DEFAULT_ZHIYU_PROMPT_INJECTION_POSITION;
+    }
+    return normalizeZhiyuPromptInjectionPosition(entryRecord.injectionPosition);
+  }
+
+  function getZhiyuPromptEntryPriority(entryRecord) {
+    if (!entryRecord || typeof entryRecord !== 'object') {
+      return DEFAULT_ZHIYU_PROMPT_PRIORITY;
+    }
+    return normalizeZhiyuPromptPriority(entryRecord.priority);
+  }
+
+  function isZhiyuPromptEntryEnabled(entryRecord) {
+    return isDreamPromptEntryEnabled(entryRecord);
+  }
+
+  function isZhiyuPromptEntryEffective(modRecord, entryRecord) {
+    return isDreamPromptEntryEffective(modRecord, entryRecord);
+  }
+
+  function getEffectiveZhiyuPromptEntries(presetRecord) {
+    var mods = getZhiyuPromptPresetModules(presetRecord);
+    var result = [];
+    for (var i = 0; i < mods.length; i++) {
+      var mod = mods[i];
+      if (!mod || mod.enabled !== true) continue;
+      var entries = getZhiyuPromptModuleEntries(mod);
+      for (var j = 0; j < entries.length; j++) {
+        if (isZhiyuPromptEntryEffective(mod, entries[j])) {
+          result.push({
+            moduleId: mod.id,
+            moduleName: mod.name,
+            entry: deepClone(entries[j])
+          });
+        }
+      }
+    }
+    return result;
+  }
+
+  function validateZhiyuPromptModuleInput(input) {
+    return validateDreamPromptModuleInput(input);
+  }
+
+  function validateZhiyuPromptEntryInput(input) {
+    return validateDreamPromptEntryInput(input);
+  }
+
+  function buildDuplicateZhiyuPromptEntryTitle(originalTitle, existingTitles) {
+    return buildDuplicateDreamPromptEntryTitle(originalTitle, existingTitles);
+  }
+
+  function generateZhiyuPromptModuleId(templateKey) {
+    var prefix = templateKey ? ('zhiyu_mod_' + String(templateKey).replace(/[^a-zA-Z0-9_]/g, '') + '_') : 'zhiyu_mod_';
+    return prefix + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function generateZhiyuPromptEntryId() {
+    return 'zhiyu_entry_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function createInitialZhiyuPromptModules() {
+    var now = Date.now();
+    return INITIAL_DREAM_PROMPT_MODULE_TEMPLATES.map(function(tpl, idx) {
+      var ts = now + idx;
+      return {
+        id: generateZhiyuPromptModuleId(tpl.templateKey),
+        templateKey: tpl.templateKey,
+        isInitialTemplate: true,
+        name: tpl.name,
+        description: tpl.description,
+        enabled: tpl.enabled === true,
+        content: '',
+        entries: [],
+        legacyContentMigrated: true,
+        entryConfigMigrated: true,
+        injectionPosition: DEFAULT_ZHIYU_PROMPT_INJECTION_POSITION,
+        priority: DEFAULT_ZHIYU_PROMPT_PRIORITY,
+        createdAt: ts,
+        updatedAt: ts
+      };
+    });
+  }
+
+  async function loadEditableZhiyuPromptPreset(presetId, options, readonlyMessage) {
+    var pid = String(presetId == null ? '' : presetId).trim();
+    var roMsg = readonlyMessage || '内置默认预设不支持编辑';
+    if (!pid || pid === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error(roMsg);
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var storageKey = KEYS.ZHIYU_PROMPT_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object' || Array.isArray(existingRaw)) {
+      var missingErr = new Error('未找到对应的自定义预设');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var readonlyErr = new Error(roMsg);
+      readonlyErr.code = 'BUILTIN_READONLY';
+      throw readonlyErr;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) {
+      var forbiddenErr = new Error('无权编辑其他用户的预设');
+      forbiddenErr.code = 'FORBIDDEN';
+      throw forbiddenErr;
+    }
+    return {
+      pid: pid,
+      uid: uid,
+      ownerUid: ownerUid,
+      storageKey: storageKey,
+      existingRaw: existingRaw
+    };
+  }
+
+  async function updateZhiyuPromptPresetSimpleSettings(presetId, simplePatch, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var patchSrc = simplePatch && typeof simplePatch === 'object' ? simplePatch : {};
+    var validatedPatch = {};
+    if (Object.prototype.hasOwnProperty.call(patchSrc, 'narrativeStyle')) {
+      validatedPatch.narrativeStyle = validateDreamNarrativeStyle(patchSrc.narrativeStyle);
+    }
+    if (Object.prototype.hasOwnProperty.call(patchSrc, 'storyPacing')) {
+      validatedPatch.storyPacing = validateDreamStoryPacing(patchSrc.storyPacing);
+    }
+    if (Object.prototype.hasOwnProperty.call(patchSrc, 'detailLevel')) {
+      validatedPatch.detailLevel = validateDreamDetailLevel(patchSrc.detailLevel);
+    }
+    if (Object.prototype.hasOwnProperty.call(patchSrc, 'interactionStyle')) {
+      validatedPatch.interactionStyle = validateDreamInteractionStyle(patchSrc.interactionStyle);
+    }
+
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持编辑');
+    var existingRaw = ctx.existingRaw;
+    var existingCreatedAt = Number(existingRaw.createdAt) || Date.now();
+    var nextUpdatedAt = Math.max(Date.now(), existingCreatedAt);
+    var existingSimpleConfig = existingRaw.simpleConfig && typeof existingRaw.simpleConfig === 'object' && !Array.isArray(existingRaw.simpleConfig)
+      ? deepClone(existingRaw.simpleConfig)
+      : {};
+    var nextSimpleConfig = Object.assign({}, existingSimpleConfig, validatedPatch);
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      simpleConfig: nextSimpleConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return deepClone(updatedRecord);
+  }
+
+  async function updateZhiyuPromptPresetNarrativeStyle(presetId, narrativeStyle, options) {
+    return updateZhiyuPromptPresetSimpleSettings(presetId, { narrativeStyle: narrativeStyle }, options);
+  }
+
+  async function updateZhiyuPromptPresetStoryPacing(presetId, storyPacing, options) {
+    return updateZhiyuPromptPresetSimpleSettings(presetId, { storyPacing: storyPacing }, options);
+  }
+
+  async function updateZhiyuPromptPresetDetailLevel(presetId, detailLevel, options) {
+    return updateZhiyuPromptPresetSimpleSettings(presetId, { detailLevel: detailLevel }, options);
+  }
+
+  async function updateZhiyuPromptPresetInteractionStyle(presetId, interactionStyle, options) {
+    return updateZhiyuPromptPresetSimpleSettings(presetId, { interactionStyle: interactionStyle }, options);
+  }
+
+  async function ensureZhiyuPromptPresetAdvancedModules(presetId, options) {
+    var ctx = await loadEditableZhiyuPromptPreset(presetId, options, '内置默认预设不支持编辑');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : null;
+    if (existingAdv && existingAdv.modulesInitialized === true && Array.isArray(existingAdv.modules)) {
+      var existingModules = getZhiyuPromptPresetModules(existingRaw);
+      return {
+        initialized: false,
+        preset: deepClone(existingRaw),
+        modules: deepClone(existingModules)
+      };
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || Date.now();
+    var nextUpdatedAt = Math.max(Date.now(), existingCreatedAt);
+    var initialModules = createInitialZhiyuPromptModules();
+    var nextAdvancedConfig = Object.assign({}, existingAdv || {}, {
+      modulesInitialized: true,
+      modules: initialModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      initialized: true,
+      preset: deepClone(updatedRecord),
+      modules: deepClone(initialModules)
+    };
+  }
+
+  async function setZhiyuPromptPresetModuleEnabled(presetId, moduleId, enabled, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var idErr = new Error('未找到对应的提示词模块');
+      idErr.code = 'MODULE_NOT_FOUND';
+      throw idErr;
+    }
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持编辑');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : createInitialZhiyuPromptModules();
+
+    var now = Date.now();
+    var targetModule = null;
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var nextMod = Object.assign({}, deepClone(mod), {
+          enabled: !!enabled,
+          updatedAt: now
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function createZhiyuPromptPresetModule(presetId, input, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var validated = validateZhiyuPromptModuleInput(input);
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持编辑');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = (existingAdv.modulesInitialized === true && Array.isArray(existingAdv.modules))
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : createInitialZhiyuPromptModules();
+
+    var existingIdSet = {};
+    for (var i = 0; i < currentModules.length; i++) {
+      existingIdSet[currentModules[i].id] = true;
+    }
+    var newModId = generateZhiyuPromptModuleId('custom');
+    while (existingIdSet[newModId]) {
+      newModId = generateZhiyuPromptModuleId('custom');
+    }
+
+    var now = Date.now();
+    var initialEntries = validated.content.trim()
+      ? [{
+          id: generateZhiyuPromptEntryId(),
+          title: validated.name.slice(0, ZHIYU_PROMPT_ENTRY_TITLE_MAX),
+          content: validated.content,
+          enabled: true,
+          injectionPosition: DEFAULT_ZHIYU_PROMPT_INJECTION_POSITION,
+          priority: DEFAULT_ZHIYU_PROMPT_PRIORITY,
+          createdAt: now,
+          updatedAt: now
+        }]
+      : [];
+    var newModule = {
+      id: newModId,
+      isInitialTemplate: false,
+      name: validated.name,
+      description: validated.description,
+      content: validated.content,
+      entries: initialEntries,
+      legacyContentMigrated: true,
+      entryConfigMigrated: true,
+      enabled: true,
+      injectionPosition: DEFAULT_ZHIYU_PROMPT_INJECTION_POSITION,
+      priority: DEFAULT_ZHIYU_PROMPT_PRIORITY,
+      createdAt: now,
+      updatedAt: now
+    };
+    var nextModules = currentModules.concat([newModule]);
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(newModule),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function updateZhiyuPromptPresetModule(presetId, moduleId, patch, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var idErr = new Error('未找到对应的提示词模块');
+      idErr.code = 'MODULE_NOT_FOUND';
+      throw idErr;
+    }
+    var validated = validateZhiyuPromptModuleInput(patch);
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持编辑');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          name: validated.name,
+          description: validated.description,
+          content: validated.content,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function reorderZhiyuPromptPresetModules(presetId, orderedModuleIds, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持调整顺序');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    if (!Array.isArray(orderedModuleIds) || orderedModuleIds.length === 0) {
+      var invalidErr = new Error('模块排序数据无效');
+      invalidErr.code = 'INVALID_MODULE_ORDER';
+      throw invalidErr;
+    }
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持调整顺序');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+    if (currentModules.length === 0) {
+      var emptyErr = new Error('当前预设暂无可排序的提示词模块');
+      emptyErr.code = 'MODULE_NOT_FOUND';
+      throw emptyErr;
+    }
+
+    var moduleMap = {};
+    for (var i = 0; i < currentModules.length; i++) {
+      moduleMap[currentModules[i].id] = deepClone(currentModules[i]);
+    }
+
+    var nextModules = [];
+    var seenIds = {};
+    for (var j = 0; j < orderedModuleIds.length; j++) {
+      var mid = String(orderedModuleIds[j] || '').trim();
+      if (!mid || !moduleMap[mid]) {
+        var notFoundErr = new Error('未找到对应的提示词模块');
+        notFoundErr.code = 'MODULE_NOT_FOUND';
+        throw notFoundErr;
+      }
+      if (!seenIds[mid]) {
+        seenIds[mid] = true;
+        nextModules.push(moduleMap[mid]);
+      }
+    }
+    for (var k = 0; k < currentModules.length; k++) {
+      var restMod = currentModules[k];
+      if (!seenIds[restMod.id]) {
+        seenIds[restMod.id] = true;
+        nextModules.push(deepClone(restMod));
+      }
+    }
+
+    var now = Date.now();
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function updateZhiyuPromptPresetModuleInjectionPosition(presetId, moduleId, injectionPosition, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持修改注入位置');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var idErr = new Error('未找到对应的提示词模块');
+      idErr.code = 'MODULE_NOT_FOUND';
+      throw idErr;
+    }
+    var pos = String(injectionPosition == null ? '' : injectionPosition).trim();
+    if (ZHIYU_PROMPT_INJECTION_POSITIONS.indexOf(pos) < 0) {
+      var posErr = new Error('注入位置选项无效');
+      posErr.code = 'INVALID_INJECTION_POSITION';
+      throw posErr;
+    }
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持修改注入位置');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          injectionPosition: pos,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function updateZhiyuPromptPresetModulePriority(presetId, moduleId, priority, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持修改规则优先级');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var idErr = new Error('未找到对应的提示词模块');
+      idErr.code = 'MODULE_NOT_FOUND';
+      throw idErr;
+    }
+    var prio = String(priority == null ? '' : priority).trim();
+    if (ZHIYU_PROMPT_PRIORITIES.indexOf(prio) < 0) {
+      var prioErr = new Error('规则优先级选项无效');
+      prioErr.code = 'INVALID_MODULE_PRIORITY';
+      throw prioErr;
+    }
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持修改规则优先级');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          injectionPosition: normalizeZhiyuPromptInjectionPosition(mod.injectionPosition),
+          priority: prio,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function migrateZhiyuPromptPresetModuleEntries(presetId, options) {
+    var pid = String(presetId == null ? '' : presetId).trim();
+    if (!pid || pid === BUILTIN_ZHIYU_PROMPT_PRESET_ID) return null;
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var storageKey = KEYS.ZHIYU_PROMPT_PRESET_PREFIX + pid;
+    var existingRaw = await dbGetConfig(storageKey);
+    if (!existingRaw || typeof existingRaw !== 'object' || Array.isArray(existingRaw)) return null;
+    if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      return null;
+    }
+    var ownerUid = sanitizeUserId(existingRaw.userId);
+    if (!ownerUid || ownerUid !== uid) return null;
+
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? existingRaw.advancedConfig
+      : null;
+    if (!existingAdv || !Array.isArray(existingAdv.modules) || existingAdv.modules.length === 0) {
+      return {
+        preset: deepClone(existingRaw),
+        modules: getZhiyuPromptPresetModules(existingRaw),
+        migrated: false
+      };
+    }
+
+    var needsMigration = false;
+    for (var i = 0; i < existingAdv.modules.length; i++) {
+      var rawMod = existingAdv.modules[i];
+      if (!rawMod || typeof rawMod !== 'object') continue;
+      if (
+        !Array.isArray(rawMod.entries) ||
+        rawMod.legacyContentMigrated !== true ||
+        rawMod.entryConfigMigrated !== true
+      ) {
+        needsMigration = true;
+        break;
+      }
+      for (var ei = 0; ei < rawMod.entries.length; ei++) {
+        var rawEntry = rawMod.entries[ei];
+        if (
+          !rawEntry ||
+          typeof rawEntry !== 'object' ||
+          !isValidDreamPromptInjectionPosition(rawEntry.injectionPosition) ||
+          !isValidDreamPromptPriority(rawEntry.priority)
+        ) {
+          needsMigration = true;
+          break;
+        }
+      }
+      if (needsMigration) break;
+    }
+
+    var normalizedModules = getZhiyuPromptPresetModules(existingRaw).map(function(mod) {
+      return Object.assign({}, mod, {
+        legacyContentMigrated: true,
+        entryConfigMigrated: true
+      });
+    });
+    if (!needsMigration) {
+      return {
+        preset: deepClone(existingRaw),
+        modules: deepClone(normalizedModules),
+        migrated: false
+      };
+    }
+
+    var nextAdvancedConfig = Object.assign({}, deepClone(existingAdv), {
+      modulesInitialized: true,
+      modules: normalizedModules
+    });
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || pid),
+      userId: ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      advancedConfig: nextAdvancedConfig
+    });
+    await dbPutConfig(storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      modules: deepClone(normalizedModules),
+      migrated: true
+    };
+  }
+
+  async function createZhiyuPromptPresetModuleEntry(presetId, moduleId, input, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持添加提示词');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var idErr = new Error('未找到对应的提示词模块');
+      idErr.code = 'MODULE_NOT_FOUND';
+      throw idErr;
+    }
+    var validated = validateZhiyuPromptEntryInput(input);
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持添加提示词');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var createdEntry = null;
+    var nextEntriesList = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        var entryIdSet = {};
+        for (var ei = 0; ei < existingEntries.length; ei++) {
+          entryIdSet[existingEntries[ei].id] = true;
+        }
+        var newEntryId = generateZhiyuPromptEntryId();
+        while (entryIdSet[newEntryId]) {
+          newEntryId = generateZhiyuPromptEntryId();
+        }
+        createdEntry = {
+          id: newEntryId,
+          title: validated.title,
+          content: validated.content,
+          enabled: true,
+          injectionPosition: validated.injectionPosition,
+          priority: validated.priority,
+          createdAt: now,
+          updatedAt: now
+        };
+        nextEntriesList = existingEntries.concat([createdEntry]);
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule || !createdEntry) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(createdEntry),
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function updateZhiyuPromptPresetModuleEntryInjectionPosition(presetId, moduleId, entryId, injectionPosition, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持修改注入位置');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    var eid = String(entryId == null ? '' : entryId).trim();
+    if (!eid) {
+      var entryIdErr = new Error('未找到对应的提示词条目');
+      entryIdErr.code = 'ENTRY_NOT_FOUND';
+      throw entryIdErr;
+    }
+    var pos = String(injectionPosition == null ? '' : injectionPosition).trim();
+    if (!isValidDreamPromptInjectionPosition(pos)) {
+      var posErr = new Error('注入位置选项无效');
+      posErr.code = 'INVALID_ENTRY_INJECTION_POSITION';
+      throw posErr;
+    }
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持修改注入位置');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var targetEntry = null;
+    var nextEntriesList = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        nextEntriesList = existingEntries.map(function(entry) {
+          if (entry.id === eid) {
+            var entryCreatedAt = Number(entry.createdAt) || now;
+            var nextEntry = Object.assign({}, deepClone(entry), {
+              id: entry.id,
+              title: entry.title,
+              content: entry.content,
+              enabled: isZhiyuPromptEntryEnabled(entry),
+              injectionPosition: pos,
+              priority: getZhiyuPromptEntryPriority(entry),
+              createdAt: entryCreatedAt,
+              updatedAt: Math.max(now, entryCreatedAt)
+            });
+            targetEntry = nextEntry;
+            return nextEntry;
+          }
+          return entry;
+        });
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+    if (!targetEntry) {
+      var notFoundEntryErr = new Error('未找到对应的提示词条目');
+      notFoundEntryErr.code = 'ENTRY_NOT_FOUND';
+      throw notFoundEntryErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(targetEntry),
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function updateZhiyuPromptPresetModuleEntryPriority(presetId, moduleId, entryId, priority, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持修改规则优先级');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    var eid = String(entryId == null ? '' : entryId).trim();
+    if (!eid) {
+      var entryIdErr = new Error('未找到对应的提示词条目');
+      entryIdErr.code = 'ENTRY_NOT_FOUND';
+      throw entryIdErr;
+    }
+    var prio = String(priority == null ? '' : priority).trim();
+    if (!isValidDreamPromptPriority(prio)) {
+      var prioErr = new Error('规则优先级选项无效');
+      prioErr.code = 'INVALID_ENTRY_PRIORITY';
+      throw prioErr;
+    }
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持修改规则优先级');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var targetEntry = null;
+    var nextEntriesList = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        nextEntriesList = existingEntries.map(function(entry) {
+          if (entry.id === eid) {
+            var entryCreatedAt = Number(entry.createdAt) || now;
+            var nextEntry = Object.assign({}, deepClone(entry), {
+              id: entry.id,
+              title: entry.title,
+              content: entry.content,
+              enabled: isZhiyuPromptEntryEnabled(entry),
+              injectionPosition: getZhiyuPromptEntryInjectionPosition(entry),
+              priority: prio,
+              createdAt: entryCreatedAt,
+              updatedAt: Math.max(now, entryCreatedAt)
+            });
+            targetEntry = nextEntry;
+            return nextEntry;
+          }
+          return entry;
+        });
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+    if (!targetEntry) {
+      var notFoundEntryErr = new Error('未找到对应的提示词条目');
+      notFoundEntryErr.code = 'ENTRY_NOT_FOUND';
+      throw notFoundEntryErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(targetEntry),
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function updateZhiyuPromptPresetModuleEntry(presetId, moduleId, entryId, patch, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持编辑提示词条目');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    var eid = String(entryId == null ? '' : entryId).trim();
+    if (!eid) {
+      var entryIdErr = new Error('未找到对应的提示词条目');
+      entryIdErr.code = 'ENTRY_NOT_FOUND';
+      throw entryIdErr;
+    }
+    var srcPatch = patch && typeof patch === 'object' ? patch : {};
+    var validated = validateZhiyuPromptEntryInput({
+      title: srcPatch.title,
+      content: srcPatch.content
+    });
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持编辑提示词条目');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var targetEntry = null;
+    var nextEntriesList = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        nextEntriesList = existingEntries.map(function(entry) {
+          if (entry.id === eid) {
+            var entryCreatedAt = Number(entry.createdAt) || now;
+            var nextEntry = Object.assign({}, deepClone(entry), {
+              id: entry.id,
+              title: validated.title,
+              content: validated.content,
+              enabled: isZhiyuPromptEntryEnabled(entry),
+              injectionPosition: getZhiyuPromptEntryInjectionPosition(entry),
+              priority: getZhiyuPromptEntryPriority(entry),
+              createdAt: entryCreatedAt,
+              updatedAt: Math.max(now, entryCreatedAt)
+            });
+            targetEntry = nextEntry;
+            return nextEntry;
+          }
+          return entry;
+        });
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+    if (!targetEntry) {
+      var notFoundEntryErr = new Error('未找到对应的提示词条目');
+      notFoundEntryErr.code = 'ENTRY_NOT_FOUND';
+      throw notFoundEntryErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(targetEntry),
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function setZhiyuPromptPresetModuleEntryEnabled(presetId, moduleId, entryId, enabled, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持修改条目开关');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    var eid = String(entryId == null ? '' : entryId).trim();
+    if (!eid) {
+      var entryIdErr = new Error('未找到对应的提示词条目');
+      entryIdErr.code = 'ENTRY_NOT_FOUND';
+      throw entryIdErr;
+    }
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持修改条目开关');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var targetEntry = null;
+    var nextEntriesList = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        nextEntriesList = existingEntries.map(function(entry) {
+          if (entry.id === eid) {
+            var entryCreatedAt = Number(entry.createdAt) || now;
+            var nextEntry = Object.assign({}, deepClone(entry), {
+              id: entry.id,
+              title: entry.title,
+              content: entry.content,
+              enabled: !!enabled,
+              injectionPosition: getZhiyuPromptEntryInjectionPosition(entry),
+              priority: getZhiyuPromptEntryPriority(entry),
+              createdAt: entryCreatedAt,
+              updatedAt: Math.max(now, entryCreatedAt)
+            });
+            targetEntry = nextEntry;
+            return nextEntry;
+          }
+          return entry;
+        });
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+    if (!targetEntry) {
+      var notFoundEntryErr = new Error('未找到对应的提示词条目');
+      notFoundEntryErr.code = 'ENTRY_NOT_FOUND';
+      throw notFoundEntryErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(targetEntry),
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function reorderZhiyuPromptPresetModuleEntries(presetId, moduleId, orderedEntryIds, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持调整顺序');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    if (!Array.isArray(orderedEntryIds) || orderedEntryIds.length === 0) {
+      var invalidErr = new Error('提示词条目排序数据无效');
+      invalidErr.code = 'INVALID_ENTRY_ORDER';
+      throw invalidErr;
+    }
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持调整顺序');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var nextEntriesList = null;
+    var entryNotFoundErr = null;
+    var emptyEntriesErr = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        if (existingEntries.length === 0) {
+          emptyEntriesErr = new Error('当前模块暂无可排序的提示词条目');
+          emptyEntriesErr.code = 'ENTRY_NOT_FOUND';
+          return mod;
+        }
+        var entryMap = {};
+        for (var i = 0; i < existingEntries.length; i++) {
+          entryMap[existingEntries[i].id] = deepClone(existingEntries[i]);
+        }
+
+        var reordered = [];
+        var seenIds = {};
+        for (var j = 0; j < orderedEntryIds.length; j++) {
+          var eid = String(orderedEntryIds[j] || '').trim();
+          if (!eid || !entryMap[eid]) {
+            entryNotFoundErr = new Error('未找到对应的提示词条目');
+            entryNotFoundErr.code = 'ENTRY_NOT_FOUND';
+            return mod;
+          }
+          if (!seenIds[eid]) {
+            seenIds[eid] = true;
+            reordered.push(entryMap[eid]);
+          }
+        }
+        for (var k = 0; k < existingEntries.length; k++) {
+          var restEntry = existingEntries[k];
+          if (!seenIds[restEntry.id]) {
+            seenIds[restEntry.id] = true;
+            reordered.push(deepClone(restEntry));
+          }
+        }
+
+        nextEntriesList = reordered;
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (emptyEntriesErr) {
+      throw emptyEntriesErr;
+    }
+    if (entryNotFoundErr) {
+      throw entryNotFoundErr;
+    }
+    if (!targetModule || !Array.isArray(nextEntriesList)) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function duplicateZhiyuPromptPresetModuleEntry(presetId, moduleId, entryId, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持复制提示词条目');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    var eid = String(entryId == null ? '' : entryId).trim();
+    if (!eid) {
+      var entryIdErr = new Error('未找到对应的提示词条目');
+      entryIdErr.code = 'ENTRY_NOT_FOUND';
+      throw entryIdErr;
+    }
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持复制提示词条目');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var sourceEntryCopy = null;
+    var duplicatedEntry = null;
+    var nextEntriesList = null;
+    var insertIndex = -1;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        var sourceIdx = -1;
+        var entryIdSet = {};
+        var existingTitles = [];
+        for (var i = 0; i < existingEntries.length; i++) {
+          var item = existingEntries[i];
+          if (item && item.id) {
+            entryIdSet[item.id] = true;
+            if (item.id === eid) {
+              sourceIdx = i;
+            }
+          }
+          if (item && typeof item.title === 'string') {
+            existingTitles.push(item.title);
+          }
+        }
+        if (sourceIdx < 0) {
+          targetModule = mod;
+          return mod;
+        }
+        var sourceEntry = existingEntries[sourceIdx];
+        sourceEntryCopy = deepClone(sourceEntry);
+        var newEntryId = generateZhiyuPromptEntryId();
+        while (entryIdSet[newEntryId] || newEntryId === sourceEntry.id) {
+          newEntryId = generateZhiyuPromptEntryId();
+        }
+        var duplicateTitle = buildDuplicateZhiyuPromptEntryTitle(sourceEntry.title, existingTitles);
+        duplicatedEntry = {
+          id: newEntryId,
+          title: duplicateTitle,
+          content: typeof sourceEntry.content === 'string' ? sourceEntry.content : '',
+          enabled: isZhiyuPromptEntryEnabled(sourceEntry),
+          injectionPosition: getZhiyuPromptEntryInjectionPosition(sourceEntry),
+          priority: getZhiyuPromptEntryPriority(sourceEntry),
+          createdAt: now,
+          updatedAt: now
+        };
+        insertIndex = sourceIdx + 1;
+        nextEntriesList = existingEntries
+          .slice(0, insertIndex)
+          .concat([duplicatedEntry])
+          .concat(existingEntries.slice(insertIndex));
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+    if (!duplicatedEntry || !Array.isArray(nextEntriesList)) {
+      var notFoundEntryErr = new Error('未找到对应的提示词条目');
+      notFoundEntryErr.code = 'ENTRY_NOT_FOUND';
+      throw notFoundEntryErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(duplicatedEntry),
+      sourceEntry: deepClone(sourceEntryCopy),
+      insertIndex: insertIndex,
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function deleteZhiyuPromptPresetModuleEntry(presetId, moduleId, entryId, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持删除提示词条目');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    var eid = String(entryId == null ? '' : entryId).trim();
+    if (!eid) {
+      var entryIdErr = new Error('未找到对应的提示词条目');
+      entryIdErr.code = 'ENTRY_NOT_FOUND';
+      throw entryIdErr;
+    }
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持删除提示词条目');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var deletedEntry = null;
+    var deletedIndex = -1;
+    var nextEntriesList = null;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        var removeIdx = -1;
+        for (var i = 0; i < existingEntries.length; i++) {
+          if (existingEntries[i] && existingEntries[i].id === eid) {
+            removeIdx = i;
+            break;
+          }
+        }
+        if (removeIdx < 0) {
+          targetModule = mod;
+          return mod;
+        }
+        deletedEntry = deepClone(existingEntries[removeIdx]);
+        deletedIndex = removeIdx;
+        nextEntriesList = existingEntries
+          .slice(0, removeIdx)
+          .concat(existingEntries.slice(removeIdx + 1));
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+    if (!deletedEntry || !Array.isArray(nextEntriesList)) {
+      var notFoundEntryErr = new Error('未找到对应的提示词条目');
+      notFoundEntryErr.code = 'ENTRY_NOT_FOUND';
+      throw notFoundEntryErr;
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      deletedEntry: deepClone(deletedEntry),
+      deletedIndex: deletedIndex,
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
+    };
+  }
+
+  async function restoreZhiyuPromptPresetModuleEntry(presetId, moduleId, entrySnapshot, insertIndex, options) {
+    var pidCheck = String(presetId == null ? '' : presetId).trim();
+    if (!pidCheck || pidCheck === BUILTIN_ZHIYU_PROMPT_PRESET_ID) {
+      var builtinErr = new Error('内置默认预设不支持恢复提示词条目');
+      builtinErr.code = 'BUILTIN_READONLY';
+      throw builtinErr;
+    }
+    var mid = String(moduleId == null ? '' : moduleId).trim();
+    if (!mid) {
+      var modIdErr = new Error('未找到对应的提示词模块');
+      modIdErr.code = 'MODULE_NOT_FOUND';
+      throw modIdErr;
+    }
+    var snapId = entrySnapshot && typeof entrySnapshot === 'object' ? String(entrySnapshot.id || '').trim() : '';
+    if (!snapId) {
+      var invalidSnapErr = new Error('无法恢复无效的提示词条目数据');
+      invalidSnapErr.code = 'INVALID_ENTRY_SNAPSHOT';
+      throw invalidSnapErr;
+    }
+    var ctx = await loadEditableZhiyuPromptPreset(pidCheck, options, '内置默认预设不支持恢复提示词条目');
+    var existingRaw = ctx.existingRaw;
+    var existingAdv = existingRaw.advancedConfig && typeof existingRaw.advancedConfig === 'object' && !Array.isArray(existingRaw.advancedConfig)
+      ? deepClone(existingRaw.advancedConfig)
+      : {};
+    var currentModules = Array.isArray(existingAdv.modules)
+      ? getZhiyuPromptPresetModules(existingRaw)
+      : [];
+
+    var now = Date.now();
+    var targetModule = null;
+    var restoredEntry = null;
+    var nextEntriesList = null;
+    var finalInsertIdx = -1;
+    var alreadyExists = false;
+
+    var nextModules = currentModules.map(function(mod) {
+      if (mod.id === mid) {
+        var modCreatedAt = Number(mod.createdAt) || now;
+        var existingEntries = Array.isArray(mod.entries) ? deepClone(mod.entries) : [];
+        var alreadyIdx = -1;
+        for (var i = 0; i < existingEntries.length; i++) {
+          if (existingEntries[i] && existingEntries[i].id === snapId) {
+            alreadyIdx = i;
+            break;
+          }
+        }
+        if (alreadyIdx >= 0) {
+          alreadyExists = true;
+          restoredEntry = deepClone(existingEntries[alreadyIdx]);
+          finalInsertIdx = alreadyIdx;
+          nextEntriesList = existingEntries;
+          targetModule = mod;
+          return mod;
+        }
+        var snapCreatedAt = Number(entrySnapshot.createdAt) || now;
+        var snapUpdatedAt = Number(entrySnapshot.updatedAt) || snapCreatedAt;
+        var snapTitle = String(entrySnapshot.title == null ? '' : entrySnapshot.title).trim() || ZHIYU_PROMPT_DEFAULT_ENTRY_TITLE;
+        if (snapTitle.length > ZHIYU_PROMPT_ENTRY_TITLE_MAX) {
+          snapTitle = snapTitle.slice(0, ZHIYU_PROMPT_ENTRY_TITLE_MAX);
+        }
+        var snapContent = typeof entrySnapshot.content === 'string' ? entrySnapshot.content : '';
+        if (snapContent.length > ZHIYU_PROMPT_ENTRY_CONTENT_MAX) {
+          snapContent = snapContent.slice(0, ZHIYU_PROMPT_ENTRY_CONTENT_MAX);
+        }
+        restoredEntry = Object.assign({}, deepClone(entrySnapshot), {
+          id: snapId,
+          title: snapTitle,
+          content: snapContent,
+          enabled: isZhiyuPromptEntryEnabled(entrySnapshot),
+          injectionPosition: getZhiyuPromptEntryInjectionPosition(entrySnapshot),
+          priority: getZhiyuPromptEntryPriority(entrySnapshot),
+          createdAt: snapCreatedAt,
+          updatedAt: snapUpdatedAt
+        });
+        var rawIdx = Number(insertIndex);
+        finalInsertIdx = Number.isFinite(rawIdx)
+          ? Math.max(0, Math.min(existingEntries.length, Math.floor(rawIdx)))
+          : existingEntries.length;
+        nextEntriesList = existingEntries
+          .slice(0, finalInsertIdx)
+          .concat([restoredEntry])
+          .concat(existingEntries.slice(finalInsertIdx));
+        var nextMod = Object.assign({}, deepClone(mod), {
+          id: mod.id,
+          createdAt: modCreatedAt,
+          enabled: mod.enabled === true,
+          entries: nextEntriesList,
+          legacyContentMigrated: true,
+          entryConfigMigrated: true,
+          updatedAt: Math.max(now, modCreatedAt)
+        });
+        targetModule = nextMod;
+        return nextMod;
+      }
+      return mod;
+    });
+
+    if (!targetModule || !restoredEntry || !Array.isArray(nextEntriesList)) {
+      var notFoundModErr = new Error('未找到对应的提示词模块');
+      notFoundModErr.code = 'MODULE_NOT_FOUND';
+      throw notFoundModErr;
+    }
+
+    if (alreadyExists) {
+      return {
+        preset: deepClone(existingRaw),
+        module: deepClone(targetModule),
+        entry: deepClone(restoredEntry),
+        insertIndex: finalInsertIdx,
+        entries: deepClone(nextEntriesList),
+        modules: deepClone(nextModules)
+      };
+    }
+
+    var existingCreatedAt = Number(existingRaw.createdAt) || now;
+    var nextUpdatedAt = Math.max(now, existingCreatedAt);
+    var nextAdvancedConfig = Object.assign({}, existingAdv, {
+      modulesInitialized: true,
+      modules: nextModules
+    });
+
+    var updatedRecord = Object.assign({}, deepClone(existingRaw), {
+      id: String(existingRaw.id || ctx.pid),
+      userId: ctx.ownerUid,
+      type: 'custom',
+      isBuiltin: false,
+      createdAt: existingCreatedAt,
+      advancedConfig: nextAdvancedConfig,
+      updatedAt: nextUpdatedAt
+    });
+
+    await dbPutConfig(ctx.storageKey, updatedRecord);
+    return {
+      preset: deepClone(updatedRecord),
+      module: deepClone(targetModule),
+      entry: deepClone(restoredEntry),
+      insertIndex: finalInsertIdx,
+      entries: deepClone(nextEntriesList),
+      modules: deepClone(nextModules)
     };
   }
 })(typeof window !== 'undefined' ? window : globalThis);

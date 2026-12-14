@@ -12155,6 +12155,43 @@
   color: #fcd34d;
 }
 
+/* 知屿预设中心暂未接入交互的禁用态（不影响织梦原有样式） */
+.aiw-zhiyu-preset-pending-control:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.aiw-zhiyu-preset-pending-control:disabled:hover,
+.aiw-zhiyu-preset-pending-control:disabled:active {
+  transform: none;
+  box-shadow: none;
+}
+
+.aiw-zhiyu-preset-pending-control.aiw-dream-preset-item-card:disabled:hover {
+  border-color: var(--aiw-border);
+}
+
+.aiw-zhiyu-preset-pending-control.aiw-dream-preset-item-card:disabled:hover .aiw-dream-preset-item-arrow {
+  color: var(--aiw-hint);
+  transform: none;
+}
+
+.aiw-zhiyu-preset-pending-control.aiw-dream-preset-create-btn:disabled:hover {
+  background: var(--aiw-pink-soft);
+  border-color: var(--aiw-pink-border);
+}
+
+.aiw-zhiyu-preset-pending-control.aiw-dream-preset-editor-entry-btn:disabled:hover {
+  background: var(--aiw-card);
+  border-color: var(--aiw-pink-border);
+}
+
+.aiw-zhiyu-preset-pending-control.aiw-dream-preset-edit-btn:disabled:hover {
+  background: var(--aiw-card);
+  border-color: var(--aiw-border);
+  color: var(--aiw-text);
+}
+
 @media (max-width: 480px) {
   .aiw-dream-active-preset-card {
     flex-direction: column;
