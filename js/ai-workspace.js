@@ -3532,7 +3532,67 @@
     return preparedEarlier.concat(preparedRecent);
   }
 
-  function buildDreamStoryPromptMessages(storySession, historyBeforeTurn, userText, matchedWorldBookEntries, personalization, projectInstructions) {
+  function normalizeLocalDreamWritingStyleIntensity(val) {
+    var clean = String(val || '').trim().toLowerCase();
+    if (clean === 'light' || clean === 'medium' || clean === 'strong') {
+      return clean;
+    }
+    return 'medium';
+  }
+
+  function getDreamWritingStyleIntensityMeta(val) {
+    var key = normalizeLocalDreamWritingStyleIntensity(val);
+    if (key === 'light') {
+      return {
+        key: 'light',
+        label: '轻度',
+        guidance: '轻度融入：在合适之处少量融入并点缀该文风的特点，作为细微气质润色，不喧宾夺主。'
+      };
+    }
+    if (key === 'strong') {
+      return {
+        key: 'strong',
+        label: '强烈',
+        guidance: '强烈体现：更加鲜明、突出地呈现该文风的语言质感与表达特点，但仍须保持克制自然，严禁过度堆砌辞藻或影响剧情顺畅推进。'
+      };
+    }
+    return {
+      key: 'medium',
+      label: '中度',
+      guidance: '中度呈现：自然、均衡地体现该文风的表达特点，与剧情、角色和对话和谐相融。'
+    };
+  }
+
+  function resolveStoryActiveCustomWritingStylesFromLibrary(storySession, stylesLib) {
+    var lib = Array.isArray(stylesLib) ? stylesLib : [];
+    if (!storySession || lib.length === 0) return [];
+    var cfg = (S() && typeof S().normalizeDreamWritingStyleConfig === 'function')
+      ? S().normalizeDreamWritingStyleConfig(storySession.writingStyleConfig, storySession.replyLengthConfig)
+      : (storySession.writingStyleConfig || {});
+    var selections = cfg && cfg.styleSelections && typeof cfg.styleSelections === 'object'
+      ? cfg.styleSelections
+      : {};
+    var activeList = [];
+    var seen = {};
+    for (var i = 0; i < lib.length; i++) {
+      var st = lib[i];
+      if (!st || !st.id || seen[st.id]) continue;
+      var sel = selections[st.id];
+      if (sel && sel.enabled === true) {
+        seen[st.id] = true;
+        activeList.push({
+          id: st.id,
+          name: st.name,
+          description: st.description || '',
+          prompt: st.prompt,
+          intensity: normalizeLocalDreamWritingStyleIntensity(sel.intensity)
+        });
+      }
+    }
+    return activeList;
+  }
+
+  function buildDreamStoryPromptMessages(storySession, historyBeforeTurn, userText, matchedWorldBookEntries, personalization, projectInstructions, activeDreamPreset, activeWritingStyles) {
     var preset = storySession.presetSnapshot || storySession.preset || null;
     var baseSystemPrompt = '';
     if (AI() && typeof AI().composeSystemPrompt === 'function') {
@@ -3567,6 +3627,92 @@
 
     var ifSettingText = String(storySession.ifStorySetting || '').trim();
     var replyLenCfg = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
+    var builtinDreamPresetId = (S() && S().BUILTIN_DREAM_NARRATIVE_PRESET_ID) || 'builtin_default_dream_preset';
+    var resolvedDreamPreset = activeDreamPreset || storySession._activeDreamPreset || null;
+    var isBuiltinDreamPresetActive = !!(
+      resolvedDreamPreset &&
+      (resolvedDreamPreset.isBuiltin === true || resolvedDreamPreset.type === 'builtin' || resolvedDreamPreset.id === builtinDreamPresetId)
+    );
+    var dreamNarrativeSection = '';
+    if (isBuiltinDreamPresetActive) {
+      var builtinPresetName = String(resolvedDreamPreset.name || '默认织梦预设').trim() || '默认织梦预设';
+      var builtinPresetPrompt = String(resolvedDreamPreset.promptContent == null ? '' : resolvedDreamPreset.promptContent).trim();
+      var builtinPresetBlocks = [];
+      if (builtinPresetPrompt) {
+        builtinPresetBlocks.push(
+          '【织梦 · 叙事预设规则（' + builtinPresetName + '）】\n' +
+          builtinPresetPrompt
+        );
+      }
+      builtinPresetBlocks.push(
+        '【织梦 · 回复篇幅与完整性要求】\n' +
+        '1. 回复字数范围（严格执行）：本次回复的【实际中文字数】必须控制在 ' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 字之间（当前设置：' + replyLenCfg.label + ' · ' + replyLenCfg.rangeText + '）。\n' +
+        '2. 完整性与质量约束：请在上述字数范围内完整收束本轮场景与对话，避免在句子中途截断；严禁为了凑字数而原地重复内容、堆砌空洞辞藻或添加无意义的流水账描写。'
+      );
+      dreamNarrativeSection = builtinPresetBlocks.join('\n\n');
+    } else {
+      dreamNarrativeSection =
+        '【织梦 · 沉浸式剧情叙事与篇幅要求】\n' +
+        '1. 叙事方式：你必须采用「沉浸式剧情叙事」，融入故事场景与角色视角展开自然连贯的剧情演绎，严禁使用普通 AI 助手的简短问答、总结陈词或客服式回复。\n' +
+        '2. 描写细腻度：请丰富铺陈当前场景的环境氛围（光影、声响、气息、空间细节）、人物的肢体动作、眼神与微表情神态、细腻的心理活动以及贴合人设语气的自然人物对话。\n' +
+        '3. 剧情推进：根据剧情上下文与用户的最新发言/行动自然承接并向前推进故事，留下可供用户继续互动的剧情落点，不要替用户做决定或抢夺用户的台词。\n' +
+        '4. 回复字数范围（严格执行）：本次回复的【实际中文字数】必须控制在 ' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 字之间（当前设置：' + replyLenCfg.label + ' · ' + replyLenCfg.rangeText + '）。\n' +
+        '5. 完整性与质量约束：请在上述字数范围内完整收束本轮场景与对话，避免在句子中途截断；严禁为了凑字数而原地重复内容、堆砌空洞辞藻或添加无意义的流水账描写。';
+    }
+    var customWritingStyleSection = '';
+    var normalizedActiveStyles = [];
+    if (Array.isArray(activeWritingStyles)) {
+      for (var wsi = 0; wsi < activeWritingStyles.length; wsi++) {
+        var wsItem = activeWritingStyles[wsi];
+        if (!wsItem || typeof wsItem !== 'object') continue;
+        var wsPrompt = String(wsItem.prompt || '').trim();
+        if (!wsPrompt) continue;
+        normalizedActiveStyles.push({
+          name: String(wsItem.name || '自定义文风').trim() || '自定义文风',
+          prompt: wsPrompt,
+          intensity: normalizeLocalDreamWritingStyleIntensity(wsItem.intensity)
+        });
+      }
+    } else if (activeWritingStyles && typeof activeWritingStyles === 'object') {
+      var singleStylePrompt = String(activeWritingStyles.prompt || '').trim();
+      if (singleStylePrompt) {
+        normalizedActiveStyles.push({
+          name: String(activeWritingStyles.name || '自定义文风').trim() || '自定义文风',
+          prompt: singleStylePrompt,
+          intensity: normalizeLocalDreamWritingStyleIntensity(activeWritingStyles.intensity)
+        });
+      }
+    }
+
+    if (normalizedActiveStyles.length === 1) {
+      var onlyStyle = normalizedActiveStyles[0];
+      var onlyMeta = getDreamWritingStyleIntensityMeta(onlyStyle.intensity);
+      customWritingStyleSection =
+        '\n\n【织梦 · 当前启用自定义文风（' + onlyStyle.name + '｜强度：' + onlyMeta.label + '）】\n' +
+        '强度要求：' + onlyMeta.guidance + '\n' +
+        '请在本轮剧情回复中按上述强度自然融入以下文风要求（同时遵守预设规则与回复字数范围，保持角色性格稳定、剧情连贯与对话自然）：\n' +
+        onlyStyle.prompt;
+    } else if (normalizedActiveStyles.length > 1) {
+      var styleNamesJoined = normalizedActiveStyles.map(function(st) {
+        var meta = getDreamWritingStyleIntensityMeta(st.intensity);
+        return st.name + '（' + meta.label + '）';
+      }).join('、');
+      var styleBlocksJoined = normalizedActiveStyles.map(function(st, idx) {
+        var meta = getDreamWritingStyleIntensityMeta(st.intensity);
+        return (idx + 1) + '. 「' + st.name + '」【强度：' + meta.label + '｜' + meta.guidance + '】：\n' + st.prompt;
+      }).join('\n\n');
+      customWritingStyleSection =
+        '\n\n【织梦 · 当前启用多文风自然融合（共 ' + normalizedActiveStyles.length + ' 项：' + styleNamesJoined + '）】\n' +
+        '本故事同时启用了以下多套自定义文风，请你结合各自设定的强度将其融会贯通，形成统一、自然的整体叙事效果（同时遵守叙事预设规则与回复字数范围）：\n\n' +
+        '一、已启用的文风特点与强度参考\n' +
+        styleBlocksJoined + '\n\n' +
+        '二、多文风自然融合准则（严格执行）\n' +
+        '1. 统一融合而非机械拼接：请将以上文风的表达质感、意象偏好与叙事气息融合成一种协调统一的整体文风，严禁在不同段落之间生硬切换或分段分别套用不同文风。\n' +
+        '2. 按各自强度自然融会而非机械分配比例：请依据每项文风的「轻度 / 中度 / 强烈」自然把握主次与融入深浅——强烈文风更突出鲜明、中度文风自然均衡、轻度文风少量点缀，切忌生硬按段落或字数机械分配比例。\n' +
+        '3. 贴合剧情灵活动态调配：请结合当前剧情进展、场景氛围、人物性格与情绪变化自然运用各文风的特点；不要求每段文字或每句话都强行体现全部文风，按需取舍、恰到好处即可。\n' +
+        '4. 避免冲突与过度修饰：当不同文风的表达倾向存在张力时，以最契合当下剧情和情绪的方式自然协调；即便是「强烈」文风也严禁重复描写同一细节、堆砌形容词、过度空洞抒情或为了展示文风而导致剧情停滞。\n' +
+        '5. 保持叙事与人设稳定：在融合文风的同时，必须始终保持角色性格与说话语气稳定、剧情推进连贯顺畅、人物对话真实自然。';
+    }
     var dreamSection =
       '【织梦 · IF 平行世界剧情背景】\n' +
       '当前对话位于知屿「织梦」平行世界剧情空间（故事标题：' + String(storySession.storyTitle || '织梦故事') + '）。\n' +
@@ -3574,12 +3720,8 @@
       '- 平行世界 IF 故事设定：\n' +
       (ifSettingText || '（未额外指定特殊背景，请保持角色原有性格与身份在平行世界中自然展开剧情互动）') + '\n' +
       '- 请完整继承上述角色预设中的角色名称、性格、身份、人物背景与提示词，将其与平行世界 IF 故事设定结合作为剧情基础，自然推进织梦剧情互动。\n\n' +
-      '【织梦 · 酒馆式沉浸剧情叙事与篇幅要求】\n' +
-      '1. 叙事方式：你必须采用「酒馆式（Tavern Roleplay）沉浸剧情叙事」，严禁使用普通 AI 助手的简短问答、总结陈词或客服式回复。\n' +
-      '2. 描写细腻度：请丰富铺陈当前场景的环境氛围（光影、声响、气息、空间细节）、人物的肢体动作、眼神与微表情神态、细腻的心理活动以及贴合人设语气的自然人物对话。\n' +
-      '3. 剧情推进：根据剧情上下文与用户的最新发言/行动自然承接并向前推进故事，留下可供用户继续互动的剧情落点，不要替用户做决定或抢夺用户的台词。\n' +
-      '4. 回复字数范围（严格执行）：本次回复的【实际中文字数】必须控制在 ' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 字之间（当前设置：' + replyLenCfg.label + ' · ' + replyLenCfg.rangeText + '）。\n' +
-      '5. 完整性与质量约束：请在上述字数范围内完整收束本轮场景与对话，避免在句子中途截断；严禁为了凑字数而原地重复内容、堆砌空洞辞藻或添加无意义的流水账描写。';
+      dreamNarrativeSection +
+      customWritingStyleSection;
 
     var pmList = normalizeLocalDreamPermanentMemories(storySession.permanentMemories).slice().sort(function(a, b) {
       return (Number(a.groupIndex) || 0) - (Number(b.groupIndex) || 0);
@@ -3911,9 +4053,18 @@
       });
       if (saved && saved.id) {
         storySession.id = saved.id;
+        if (saved.storyNumber) {
+          storySession.storyNumber = saved.storyNumber;
+        }
+        if (saved.storyTitle) {
+          storySession.storyTitle = saved.storyTitle;
+        }
         storySession.createdAt = saved.createdAt;
         storySession.updatedAt = saved.updatedAt;
         storySession.replyLengthConfig = normalizeLocalDreamReplyLengthConfig(saved.replyLengthConfig);
+        if (saved.writingStyleConfig && typeof saved.writingStyleConfig === 'object') {
+          storySession.writingStyleConfig = saved.writingStyleConfig;
+        }
         storySession.appearanceConfig = normalizeLocalDreamAppearanceConfig(saved.appearanceConfig || cleanAppearanceConfig);
         storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(saved.shortTermMemories);
         storySession.longTermMemories = normalizeLocalDreamLongTermMemories(saved.longTermMemories);
@@ -4095,7 +4246,10 @@
     }
     layer.hidden = false;
 
-    var storyTitle = storySession.storyTitle || '织梦故事';
+    function getCurrentStoryTitle() {
+      return String(storySession.storyTitle || '').trim() || '织梦故事';
+    }
+    var storyTitle = getCurrentStoryTitle();
     var roleName = storySession.roleName || storySession.chatTitle || '未命名角色';
     var stmCount = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories).length;
     var ltmCount = normalizeLocalDreamLongTermMemories(storySession.longTermMemories).length;
@@ -4130,7 +4284,7 @@
         key: 'writing-style',
         icon: 'fa-solid fa-feather-pointed',
         title: '文风设置',
-        desc: '设置当前故事的酒馆式叙事风格、剧情回复长度（字数范围）与描写细腻程度',
+        desc: '设置当前故事的沉浸式叙事风格、剧情回复长度（字数范围）与描写细腻程度',
         badge: writingStyleBadgeText
       }
     ];
@@ -4164,18 +4318,30 @@
         '</button>' +
         '<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">' +
           '<div class="aiw-st-topbar-title" style="flex:unset;width:100%;font-size:15.5px;">织梦设置</div>' +
-          '<div style="font-size:11.5px;color:var(--aiw-hint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:2px;">当前故事：' + escapeHtml(storyTitle) + ' · ' + escapeHtml(roleName) + '</div>' +
+          '<div id="aiw-dream-settings-topbar-sub" style="font-size:11.5px;color:var(--aiw-hint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:2px;">当前故事：' + escapeHtml(storyTitle) + ' · ' + escapeHtml(roleName) + '</div>' +
         '</div>' +
         '<div class="aiw-st-topbar-spacer"></div>' +
       '</div>' +
       '<div class="aiw-st-scroll">' +
         '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:14px;">' +
-          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
-            '<div style="min-width:0;">' +
-              '<div style="font-size:14px;font-weight:600;color:var(--aiw-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(storyTitle) + '</div>' +
+          '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">' +
+            '<div style="flex:1;min-width:0;">' +
+              '<div class="aiw-dream-title-row" id="aiw-dream-story-title-display">' +
+                '<span class="aiw-dream-title-text" id="aiw-dream-settings-story-title">' + escapeHtml(storyTitle) + '</span>' +
+                '<button type="button" class="aiw-dream-title-edit-btn" id="aiw-dream-story-title-edit-btn" title="修改聊天标题" aria-label="修改聊天标题">' +
+                  '<i class="fa-solid fa-pen"></i>' +
+                '</button>' +
+              '</div>' +
+              '<div class="aiw-dream-title-editor" id="aiw-dream-story-title-editor" hidden>' +
+                '<input type="text" class="aiw-field-input aiw-dream-title-input" id="aiw-dream-story-title-input" maxlength="60" placeholder="请输入聊天标题" aria-label="修改聊天标题">' +
+                '<div class="aiw-dream-title-editor-actions">' +
+                  '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-dream-story-title-save-btn">保存</button>' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-story-title-cancel-btn">取消</button>' +
+                '</div>' +
+              '</div>' +
               '<div style="font-size:12px;color:var(--aiw-hint);margin-top:2px;">关联角色：' + escapeHtml(roleName) + ' · 共 ' + msgCount + ' 条剧情消息</div>' +
             '</div>' +
-            '<span class="aiw-mini-badge">当前存档</span>' +
+            '<span class="aiw-mini-badge" style="flex-shrink:0;">当前存档</span>' +
           '</div>' +
           '<div style="display:flex;align-items:center;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--aiw-border);">' +
             '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-story-export-btn" style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;">' +
@@ -4197,6 +4363,129 @@
       });
     }
 
+    var topbarSubEl = layer.querySelector('#aiw-dream-settings-topbar-sub');
+    var titleDisplayEl = layer.querySelector('#aiw-dream-story-title-display');
+    var titleTextEl = layer.querySelector('#aiw-dream-settings-story-title');
+    var titleEditBtn = layer.querySelector('#aiw-dream-story-title-edit-btn');
+    var titleEditorEl = layer.querySelector('#aiw-dream-story-title-editor');
+    var titleInputEl = layer.querySelector('#aiw-dream-story-title-input');
+    var titleSaveBtn = layer.querySelector('#aiw-dream-story-title-save-btn');
+    var titleCancelBtn = layer.querySelector('#aiw-dream-story-title-cancel-btn');
+    var isSavingStoryTitle = false;
+
+    function enterStoryTitleEditMode() {
+      if (!titleDisplayEl || !titleEditorEl || !titleInputEl) return;
+      titleInputEl.value = getCurrentStoryTitle();
+      titleDisplayEl.hidden = true;
+      titleEditorEl.hidden = false;
+      titleInputEl.disabled = false;
+      if (titleSaveBtn) titleSaveBtn.disabled = false;
+      if (titleCancelBtn) titleCancelBtn.disabled = false;
+      try {
+        titleInputEl.focus();
+        if (typeof titleInputEl.select === 'function') {
+          titleInputEl.select();
+        }
+      } catch (_) {}
+    }
+
+    function exitStoryTitleEditMode() {
+      if (!titleDisplayEl || !titleEditorEl) return;
+      titleEditorEl.hidden = true;
+      titleDisplayEl.hidden = false;
+      if (titleInputEl) titleInputEl.disabled = false;
+      if (titleSaveBtn) titleSaveBtn.disabled = false;
+      if (titleCancelBtn) titleCancelBtn.disabled = false;
+    }
+
+    async function saveStoryTitleEdit() {
+      if (isSavingStoryTitle || !titleInputEl) return;
+      var nextTitle = String(titleInputEl.value || '').trim();
+      if (!nextTitle) {
+        notifyToast('聊天标题不能为空');
+        try { titleInputEl.focus(); } catch (_) {}
+        return;
+      }
+
+      var prevTitle = getCurrentStoryTitle();
+      if (nextTitle === prevTitle) {
+        exitStoryTitleEditMode();
+        return;
+      }
+
+      isSavingStoryTitle = true;
+      titleInputEl.disabled = true;
+      if (titleSaveBtn) titleSaveBtn.disabled = true;
+      if (titleCancelBtn) titleCancelBtn.disabled = true;
+
+      try {
+        storySession.storyTitle = nextTitle;
+        await persistDreamStorySession(storySession);
+
+        if (S() && typeof S().saveDreamStory === 'function' && storySession.id && typeof S().getDreamStory === 'function') {
+          var persistedStory = await S().getDreamStory(storySession.id);
+          if (!persistedStory || persistedStory.storyTitle !== nextTitle) {
+            throw new Error('标题持久化失败');
+          }
+        }
+
+        if (_activeDreamSession && _activeDreamSession.id === storySession.id) {
+          _activeDreamSession.storyTitle = nextTitle;
+        }
+        storyTitle = getCurrentStoryTitle();
+        if (titleTextEl) {
+          titleTextEl.textContent = storyTitle;
+        }
+        if (topbarSubEl) {
+          topbarSubEl.textContent = '当前故事：' + storyTitle + ' · ' + roleName;
+        }
+        exitStoryTitleEditMode();
+        notifyToast('已更新聊天标题');
+      } catch (renameErr) {
+        storySession.storyTitle = prevTitle;
+        if (_activeDreamSession && _activeDreamSession.id === storySession.id) {
+          _activeDreamSession.storyTitle = prevTitle;
+        }
+        storyTitle = getCurrentStoryTitle();
+        titleInputEl.disabled = false;
+        if (titleSaveBtn) titleSaveBtn.disabled = false;
+        if (titleCancelBtn) titleCancelBtn.disabled = false;
+        notifyToast('保存标题失败，请重试');
+        try { titleInputEl.focus(); } catch (_) {}
+      } finally {
+        isSavingStoryTitle = false;
+      }
+    }
+
+    if (titleEditBtn) {
+      titleEditBtn.addEventListener('click', function() {
+        enterStoryTitleEditMode();
+      });
+    }
+    if (titleSaveBtn) {
+      titleSaveBtn.addEventListener('click', function() {
+        saveStoryTitleEdit();
+      });
+    }
+    if (titleCancelBtn) {
+      titleCancelBtn.addEventListener('click', function() {
+        if (isSavingStoryTitle) return;
+        exitStoryTitleEditMode();
+      });
+    }
+    if (titleInputEl) {
+      titleInputEl.addEventListener('keydown', function(e) {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveStoryTitleEdit();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          if (!isSavingStoryTitle) exitStoryTitleEditMode();
+        }
+      });
+    }
+
     var exportStoryBtn = layer.querySelector('#aiw-dream-story-export-btn');
     if (exportStoryBtn) {
       exportStoryBtn.addEventListener('click', async function() {
@@ -4207,6 +4496,7 @@
             exportPayload = await S().exportDreamStoryData(storySession);
           }
           if (!exportPayload) {
+            var liveExportTitle = getCurrentStoryTitle();
             var activePresetSnapshot = storySession.presetSnapshot || storySession.preset || null;
             var curReplyLen = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
             var exportedAt = Date.now();
@@ -4217,7 +4507,7 @@
               exportedAtISO: new Date(exportedAt).toISOString(),
               storyInfo: {
                 id: String(storySession.id || ''),
-                storyTitle: storyTitle,
+                storyTitle: liveExportTitle,
                 roleName: roleName,
                 chatTitle: storySession.chatTitle || roleName,
                 sourcePresetId: storySession.sourcePresetId || storySession.presetId || (activePresetSnapshot && activePresetSnapshot.id) || '',
@@ -4227,7 +4517,7 @@
                 updatedAt: Number(storySession.updatedAt) || exportedAt
               },
               id: String(storySession.id || ''),
-              storyTitle: storyTitle,
+              storyTitle: liveExportTitle,
               roleName: roleName,
               sourcePresetId: storySession.sourcePresetId || storySession.presetId || (activePresetSnapshot && activePresetSnapshot.id) || '',
               presetSnapshot: activePresetSnapshot ? JSON.parse(JSON.stringify(activePresetSnapshot)) : null,
@@ -4259,7 +4549,8 @@
             throw new Error('生成导出文件内容为空');
           }
 
-          var rawFileName = String(exportPayload.storyTitle || storyTitle || '织梦故事').trim();
+          var currentExportTitle = getCurrentStoryTitle();
+          var rawFileName = String(exportPayload.storyTitle || currentExportTitle || '织梦故事').trim();
           var safeFileName = rawFileName.replace(/[\\/:*?"<>|\r\n]+/g, '_').replace(/^\.+|\.+$/g, '').trim() || '织梦故事';
           if (!/\.json$/i.test(safeFileName)) {
             safeFileName += '.json';
@@ -4277,7 +4568,7 @@
             try { URL.revokeObjectURL(blobUrl); } catch (_) {}
           }, 1500);
 
-          notifyToast('已导出故事「' + (exportPayload.storyTitle || storyTitle) + '」');
+          notifyToast('已导出故事「' + (exportPayload.storyTitle || currentExportTitle) + '」');
         } catch (err) {
           var errMsg = (err && err.message) ? String(err.message) : '未知错误';
           notifyToast('导出故事失败：' + errMsg);
@@ -4288,9 +4579,10 @@
     var deleteStoryBtn = layer.querySelector('#aiw-dream-story-delete-btn');
     if (deleteStoryBtn) {
       deleteStoryBtn.addEventListener('click', function() {
+        var currentDeleteTitle = getCurrentStoryTitle();
         var confirmBodyHtml =
           '<p class="aiw-st-modal-msg" style="margin:0 0 10px;line-height:1.6;">' +
-            '确定要删除当前织梦故事「<strong>' + escapeHtml(storyTitle) + '</strong>」吗？' +
+            '确定要删除当前织梦故事「<strong>' + escapeHtml(currentDeleteTitle) + '</strong>」吗？' +
           '</p>' +
           '<div class="aiw-msg-delete-preview" style="line-height:1.55;font-size:12.5px;">' +
             '删除后，该故事的<strong>全部剧情记录</strong>（共 ' + msgCount + ' 条消息）和<strong>专属记忆</strong>（短期 ' + stmCount + ' 条、长期 ' + ltmCount + ' 卷、永久 ' + pmCount + ' 组）将被永久删除且无法恢复。<br>' +
@@ -4331,7 +4623,7 @@
                 return;
               }
               closeInlineModal(page);
-              notifyToast('已删除故事「' + storyTitle + '」');
+              notifyToast('已删除故事「' + currentDeleteTitle + '」');
               openDreamWeavePage(page);
             } catch (delErr) {
               notifyToast('删除故事失败：' + String((delErr && delErr.message) || '请稍后重试'));
@@ -5116,16 +5408,22 @@
         '</div>';
     } else if (subPageKey === 'preset-center') {
       subTitle = '预设中心';
-      var initialBuiltinPreset = (S() && typeof S().getBuiltinDreamNarrativePreset === 'function')
-        ? S().getBuiltinDreamNarrativePreset()
-        : {
-            id: 'builtin_default_dream_preset',
-            name: '默认织梦预设',
-            description: '自然叙事 · 角色互动 · 剧情推进',
-            type: 'builtin',
-            isBuiltin: true,
-            isActive: true
-          };
+      var builtinIdForCenter = (S() && S().BUILTIN_DREAM_NARRATIVE_PRESET_ID) || 'builtin_default_dream_preset';
+      var cachedBuiltinPreset = (storySession._activeDreamPreset && (storySession._activeDreamPreset.isBuiltin || storySession._activeDreamPreset.id === builtinIdForCenter))
+        ? storySession._activeDreamPreset
+        : null;
+      var initialBuiltinPreset = cachedBuiltinPreset || (
+        (S() && typeof S().getBuiltinDreamNarrativePreset === 'function')
+          ? S().getBuiltinDreamNarrativePreset()
+          : {
+              id: builtinIdForCenter,
+              name: '默认织梦预设',
+              description: '自然叙事 · 角色互动 · 剧情推进',
+              type: 'builtin',
+              isBuiltin: true,
+              isActive: true
+            }
+      );
       var initialStoryPresetId = String(storySession.dreamPresetId || '').trim();
       var initialBuiltinIsActive = !initialStoryPresetId || initialStoryPresetId === initialBuiltinPreset.id;
       bodyContentHtml =
@@ -5140,8 +5438,9 @@
                   '<span class="aiw-dream-active-preset-name">' + escapeHtml(initialBuiltinPreset.name) + '</span>' +
                   (initialBuiltinIsActive ? '<span class="aiw-dream-active-preset-status">使用中</span>' : '') +
                   '<span class="aiw-dream-preset-type-tag">内置预设</span>' +
+                  (initialBuiltinPreset.isCustomized ? '<span class="aiw-dream-preset-type-tag is-custom">已自定义</span>' : '') +
                 '</div>' +
-                '<div class="aiw-dream-active-preset-desc">' + escapeHtml(initialBuiltinPreset.description) + '</div>' +
+                '<div class="aiw-dream-active-preset-desc">' + escapeHtml(initialBuiltinPreset.description || '暂无简介') + '</div>' +
               '</div>' +
             '</div>' +
             '<span class="aiw-dream-preset-item-arrow" aria-hidden="true"><i class="fa-solid fa-angle-right"></i></span>' +
@@ -5161,7 +5460,9 @@
       bodyContentHtml =
         '<div id="aiw-dream-preset-create-wrap"></div>';
     } else if (subPageKey === 'preset-edit') {
-      subTitle = '编辑预设信息';
+      var editTitleBuiltinId = (S() && S().BUILTIN_DREAM_NARRATIVE_PRESET_ID) || 'builtin_default_dream_preset';
+      var isEditingBuiltinTitle = (opts.presetId === editTitleBuiltinId) || !!(opts.preset && (opts.preset.isBuiltin || opts.preset.id === editTitleBuiltinId));
+      subTitle = isEditingBuiltinTitle ? '编辑默认织梦预设' : '编辑预设信息';
       bodyContentHtml =
         '<div id="aiw-dream-preset-edit-wrap"></div>';
     } else if (subPageKey === 'preset-editor') {
@@ -5216,7 +5517,7 @@
           mode: 'medium-long',
           title: '中长篇：1000～1600字',
           badge: '默认',
-          desc: '酒馆式沉浸剧情标准篇幅，细腻呈现环境、动作、神态、心理与对话'
+          desc: '沉浸式剧情叙事标准篇幅，细腻呈现环境、动作、神态、心理与对话'
         },
         {
           mode: 'long',
@@ -5274,13 +5575,57 @@
             '</div>' +
           '</div>' +
         '</div>' +
+        '<div class="aiw-st-group-title">自定义文风（当前故事独立保存，支持多选自然融合）</div>' +
+        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
+          '<div class="aiw-dream-ws-header">' +
+            '<div class="aiw-dream-ws-header-left">' +
+              '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-wand-sparkles"></i> 自定义文风</span>' +
+              '<span class="aiw-char-meta" id="aiw-dream-ws-active-badge">当前：加载中…</span>' +
+            '</div>' +
+            '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm aiw-dream-ws-add-btn" id="aiw-dream-ws-add-btn">' +
+              '<i class="fa-solid fa-plus"></i> 新增文风' +
+            '</button>' +
+          '</div>' +
+          '<div class="aiw-dream-ws-editor" id="aiw-dream-ws-editor-panel" hidden>' +
+            '<div class="aiw-dream-ws-editor-title" id="aiw-dream-ws-editor-title"><i class="fa-regular fa-pen-to-square"></i> <span>新增自定义文风</span></div>' +
+            '<div class="aiw-dream-preset-field">' +
+              '<div class="aiw-dream-preset-label-row">' +
+                '<label class="aiw-dream-preset-label" for="aiw-dream-ws-name-input">文风名称 <span class="aiw-dream-preset-required" aria-hidden="true">*</span></label>' +
+                '<span class="aiw-dream-preset-counter" id="aiw-dream-ws-name-count">0 / 40</span>' +
+              '</div>' +
+              '<input type="text" class="aiw-field-input aiw-dream-preset-input" id="aiw-dream-ws-name-input" maxlength="40" autocomplete="off" placeholder="例如：清冷诗意、古风雅致、电影感叙事">' +
+            '</div>' +
+            '<div class="aiw-dream-preset-field">' +
+              '<div class="aiw-dream-preset-label-row">' +
+                '<label class="aiw-dream-preset-label" for="aiw-dream-ws-desc-input">文风简介 <span class="aiw-dream-preset-optional">选填</span></label>' +
+                '<span class="aiw-dream-preset-counter" id="aiw-dream-ws-desc-count">0 / 200</span>' +
+              '</div>' +
+              '<textarea class="aiw-field-input aiw-dream-preset-textarea" id="aiw-dream-ws-desc-input" maxlength="200" rows="2" placeholder="简要说明这种文风的表达特点（选填）" style="min-height:64px;"></textarea>' +
+            '</div>' +
+            '<div class="aiw-dream-preset-field">' +
+              '<div class="aiw-dream-preset-label-row">' +
+                '<label class="aiw-dream-preset-label" for="aiw-dream-ws-prompt-input">自定义提示词内容 <span class="aiw-dream-preset-required" aria-hidden="true">*</span></label>' +
+                '<span class="aiw-dream-preset-counter" id="aiw-dream-ws-prompt-count">0 / 6000</span>' +
+              '</div>' +
+              '<textarea class="aiw-field-input aiw-dream-preset-textarea" id="aiw-dream-ws-prompt-input" maxlength="6000" rows="5" placeholder="输入参与 AI 剧情回复的具体文风要求，例如语言质感、描写侧重点、节奏与情绪表达方式..."></textarea>' +
+            '</div>' +
+            '<div class="aiw-dream-preset-form-error" id="aiw-dream-ws-form-error" role="alert" hidden></div>' +
+            '<div class="aiw-dream-ws-editor-actions">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-ws-cancel-btn">取消</button>' +
+              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-dream-ws-save-btn">保存文风</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="aiw-dream-ws-list" id="aiw-dream-ws-list">' +
+            '<div class="aiw-dream-ws-empty">正在加载自定义文风…</div>' +
+          '</div>' +
+        '</div>' +
         '<div class="aiw-st-group-title">叙事与回复风格说明</div>' +
         '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
           '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">' +
-            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-feather-pointed"></i> 酒馆式沉浸剧情叙事</span>' +
+            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-feather-pointed"></i> 沉浸式剧情叙事</span>' +
           '</div>' +
           '<div style="font-size:12.5px;line-height:1.65;color:var(--aiw-hint);">' +
-            '1. 采用酒馆式沉浸剧情叙事，丰富环境、动作、神态、心理和人物对话描写，自然推进故事。<br>' +
+            '1. 采用沉浸式剧情叙事，贴合角色性格与梦境氛围，细腻刻画环境、动作、神态、心理与人物对话，自然连贯地推进故事发展。<br>' +
             '2. 生成完成后自动统计实际中文字数，若低于最少字数或超出最多字数，将自动在不重复、不注水的前提下进行衔接补充或凝练精简。<br>' +
             '3. 当前字数配置仅保存在故事「<strong>' + escapeHtml(storyTitle) + '</strong>」的独立存档中。' +
           '</div>' +
@@ -5547,7 +5892,7 @@
         ? '<span class="aiw-dream-active-preset-status">使用中</span>'
         : '';
       var typeTagHtml = isBuiltin
-        ? '<span class="aiw-dream-preset-type-tag">内置预设</span>'
+        ? ('<span class="aiw-dream-preset-type-tag">内置预设</span>' + (preset.isCustomized ? '<span class="aiw-dream-preset-type-tag is-custom">已自定义</span>' : ''))
         : '<span class="aiw-dream-preset-type-tag is-custom">自定义预设</span>';
       var iconClass = isBuiltin ? 'fa-solid fa-sliders' : 'fa-solid fa-wand-magic-sparkles';
 
@@ -5579,12 +5924,13 @@
         );
       }
       var isBuiltin = preset.type === 'builtin' || preset.isBuiltin === true;
+      var isCustomizedBuiltin = isBuiltin && preset.isCustomized === true;
       var isActive = !!preset.isActive;
       var nameText = String(preset.name || (isBuiltin ? '默认织梦预设' : '未命名预设'));
       var descText = String(preset.description || '').trim();
       var iconClass = isBuiltin ? 'fa-solid fa-sliders' : 'fa-solid fa-wand-magic-sparkles';
       var typeTagHtml = isBuiltin
-        ? '<span class="aiw-dream-preset-type-tag">内置预设</span>'
+        ? ('<span class="aiw-dream-preset-type-tag">内置预设</span>' + (isCustomizedBuiltin ? '<span class="aiw-dream-preset-type-tag is-custom">已自定义</span>' : ''))
         : '<span class="aiw-dream-preset-type-tag is-custom">自定义预设</span>';
       var statusTagHtml = isActive
         ? '<span class="aiw-dream-active-preset-status">使用中</span>'
@@ -5592,6 +5938,20 @@
       var descHtml = descText
         ? '<div class="aiw-dream-preset-detail-desc">' + escapeHtml(descText) + '</div>'
         : '<div class="aiw-dream-preset-detail-desc is-empty">暂无简介</div>';
+      var promptBlockHtml = '';
+      if (isBuiltin) {
+        var promptText = String(preset.promptContent == null ? '' : preset.promptContent).trim();
+        promptBlockHtml =
+          '<div class="aiw-dream-preset-detail-prompt-block">' +
+            '<div class="aiw-dream-preset-detail-prompt-label">' +
+              '<i class="fa-regular fa-file-lines" aria-hidden="true"></i>' +
+              '<span>提示词内容</span>' +
+            '</div>' +
+            (promptText
+              ? '<div class="aiw-dream-preset-detail-prompt-content" id="aiw-dream-preset-detail-prompt-preview">' + escapeHtml(promptText) + '</div>'
+              : '<div class="aiw-dream-preset-detail-prompt-content is-empty" id="aiw-dream-preset-detail-prompt-preview">暂无提示词内容</div>') +
+          '</div>';
+      }
       var useBtnHtml = isActive
         ? (
             '<button type="button" class="aiw-dream-preset-use-btn is-active" id="aiw-dream-preset-use-btn" disabled>' +
@@ -5613,11 +5973,24 @@
             '</button>'
           )
         : '';
-      var editBtnHtml = !isBuiltin
+      var editBtnHtml = isBuiltin
         ? (
+            '<button type="button" class="aiw-dream-preset-editor-entry-btn" id="aiw-dream-preset-edit-btn">' +
+              '<i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>' +
+              '<span>编辑预设</span>' +
+            '</button>'
+          )
+        : (
             '<button type="button" class="aiw-dream-preset-edit-btn" id="aiw-dream-preset-edit-btn">' +
               '<i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>' +
               '<span>编辑信息</span>' +
+            '</button>'
+          );
+      var resetDefaultBtnHtml = isBuiltin
+        ? (
+            '<button type="button" class="aiw-dream-preset-edit-btn aiw-dream-preset-reset-btn" id="aiw-dream-preset-reset-default-btn">' +
+              '<i class="fa-solid fa-rotate-left" aria-hidden="true"></i>' +
+              '<span>恢复默认</span>' +
             '</button>'
           )
         : '';
@@ -5635,11 +6008,13 @@
             '</div>' +
           '</div>' +
           descHtml +
+          promptBlockHtml +
         '</div>' +
         '<div class="aiw-dream-preset-detail-actions">' +
           useBtnHtml +
           editorBtnHtml +
           editBtnHtml +
+          resetDefaultBtnHtml +
         '</div>'
       );
     }
@@ -5685,7 +6060,34 @@
       var cfg = formConfig && typeof formConfig === 'object' ? formConfig : {};
       var initName = String(cfg.initialName == null ? '' : cfg.initialName).slice(0, 30);
       var initDesc = String(cfg.initialDescription == null ? '' : cfg.initialDescription).slice(0, 200);
+      var includePrompt = cfg.includePromptContent === true;
+      var promptMax = Number(cfg.promptMaxLength) || 20000;
+      var initPrompt = includePrompt
+        ? String(cfg.initialPromptContent == null ? '' : cfg.initialPromptContent).slice(0, promptMax)
+        : '';
       var submitText = String(cfg.submitLabel || '创建预设');
+      var showResetBtn = cfg.showResetDefaultBtn === true;
+      var promptFieldHtml = includePrompt
+        ? (
+            '<div class="aiw-dream-preset-field">' +
+              '<div class="aiw-dream-preset-label-row">' +
+                '<label class="aiw-dream-preset-label" for="aiw-dream-preset-prompt-input">' +
+                  '提示词内容' +
+                '</label>' +
+                '<span class="aiw-dream-preset-counter" id="aiw-dream-preset-prompt-count">' + initPrompt.length + ' / ' + promptMax + '</span>' +
+              '</div>' +
+              '<textarea class="aiw-field-input aiw-dream-preset-textarea aiw-dream-preset-prompt-textarea" id="aiw-dream-preset-prompt-input" maxlength="' + promptMax + '" rows="10" placeholder="输入参与 AI 剧情回复的织梦叙事提示词内容">' + escapeHtml(initPrompt) + '</textarea>' +
+            '</div>'
+          )
+        : '';
+      var resetBtnHtml = showResetBtn
+        ? (
+            '<button type="button" class="aiw-dream-preset-edit-btn aiw-dream-preset-reset-btn" id="aiw-dream-preset-form-reset-btn">' +
+              '<i class="fa-solid fa-rotate-left" aria-hidden="true"></i>' +
+              '<span>恢复默认</span>' +
+            '</button>'
+          )
+        : '';
       return (
         '<form class="aiw-dream-preset-create-form" id="aiw-dream-preset-basic-form" novalidate>' +
           '<div class="aiw-st-card aiw-st-pad aiw-dream-preset-form-card">' +
@@ -5708,10 +6110,12 @@
               '</div>' +
               '<textarea class="aiw-field-input aiw-dream-preset-textarea" id="aiw-dream-preset-desc-input" maxlength="200" rows="4" placeholder="简单介绍这个预设的风格与特色">' + escapeHtml(initDesc) + '</textarea>' +
             '</div>' +
+            promptFieldHtml +
             '<div class="aiw-dream-preset-form-error" id="aiw-dream-preset-form-error" role="alert" hidden></div>' +
           '</div>' +
-          '<div class="aiw-dream-preset-submit-wrap">' +
+          '<div class="aiw-dream-preset-submit-wrap aiw-dream-preset-submit-actions">' +
             '<button type="submit" class="aiw-dream-preset-submit-btn" id="aiw-dream-preset-submit-btn">' + escapeHtml(submitText) + '</button>' +
+            resetBtnHtml +
           '</div>' +
         '</form>'
       );
@@ -5722,23 +6126,35 @@
       var formOpts = cfg && typeof cfg === 'object' ? cfg : {};
       var initialName = String(formOpts.initialName == null ? '' : formOpts.initialName).slice(0, 30);
       var initialDesc = String(formOpts.initialDescription == null ? '' : formOpts.initialDescription).slice(0, 200);
+      var includePrompt = formOpts.includePromptContent === true;
+      var promptMax = Number(formOpts.promptMaxLength) || ((S() && S().DREAM_NARRATIVE_PRESET_PROMPT_MAX) || 20000);
+      var initialPrompt = includePrompt
+        ? String(formOpts.initialPromptContent == null ? '' : formOpts.initialPromptContent).slice(0, promptMax)
+        : '';
       var submitLabel = String(formOpts.submitLabel || '创建预设');
       var submittingLabel = String(formOpts.submittingLabel || '保存中…');
 
       containerEl.innerHTML = renderDreamPresetBasicFormHtml({
         initialName: initialName,
         initialDescription: initialDesc,
-        submitLabel: submitLabel
+        includePromptContent: includePrompt,
+        initialPromptContent: initialPrompt,
+        promptMaxLength: promptMax,
+        submitLabel: submitLabel,
+        showResetDefaultBtn: formOpts.showResetDefaultBtn === true
       });
 
       var formEl = containerEl.querySelector('#aiw-dream-preset-basic-form');
       var nameInput = containerEl.querySelector('#aiw-dream-preset-name-input');
       var descInput = containerEl.querySelector('#aiw-dream-preset-desc-input');
+      var promptInput = containerEl.querySelector('#aiw-dream-preset-prompt-input');
       var nameCountEl = containerEl.querySelector('#aiw-dream-preset-name-count');
       var descCountEl = containerEl.querySelector('#aiw-dream-preset-desc-count');
+      var promptCountEl = containerEl.querySelector('#aiw-dream-preset-prompt-count');
       var nameErrorEl = containerEl.querySelector('#aiw-dream-preset-name-error');
       var formErrorEl = containerEl.querySelector('#aiw-dream-preset-form-error');
       var submitBtn = containerEl.querySelector('#aiw-dream-preset-submit-btn');
+      var resetBtn = containerEl.querySelector('#aiw-dream-preset-form-reset-btn');
       var isSubmitting = false;
 
       function clearErrors() {
@@ -5802,17 +6218,61 @@
         });
       }
 
+      if (promptInput) {
+        promptInput.addEventListener('input', function() {
+          if (promptInput.value.length > promptMax) {
+            promptInput.value = promptInput.value.slice(0, promptMax);
+          }
+          if (promptCountEl) {
+            promptCountEl.textContent = promptInput.value.length + ' / ' + promptMax;
+          }
+          if (formErrorEl && !formErrorEl.hidden) {
+            formErrorEl.textContent = '';
+            formErrorEl.hidden = true;
+          }
+        });
+      }
+
       var controller = {
         hasUnsavedChanges: function() {
           var curName = nameInput ? String(nameInput.value || '') : '';
           var curDesc = descInput ? String(descInput.value || '') : '';
-          return curName !== initialName || curDesc !== initialDesc;
+          if (curName !== initialName || curDesc !== initialDesc) return true;
+          if (includePrompt) {
+            var curPrompt = promptInput ? String(promptInput.value || '') : '';
+            if (curPrompt !== initialPrompt) return true;
+          }
+          return false;
         },
-        markClean: function(nextName, nextDesc) {
+        markClean: function(nextName, nextDesc, nextPrompt) {
           initialName = String(nextName == null ? (nameInput ? nameInput.value : '') : nextName);
           initialDesc = String(nextDesc == null ? (descInput ? descInput.value : '') : nextDesc);
+          if (includePrompt) {
+            initialPrompt = String(nextPrompt == null ? (promptInput ? promptInput.value : '') : nextPrompt);
+          }
+        },
+        setValues: function(nextName, nextDesc, nextPrompt) {
+          var cleanName = String(nextName == null ? '' : nextName).slice(0, 30);
+          var cleanDesc = String(nextDesc == null ? '' : nextDesc).slice(0, 200);
+          if (nameInput) nameInput.value = cleanName;
+          if (nameCountEl) nameCountEl.textContent = cleanName.length + ' / 30';
+          if (descInput) descInput.value = cleanDesc;
+          if (descCountEl) descCountEl.textContent = cleanDesc.length + ' / 200';
+          if (includePrompt) {
+            var cleanPrompt = String(nextPrompt == null ? '' : nextPrompt).slice(0, promptMax);
+            if (promptInput) promptInput.value = cleanPrompt;
+            if (promptCountEl) promptCountEl.textContent = cleanPrompt.length + ' / ' + promptMax;
+          }
+          clearErrors();
         }
       };
+
+      if (resetBtn && typeof formOpts.onResetDefault === 'function') {
+        resetBtn.addEventListener('click', function() {
+          if (isSubmitting) return;
+          formOpts.onResetDefault(controller);
+        });
+      }
 
       if (formEl) {
         formEl.addEventListener('submit', async function(ev) {
@@ -5822,14 +6282,19 @@
 
           var rawName = nameInput ? String(nameInput.value || '') : '';
           var rawDesc = descInput ? String(descInput.value || '') : '';
+          var rawPrompt = includePrompt && promptInput ? String(promptInput.value || '') : '';
+          var validatePayload = {
+            name: rawName,
+            description: rawDesc
+          };
+          if (includePrompt) {
+            validatePayload.promptContent = rawPrompt;
+          }
           var validated = null;
 
           if (S() && typeof S().validateDreamNarrativePresetBasicInfo === 'function') {
             try {
-              validated = S().validateDreamNarrativePresetBasicInfo({
-                name: rawName,
-                description: rawDesc
-              });
+              validated = S().validateDreamNarrativePresetBasicInfo(validatePayload);
             } catch (valErr) {
               var valMsg = String((valErr && valErr.message) || '请检查预设信息');
               if (valErr && valErr.code === 'EMPTY_NAME') {
@@ -5862,13 +6327,24 @@
               notifyToast('预设简介最多 200 个字符');
               return;
             }
+            if (includePrompt && rawPrompt.length > promptMax) {
+              showFormError('预设提示词内容最多 ' + promptMax + ' 个字符');
+              notifyToast('预设提示词内容最多 ' + promptMax + ' 个字符');
+              return;
+            }
             validated = { name: fallbackName, description: fallbackDesc };
+            if (includePrompt) {
+              validated.promptContent = rawPrompt;
+            }
           }
 
           isSubmitting = true;
           if (submitBtn) {
             submitBtn.disabled = true;
             submitBtn.textContent = submittingLabel;
+          }
+          if (resetBtn) {
+            resetBtn.disabled = true;
           }
           try {
             if (typeof formOpts.onSubmit === 'function') {
@@ -5879,6 +6355,9 @@
             if (submitBtn) {
               submitBtn.disabled = false;
               submitBtn.textContent = submitLabel;
+            }
+            if (resetBtn) {
+              resetBtn.disabled = false;
             }
             var errMsg = String((err && err.message) || '操作失败，请稍后重试');
             if (err && (err.code === 'EMPTY_NAME' || err.code === 'NAME_TOO_LONG')) {
@@ -5979,6 +6458,7 @@
             : null
         );
         var isActivatingPreset = false;
+        var isResettingBuiltinPreset = false;
 
         if (currentDetailPreset) {
           detailWrapEl.innerHTML = renderDreamPresetDetailCardHtml(currentDetailPreset);
@@ -6016,7 +6496,7 @@
           var editorBtn = ev.target && ev.target.closest ? ev.target.closest('#aiw-dream-preset-editor-btn') : null;
           if (editorBtn) {
             if (!currentDetailPreset || currentDetailPreset.type === 'builtin' || currentDetailPreset.isBuiltin === true) {
-              notifyToast('内置默认预设暂不支持编辑');
+              notifyToast('默认织梦预设请通过「编辑预设」修改内容');
               return;
             }
             openDreamSettingsSubPage(page, storySession, 'preset-editor', {
@@ -6026,10 +6506,74 @@
             return;
           }
 
+          var resetDefaultBtn = ev.target && ev.target.closest ? ev.target.closest('#aiw-dream-preset-reset-default-btn') : null;
+          if (resetDefaultBtn) {
+            if (isResettingBuiltinPreset || resetDefaultBtn.disabled) return;
+            if (!currentDetailPreset || !(currentDetailPreset.type === 'builtin' || currentDetailPreset.isBuiltin === true || currentDetailPreset.id === builtinId)) {
+              return;
+            }
+            if (!currentDetailPreset.isCustomized) {
+              notifyToast('当前已是默认织梦预设内容');
+              return;
+            }
+            if (!S() || typeof S().resetBuiltinDreamNarrativePreset !== 'function') {
+              notifyToast('本地存储模块尚未就绪，暂时无法恢复默认');
+              return;
+            }
+            var confirmBodyHtml =
+              '<p class="aiw-st-modal-msg" style="margin:0;line-height:1.6;">' +
+                '确定要将默认织梦预设的名称、简介和提示词内容恢复为初始默认设置吗？恢复后，您此前对默认预设所做的修改将被清除。' +
+              '</p>';
+            var confirmFooterHtml =
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-reset-builtin-cancel">取消</button>' +
+              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-dream-reset-builtin-confirm">确认恢复</button>';
+            var resetModal = showInlineModal(page, '恢复默认织梦预设', confirmBodyHtml, confirmFooterHtml);
+            if (!resetModal) return;
+
+            var resetCancelBtn = resetModal.querySelector('#aiw-dream-reset-builtin-cancel');
+            if (resetCancelBtn) {
+              resetCancelBtn.addEventListener('click', function() {
+                closeInlineModal(page);
+              });
+            }
+            var resetConfirmBtn = resetModal.querySelector('#aiw-dream-reset-builtin-confirm');
+            if (resetConfirmBtn) {
+              resetConfirmBtn.addEventListener('click', async function() {
+                if (isResettingBuiltinPreset) return;
+                isResettingBuiltinPreset = true;
+                resetConfirmBtn.disabled = true;
+                try {
+                  var restored = await S().resetBuiltinDreamNarrativePreset();
+                  var isActiveAfterReset = !!(currentDetailPreset && currentDetailPreset.isActive) ||
+                    !storySession.dreamPresetId ||
+                    storySession.dreamPresetId === builtinId;
+                  var restoredForDetail = Object.assign({}, restored, { isActive: isActiveAfterReset });
+                  currentDetailPreset = restoredForDetail;
+                  if (isActiveAfterReset) {
+                    storySession.dreamPresetId = builtinId;
+                    storySession._activeDreamPreset = restoredForDetail;
+                  }
+                  var liveWrapAfterReset = layer.querySelector('#aiw-dream-preset-detail-wrap');
+                  if (liveWrapAfterReset) {
+                    liveWrapAfterReset.innerHTML = renderDreamPresetDetailCardHtml(restoredForDetail);
+                  }
+                  closeInlineModal(page);
+                  notifyToast('已恢复默认织梦预设');
+                } catch (resetErr) {
+                  notifyToast(String((resetErr && resetErr.message) || '恢复默认失败，请稍后重试'));
+                } finally {
+                  isResettingBuiltinPreset = false;
+                  resetConfirmBtn.disabled = false;
+                }
+              });
+            }
+            return;
+          }
+
           var editBtn = ev.target && ev.target.closest ? ev.target.closest('#aiw-dream-preset-edit-btn') : null;
           if (!editBtn) return;
-          if (!currentDetailPreset || currentDetailPreset.type === 'builtin' || currentDetailPreset.isBuiltin === true) {
-            notifyToast('内置默认预设不支持编辑');
+          if (!currentDetailPreset) {
+            notifyToast('预设信息尚未加载完成');
             return;
           }
           openDreamSettingsSubPage(page, storySession, 'preset-edit', {
@@ -6043,6 +6587,10 @@
             var liveDetailWrap = layer.querySelector('#aiw-dream-preset-detail-wrap');
             if (!liveDetailWrap) return;
             currentDetailPreset = foundPreset || null;
+            if (foundPreset && foundPreset.isActive) {
+              storySession.dreamPresetId = foundPreset.id;
+              storySession._activeDreamPreset = foundPreset;
+            }
             liveDetailWrap.innerHTML = renderDreamPresetDetailCardHtml(foundPreset);
           }).catch(function(err) {
             console.warn('[DreamPreset] load detail failed:', err);
@@ -6092,11 +6640,111 @@
 
       function mountPresetEditForm(presetRecord) {
         if (!editWrapEl) return;
-        if (!presetRecord || presetRecord.type === 'builtin' || presetRecord.isBuiltin === true || presetRecord.id === editBuiltinId) {
-          renderPresetEditUnavailable('内置的默认织梦预设不支持编辑');
+        if (!presetRecord) {
+          renderPresetEditUnavailable('未找到该预设信息');
           return;
         }
+        var isBuiltinTarget = presetRecord.type === 'builtin' || presetRecord.isBuiltin === true || presetRecord.id === editBuiltinId;
         presetEditBackTarget = presetRecord;
+        var isResettingInEdit = false;
+
+        if (isBuiltinTarget) {
+          var defaultPromptFallback = (S() && S().DEFAULT_BUILTIN_DREAM_PRESET_PROMPT) || '';
+          var initialBuiltinPrompt = Object.prototype.hasOwnProperty.call(presetRecord, 'promptContent')
+            ? String(presetRecord.promptContent == null ? '' : presetRecord.promptContent)
+            : defaultPromptFallback;
+          var builtinFormCtrl = bindDreamPresetBasicForm(editWrapEl, {
+            initialName: presetRecord.name || '默认织梦预设',
+            initialDescription: presetRecord.description || '',
+            includePromptContent: true,
+            initialPromptContent: initialBuiltinPrompt,
+            promptMaxLength: (S() && S().DREAM_NARRATIVE_PRESET_PROMPT_MAX) || 20000,
+            submitLabel: '保存修改',
+            submittingLabel: '保存中…',
+            showResetDefaultBtn: true,
+            onResetDefault: function(ctrl) {
+              if (isResettingInEdit) return;
+              if (!S() || typeof S().resetBuiltinDreamNarrativePreset !== 'function') {
+                notifyToast('本地存储模块尚未就绪，暂时无法恢复默认');
+                return;
+              }
+              var confirmBodyHtml =
+                '<p class="aiw-st-modal-msg" style="margin:0;line-height:1.6;">' +
+                  '确定要将默认织梦预设的名称、简介和提示词内容恢复为初始默认设置吗？' +
+                '</p>';
+              var confirmFooterHtml =
+                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-edit-reset-cancel">取消</button>' +
+                '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-dream-edit-reset-confirm">确认恢复</button>';
+              var modal = showInlineModal(page, '恢复默认织梦预设', confirmBodyHtml, confirmFooterHtml);
+              if (!modal) return;
+              var cancelBtn = modal.querySelector('#aiw-dream-edit-reset-cancel');
+              if (cancelBtn) {
+                cancelBtn.addEventListener('click', function() {
+                  closeInlineModal(page);
+                });
+              }
+              var confirmBtn = modal.querySelector('#aiw-dream-edit-reset-confirm');
+              if (confirmBtn) {
+                confirmBtn.addEventListener('click', async function() {
+                  if (isResettingInEdit) return;
+                  isResettingInEdit = true;
+                  confirmBtn.disabled = true;
+                  try {
+                    var restored = await S().resetBuiltinDreamNarrativePreset();
+                    var isActiveNow = !!presetRecord.isActive || !storySession.dreamPresetId || storySession.dreamPresetId === editBuiltinId;
+                    var restoredObj = Object.assign({}, restored, { isActive: isActiveNow });
+                    presetRecord = restoredObj;
+                    presetEditBackTarget = restoredObj;
+                    if (isActiveNow) {
+                      storySession.dreamPresetId = editBuiltinId;
+                      storySession._activeDreamPreset = restoredObj;
+                    }
+                    if (ctrl) {
+                      ctrl.setValues(restoredObj.name, restoredObj.description, restoredObj.promptContent);
+                      ctrl.markClean(restoredObj.name, restoredObj.description, restoredObj.promptContent);
+                    }
+                    closeInlineModal(page);
+                    notifyToast('已恢复默认织梦预设');
+                  } catch (resetErr) {
+                    notifyToast(String((resetErr && resetErr.message) || '恢复默认失败，请稍后重试'));
+                  } finally {
+                    isResettingInEdit = false;
+                    confirmBtn.disabled = false;
+                  }
+                });
+              }
+            },
+            onSubmit: async function(validated, ctrl) {
+              if (!S() || typeof S().updateDreamNarrativePresetBasicInfo !== 'function') {
+                throw new Error('本地存储模块尚未就绪，暂时无法保存修改');
+              }
+              var updated = await S().updateDreamNarrativePresetBasicInfo(editBuiltinId, {
+                name: validated.name,
+                description: validated.description,
+                promptContent: Object.prototype.hasOwnProperty.call(validated, 'promptContent') ? validated.promptContent : ''
+              });
+              if (ctrl) ctrl.markClean(updated.name, updated.description, updated.promptContent);
+              var isActiveBuiltin = !!presetRecord.isActive || !storySession.dreamPresetId || storySession.dreamPresetId === editBuiltinId;
+              var updatedForDetail = Object.assign({}, updated, {
+                isActive: isActiveBuiltin
+              });
+              if (isActiveBuiltin) {
+                storySession.dreamPresetId = editBuiltinId;
+                storySession._activeDreamPreset = updatedForDetail;
+              }
+              presetEditDirtyChecker = null;
+              presetEditBackTarget = updatedForDetail;
+              notifyToast('已保存默认织梦预设');
+              openDreamSettingsSubPage(page, storySession, 'preset-detail', {
+                presetId: updatedForDetail.id,
+                preset: updatedForDetail
+              });
+            }
+          });
+          presetEditDirtyChecker = builtinFormCtrl ? builtinFormCtrl.hasUnsavedChanges : null;
+          return;
+        }
+
         var formCtrl = bindDreamPresetBasicForm(editWrapEl, {
           initialName: presetRecord.name || '',
           initialDescription: presetRecord.description || '',
@@ -6129,8 +6777,23 @@
         presetEditDirtyChecker = formCtrl ? formCtrl.hasUnsavedChanges : null;
       }
 
-      if (!targetEditId || targetEditId === editBuiltinId) {
-        renderPresetEditUnavailable('内置的默认织梦预设不支持编辑');
+      if (!targetEditId) {
+        renderPresetEditUnavailable('未找到需要编辑的预设');
+      } else if (targetEditId === editBuiltinId) {
+        if (opts.preset && opts.preset.id === editBuiltinId && Object.prototype.hasOwnProperty.call(opts.preset, 'promptContent')) {
+          mountPresetEditForm(opts.preset);
+        } else if (S() && typeof S().getDreamNarrativePreset === 'function') {
+          S().getDreamNarrativePreset(editBuiltinId, { storyId: storySession.id, storySession: storySession }).then(function(foundBuiltin) {
+            var liveEditWrap = layer.querySelector('#aiw-dream-preset-edit-wrap');
+            if (!liveEditWrap) return;
+            mountPresetEditForm(foundBuiltin || (typeof S().getBuiltinDreamNarrativePreset === 'function' ? S().getBuiltinDreamNarrativePreset() : null));
+          }).catch(function(err) {
+            console.warn('[DreamPreset] load builtin preset for edit failed:', err);
+            renderPresetEditUnavailable('加载默认预设信息失败，请返回重试');
+          });
+        } else {
+          renderPresetEditUnavailable('本地存储模块尚未就绪');
+        }
       } else if (opts.preset && opts.preset.id === targetEditId && opts.preset.type === 'custom' && !opts.preset.isBuiltin) {
         mountPresetEditForm(opts.preset);
       } else if (S() && typeof S().getDreamNarrativePreset === 'function') {
@@ -11560,6 +12223,529 @@
           notifyToast('已保存自定义回复字数：' + nextCfg.rangeText);
         });
       }
+
+      // ===== 自定义文风管理与当前故事多选启用 =====
+      var wsActiveBadgeEl = layer.querySelector('#aiw-dream-ws-active-badge');
+      var wsAddBtn = layer.querySelector('#aiw-dream-ws-add-btn');
+      var wsEditorPanelEl = layer.querySelector('#aiw-dream-ws-editor-panel');
+      var wsEditorTitleEl = layer.querySelector('#aiw-dream-ws-editor-title');
+      var wsNameInputEl = layer.querySelector('#aiw-dream-ws-name-input');
+      var wsDescInputEl = layer.querySelector('#aiw-dream-ws-desc-input');
+      var wsPromptInputEl = layer.querySelector('#aiw-dream-ws-prompt-input');
+      var wsNameCountEl = layer.querySelector('#aiw-dream-ws-name-count');
+      var wsDescCountEl = layer.querySelector('#aiw-dream-ws-desc-count');
+      var wsPromptCountEl = layer.querySelector('#aiw-dream-ws-prompt-count');
+      var wsFormErrorEl = layer.querySelector('#aiw-dream-ws-form-error');
+      var wsSaveBtn = layer.querySelector('#aiw-dream-ws-save-btn');
+      var wsCancelBtn = layer.querySelector('#aiw-dream-ws-cancel-btn');
+      var wsListEl = layer.querySelector('#aiw-dream-ws-list');
+
+      var wsNameMax = (S() && S().DREAM_WRITING_STYLE_NAME_MAX) || 40;
+      var wsDescMax = (S() && S().DREAM_WRITING_STYLE_DESC_MAX) || 200;
+      var wsPromptMax = (S() && S().DREAM_WRITING_STYLE_PROMPT_MAX) || 6000;
+      var wsLibrary = [];
+      var wsEditingStyleId = '';
+      var wsIsMutating = false;
+
+      function getActiveCustomStylesForStory(stylesLib) {
+        return resolveStoryActiveCustomWritingStylesFromLibrary(storySession, stylesLib);
+      }
+
+      function getStoryStyleSelectionMap() {
+        var cfg = (S() && typeof S().normalizeDreamWritingStyleConfig === 'function')
+          ? S().normalizeDreamWritingStyleConfig(storySession.writingStyleConfig, storySession.replyLengthConfig)
+          : (storySession.writingStyleConfig || {});
+        var rawSels = cfg && cfg.styleSelections && typeof cfg.styleSelections === 'object'
+          ? cfg.styleSelections
+          : {};
+        var copy = {};
+        var keys = Object.keys(rawSels);
+        for (var i = 0; i < keys.length; i++) {
+          var sid = String(keys[i] || '').trim();
+          var item = rawSels[keys[i]];
+          if (!sid || !item || typeof item !== 'object') continue;
+          copy[sid] = {
+            enabled: !!item.enabled,
+            intensity: normalizeLocalDreamWritingStyleIntensity(item.intensity)
+          };
+        }
+        return copy;
+      }
+
+      function getStyleIntensityForStory(styleId) {
+        var sels = getStoryStyleSelectionMap();
+        var item = sels[styleId];
+        return normalizeLocalDreamWritingStyleIntensity(item && item.intensity);
+      }
+
+      function buildWritingStyleConfigFromSelectionMap(selectionMap, stylesLib) {
+        var curLen = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
+        var nextSelections = {};
+        var nextSnapshot = [];
+        var srcMap = selectionMap && typeof selectionMap === 'object' ? selectionMap : {};
+        var selKeys = Object.keys(srcMap);
+        for (var i = 0; i < selKeys.length; i++) {
+          var sid = String(selKeys[i] || '').trim();
+          var selItem = srcMap[selKeys[i]];
+          if (!sid || !selItem || typeof selItem !== 'object') continue;
+          nextSelections[sid] = {
+            enabled: !!selItem.enabled,
+            intensity: normalizeLocalDreamWritingStyleIntensity(selItem.intensity)
+          };
+        }
+        var lib = Array.isArray(stylesLib) ? stylesLib : [];
+        var snapSeen = {};
+        for (var j = 0; j < lib.length; j++) {
+          var st = lib[j];
+          if (!st || !st.id || snapSeen[st.id]) continue;
+          var stSel = nextSelections[st.id];
+          if (stSel && stSel.enabled === true) {
+            snapSeen[st.id] = true;
+            nextSnapshot.push({
+              id: st.id,
+              name: st.name,
+              description: st.description || '',
+              prompt: st.prompt,
+              intensity: normalizeLocalDreamWritingStyleIntensity(stSel.intensity)
+            });
+          }
+        }
+        var nextCfg = {
+          narrativeMode: 'immersive-story',
+          replyLengthConfig: curLen,
+          styleSelections: nextSelections,
+          enabledStylesSnapshot: nextSnapshot
+        };
+        if (S() && typeof S().normalizeDreamWritingStyleConfig === 'function') {
+          return S().normalizeDreamWritingStyleConfig(nextCfg, curLen);
+        }
+        return nextCfg;
+      }
+
+      async function saveStoryWritingStyleSelectionMap(selectionMap, stylesLibOverride) {
+        var libRef = Array.isArray(stylesLibOverride) ? stylesLibOverride : wsLibrary;
+        storySession.writingStyleConfig = buildWritingStyleConfigFromSelectionMap(selectionMap, libRef);
+        await persistDreamStorySession(storySession);
+        if (_activeDreamSession && _activeDreamSession.id === storySession.id) {
+          _activeDreamSession.writingStyleConfig = storySession.writingStyleConfig;
+        }
+      }
+
+      function clearWsFormError() {
+        if (wsFormErrorEl) {
+          wsFormErrorEl.textContent = '';
+          wsFormErrorEl.hidden = true;
+        }
+      }
+
+      function showWsFormError(msg) {
+        if (wsFormErrorEl) {
+          wsFormErrorEl.textContent = String(msg || '请检查文风填写内容');
+          wsFormErrorEl.hidden = false;
+        }
+      }
+
+      function updateWsCounters() {
+        if (wsNameInputEl && wsNameCountEl) {
+          wsNameCountEl.textContent = String(wsNameInputEl.value || '').length + ' / ' + wsNameMax;
+        }
+        if (wsDescInputEl && wsDescCountEl) {
+          wsDescCountEl.textContent = String(wsDescInputEl.value || '').length + ' / ' + wsDescMax;
+        }
+        if (wsPromptInputEl && wsPromptCountEl) {
+          wsPromptCountEl.textContent = String(wsPromptInputEl.value || '').length + ' / ' + wsPromptMax;
+        }
+      }
+
+      function openWsEditor(styleObj) {
+        if (!wsEditorPanelEl) return;
+        clearWsFormError();
+        if (styleObj && styleObj.id) {
+          wsEditingStyleId = String(styleObj.id);
+          if (wsEditorTitleEl) {
+            wsEditorTitleEl.innerHTML = '<i class="fa-regular fa-pen-to-square"></i> <span>编辑自定义文风</span>';
+          }
+          if (wsNameInputEl) wsNameInputEl.value = String(styleObj.name || '');
+          if (wsDescInputEl) wsDescInputEl.value = String(styleObj.description || '');
+          if (wsPromptInputEl) wsPromptInputEl.value = String(styleObj.prompt || '');
+        } else {
+          wsEditingStyleId = '';
+          if (wsEditorTitleEl) {
+            wsEditorTitleEl.innerHTML = '<i class="fa-solid fa-plus"></i> <span>新增自定义文风</span>';
+          }
+          if (wsNameInputEl) wsNameInputEl.value = '';
+          if (wsDescInputEl) wsDescInputEl.value = '';
+          if (wsPromptInputEl) wsPromptInputEl.value = '';
+        }
+        updateWsCounters();
+        wsEditorPanelEl.hidden = false;
+        try {
+          if (wsNameInputEl) wsNameInputEl.focus();
+        } catch (_) {}
+      }
+
+      function closeWsEditor() {
+        wsEditingStyleId = '';
+        clearWsFormError();
+        if (wsEditorPanelEl) wsEditorPanelEl.hidden = true;
+      }
+
+      function renderWsList() {
+        var activeStyles = getActiveCustomStylesForStory(wsLibrary);
+        var activeIdSet = {};
+        for (var a = 0; a < activeStyles.length; a++) {
+          if (activeStyles[a] && activeStyles[a].id) {
+            activeIdSet[activeStyles[a].id] = true;
+          }
+        }
+        if (wsActiveBadgeEl) {
+          if (activeStyles.length === 0) {
+            wsActiveBadgeEl.textContent = '当前：未启用';
+          } else if (activeStyles.length === 1) {
+            wsActiveBadgeEl.textContent = '当前：已启用「' + activeStyles[0].name + '」';
+          } else if (activeStyles.length <= 3) {
+            wsActiveBadgeEl.textContent = '当前：已启用 ' + activeStyles.length + ' 项（' + activeStyles.map(function(st) { return st.name; }).join(' + ') + '）';
+          } else {
+            wsActiveBadgeEl.textContent = '当前：已启用 ' + activeStyles.length + ' 项（' + activeStyles[0].name + ' + ' + activeStyles[1].name + ' 等）';
+          }
+        }
+        if (!wsListEl) return;
+        if (!Array.isArray(wsLibrary) || wsLibrary.length === 0) {
+          wsListEl.innerHTML =
+            '<div class="aiw-dream-ws-empty">暂无自定义文风，点击上方「新增文风」创建你的专属剧情文风。</div>';
+          return;
+        }
+        var selectionMap = getStoryStyleSelectionMap();
+        var intensityChoices = [
+          { key: 'light', label: '轻度' },
+          { key: 'medium', label: '中度' },
+          { key: 'strong', label: '强烈' }
+        ];
+        wsListEl.innerHTML = wsLibrary.map(function(item) {
+          var isSelected = !!activeIdSet[item.id];
+          var curIntensity = normalizeLocalDreamWritingStyleIntensity(selectionMap[item.id] && selectionMap[item.id].intensity);
+          var descText = String(item.description || '').trim();
+          var promptText = String(item.prompt || '').trim();
+          var intensityBtnsHtml = intensityChoices.map(function(opt) {
+            var isOptSelected = curIntensity === opt.key;
+            return (
+              '<button type="button" class="aiw-dream-ws-intensity-btn' + (isOptSelected ? ' is-selected' : '') + '" ' +
+                'data-ws-intensity="' + opt.key + '" data-ws-id="' + escapeHtml(item.id) + '" ' +
+                'role="radio" aria-checked="' + (isOptSelected ? 'true' : 'false') + '">' +
+                opt.label +
+              '</button>'
+            );
+          }).join('');
+          return (
+            '<div class="aiw-dream-ws-item' + (isSelected ? ' is-active' : '') + '" data-ws-id="' + escapeHtml(item.id) + '">' +
+              '<div class="aiw-dream-ws-item-top">' +
+                '<div class="aiw-dream-ws-item-title-row">' +
+                  '<span class="aiw-dream-ws-item-name">' + escapeHtml(item.name) + '</span>' +
+                  (isSelected ? '<span class="aiw-dream-active-preset-status">已启用</span>' : '') +
+                '</div>' +
+              '</div>' +
+              '<div class="aiw-dream-ws-item-desc' + (descText ? '' : ' is-empty') + '">' + escapeHtml(descText || '暂无简介') + '</div>' +
+              '<div class="aiw-dream-ws-item-prompt">' + escapeHtml(promptText) + '</div>' +
+              '<div class="aiw-dream-ws-intensity-row">' +
+                '<span class="aiw-dream-ws-intensity-label">文风强度</span>' +
+                '<div class="aiw-dream-ws-intensity-group" role="radiogroup" aria-label="文风强度：' + escapeHtml(item.name) + '">' +
+                  intensityBtnsHtml +
+                '</div>' +
+              '</div>' +
+              '<div class="aiw-dream-ws-item-actions">' +
+                (isSelected
+                  ? '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-ws-action="disable" data-ws-id="' + escapeHtml(item.id) + '"><i class="fa-solid fa-pause"></i> 停用</button>'
+                  : '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-ws-action="enable" data-ws-id="' + escapeHtml(item.id) + '"><i class="fa-solid fa-check"></i> 启用</button>') +
+                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-ws-action="edit" data-ws-id="' + escapeHtml(item.id) + '"><i class="fa-regular fa-pen-to-square"></i> 编辑</button>' +
+                '<button type="button" class="aiw-st-btn-danger aiw-st-btn-sm" data-ws-action="delete" data-ws-id="' + escapeHtml(item.id) + '"><i class="fa-regular fa-trash-can"></i> 删除</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      async function reloadWsLibraryAndRender() {
+        if (!S() || typeof S().listDreamWritingStyles !== 'function') {
+          wsLibrary = [];
+          renderWsList();
+          return;
+        }
+        try {
+          wsLibrary = await S().listDreamWritingStyles();
+        } catch (err) {
+          console.warn('[DreamWritingStyle] load list failed:', err);
+          wsLibrary = [];
+        }
+        renderWsList();
+      }
+
+      if (wsNameInputEl) {
+        wsNameInputEl.addEventListener('input', function() {
+          if (wsNameInputEl.value.length > wsNameMax) {
+            wsNameInputEl.value = wsNameInputEl.value.slice(0, wsNameMax);
+          }
+          updateWsCounters();
+          clearWsFormError();
+        });
+      }
+      if (wsDescInputEl) {
+        wsDescInputEl.addEventListener('input', function() {
+          if (wsDescInputEl.value.length > wsDescMax) {
+            wsDescInputEl.value = wsDescInputEl.value.slice(0, wsDescMax);
+          }
+          updateWsCounters();
+          clearWsFormError();
+        });
+      }
+      if (wsPromptInputEl) {
+        wsPromptInputEl.addEventListener('input', function() {
+          if (wsPromptInputEl.value.length > wsPromptMax) {
+            wsPromptInputEl.value = wsPromptInputEl.value.slice(0, wsPromptMax);
+          }
+          updateWsCounters();
+          clearWsFormError();
+        });
+      }
+
+      if (wsAddBtn) {
+        wsAddBtn.addEventListener('click', function() {
+          if (wsIsMutating) return;
+          openWsEditor(null);
+        });
+      }
+      if (wsCancelBtn) {
+        wsCancelBtn.addEventListener('click', function() {
+          if (wsIsMutating) return;
+          closeWsEditor();
+        });
+      }
+      if (wsSaveBtn) {
+        wsSaveBtn.addEventListener('click', async function() {
+          if (wsIsMutating) return;
+          clearWsFormError();
+          var payload = {
+            name: wsNameInputEl ? String(wsNameInputEl.value || '') : '',
+            description: wsDescInputEl ? String(wsDescInputEl.value || '') : '',
+            prompt: wsPromptInputEl ? String(wsPromptInputEl.value || '') : ''
+          };
+          var validated = null;
+          try {
+            if (S() && typeof S().validateDreamWritingStyleInput === 'function') {
+              validated = S().validateDreamWritingStyleInput(payload);
+            } else {
+              var n = payload.name.trim();
+              var d = payload.description.trim();
+              var p = payload.prompt.trim();
+              if (!n) throw new Error('请输入文风名称');
+              if (!p) throw new Error('请输入自定义文风提示词内容');
+              validated = { name: n, description: d, prompt: p };
+            }
+          } catch (valErr) {
+            var valMsg = String((valErr && valErr.message) || '请检查文风填写内容');
+            showWsFormError(valMsg);
+            notifyToast(valMsg);
+            return;
+          }
+
+          wsIsMutating = true;
+          wsSaveBtn.disabled = true;
+          if (wsCancelBtn) wsCancelBtn.disabled = true;
+          try {
+            var activeBefore = getActiveCustomStylesForStory(wsLibrary);
+            if (wsEditingStyleId) {
+              if (!S() || typeof S().updateDreamWritingStyle !== 'function') {
+                throw new Error('本地存储模块尚未就绪，暂时无法保存文风');
+              }
+              var updatedStyle = await S().updateDreamWritingStyle(wsEditingStyleId, validated);
+              var wasActiveUpdated = activeBefore.some(function(st) { return st && st.id === updatedStyle.id; });
+              await reloadWsLibraryAndRender();
+              if (wasActiveUpdated) {
+                await saveStoryWritingStyleSelectionMap(getStoryStyleSelectionMap(), wsLibrary);
+                renderWsList();
+              }
+              closeWsEditor();
+              notifyToast('已更新自定义文风「' + updatedStyle.name + '」');
+            } else {
+              if (!S() || typeof S().createDreamWritingStyle !== 'function') {
+                throw new Error('本地存储模块尚未就绪，暂时无法创建文风');
+              }
+              var createdStyle = await S().createDreamWritingStyle(validated);
+              await reloadWsLibraryAndRender();
+              closeWsEditor();
+              notifyToast('已创建自定义文风「' + createdStyle.name + '」');
+            }
+          } catch (saveErr) {
+            var errMsg = String((saveErr && saveErr.message) || '保存文风失败，请稍后重试');
+            showWsFormError(errMsg);
+            notifyToast(errMsg);
+          } finally {
+            wsIsMutating = false;
+            wsSaveBtn.disabled = false;
+            if (wsCancelBtn) wsCancelBtn.disabled = false;
+          }
+        });
+      }
+
+      if (wsListEl) {
+        wsListEl.addEventListener('click', async function(ev) {
+          if (wsIsMutating) return;
+
+          var intensityBtn = ev.target && ev.target.closest ? ev.target.closest('[data-ws-intensity]') : null;
+          if (intensityBtn) {
+            var intStyleId = String(intensityBtn.getAttribute('data-ws-id') || '').trim();
+            var nextIntensity = normalizeLocalDreamWritingStyleIntensity(intensityBtn.getAttribute('data-ws-intensity'));
+            if (!intStyleId) return;
+            var intTargetStyle = null;
+            for (var k = 0; k < wsLibrary.length; k++) {
+              if (wsLibrary[k] && wsLibrary[k].id === intStyleId) {
+                intTargetStyle = wsLibrary[k];
+                break;
+              }
+            }
+            if (!intTargetStyle) return;
+            var currentSelMap = getStoryStyleSelectionMap();
+            var prevEntry = currentSelMap[intStyleId] || { enabled: false, intensity: 'medium' };
+            if (normalizeLocalDreamWritingStyleIntensity(prevEntry.intensity) === nextIntensity) {
+              return;
+            }
+            wsIsMutating = true;
+            try {
+              currentSelMap[intStyleId] = {
+                enabled: !!prevEntry.enabled,
+                intensity: nextIntensity
+              };
+              await saveStoryWritingStyleSelectionMap(currentSelMap);
+              renderWsList();
+              var meta = getDreamWritingStyleIntensityMeta(nextIntensity);
+              notifyToast('已将「' + intTargetStyle.name + '」的文风强度设为' + meta.label);
+            } catch (intErr) {
+              notifyToast('保存文风强度失败，请稍后重试');
+            } finally {
+              wsIsMutating = false;
+            }
+            return;
+          }
+
+          var actionBtn = ev.target && ev.target.closest ? ev.target.closest('[data-ws-action]') : null;
+          if (!actionBtn) return;
+          var action = String(actionBtn.getAttribute('data-ws-action') || '');
+          var targetId = String(actionBtn.getAttribute('data-ws-id') || '').trim();
+          if (!targetId) return;
+          var targetStyle = null;
+          for (var i = 0; i < wsLibrary.length; i++) {
+            if (wsLibrary[i] && wsLibrary[i].id === targetId) {
+              targetStyle = wsLibrary[i];
+              break;
+            }
+          }
+          if (!targetStyle) return;
+
+          if (action === 'enable') {
+            wsIsMutating = true;
+            try {
+              var selMapEnable = getStoryStyleSelectionMap();
+              selMapEnable[targetStyle.id] = {
+                enabled: true,
+                intensity: getStyleIntensityForStory(targetStyle.id)
+              };
+              await saveStoryWritingStyleSelectionMap(selMapEnable);
+              renderWsList();
+              var enabledCountAfterEnable = getActiveCustomStylesForStory(wsLibrary).length;
+              if (enabledCountAfterEnable > 1) {
+                notifyToast('已启用文风「' + targetStyle.name + '」，当前共融合 ' + enabledCountAfterEnable + ' 项文风');
+              } else {
+                notifyToast('已为当前故事启用文风「' + targetStyle.name + '」');
+              }
+            } catch (enErr) {
+              notifyToast('启用文风失败，请稍后重试');
+            } finally {
+              wsIsMutating = false;
+            }
+            return;
+          }
+
+          if (action === 'disable') {
+            wsIsMutating = true;
+            try {
+              var selMapDisable = getStoryStyleSelectionMap();
+              selMapDisable[targetStyle.id] = {
+                enabled: false,
+                intensity: getStyleIntensityForStory(targetStyle.id)
+              };
+              await saveStoryWritingStyleSelectionMap(selMapDisable);
+              renderWsList();
+              var enabledCountAfterDisable = getActiveCustomStylesForStory(wsLibrary).length;
+              if (enabledCountAfterDisable > 0) {
+                notifyToast('已停用文风「' + targetStyle.name + '」，当前剩余 ' + enabledCountAfterDisable + ' 项启用中');
+              } else {
+                notifyToast('已停用文风「' + targetStyle.name + '」');
+              }
+            } catch (disErr) {
+              notifyToast('停用文风失败，请稍后重试');
+            } finally {
+              wsIsMutating = false;
+            }
+            return;
+          }
+
+          if (action === 'edit') {
+            openWsEditor(targetStyle);
+            return;
+          }
+
+          if (action === 'delete') {
+            var delBodyHtml =
+              '<p class="aiw-st-modal-msg" style="margin:0;line-height:1.6;">' +
+                '确定要删除自定义文风「<strong>' + escapeHtml(targetStyle.name) + '</strong>」吗？删除后无法恢复。' +
+              '</p>';
+            var delFooterHtml =
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-dream-ws-del-cancel">取消</button>' +
+              '<button type="button" class="aiw-st-btn-danger aiw-st-btn-sm" id="aiw-dream-ws-del-confirm">确认删除</button>';
+            var delModal = showInlineModal(page, '删除自定义文风', delBodyHtml, delFooterHtml);
+            if (!delModal) return;
+            var delCancelBtn = delModal.querySelector('#aiw-dream-ws-del-cancel');
+            if (delCancelBtn) {
+              delCancelBtn.addEventListener('click', function() {
+                closeInlineModal(page);
+              });
+            }
+            var delConfirmBtn = delModal.querySelector('#aiw-dream-ws-del-confirm');
+            if (delConfirmBtn) {
+              delConfirmBtn.addEventListener('click', async function() {
+                if (wsIsMutating) return;
+                wsIsMutating = true;
+                delConfirmBtn.disabled = true;
+                try {
+                  if (!S() || typeof S().deleteDreamWritingStyle !== 'function') {
+                    throw new Error('本地存储模块尚未就绪，暂时无法删除文风');
+                  }
+                  var selMapDel = getStoryStyleSelectionMap();
+                  var hadEntry = Object.prototype.hasOwnProperty.call(selMapDel, targetStyle.id);
+                  await S().deleteDreamWritingStyle(targetStyle.id);
+                  if (wsEditingStyleId === targetStyle.id) {
+                    closeWsEditor();
+                  }
+                  await reloadWsLibraryAndRender();
+                  if (hadEntry) {
+                    delete selMapDel[targetStyle.id];
+                    await saveStoryWritingStyleSelectionMap(selMapDel, wsLibrary);
+                    renderWsList();
+                  }
+                  closeInlineModal(page);
+                  notifyToast('已删除自定义文风「' + targetStyle.name + '」');
+                } catch (delErr) {
+                  notifyToast(String((delErr && delErr.message) || '删除文风失败，请稍后重试'));
+                } finally {
+                  wsIsMutating = false;
+                  delConfirmBtn.disabled = false;
+                }
+              });
+            }
+          }
+        });
+      }
+
+      reloadWsLibraryAndRender();
     }
 
     if (subPageKey === 'appearance') {
@@ -17087,13 +18273,39 @@
         } catch (_) {}
       }
 
+      var activeDreamNarrativePreset = storySession._activeDreamPreset || null;
+      if (S() && typeof S().getDreamStoryActivePreset === 'function') {
+        try {
+          var latestDreamPreset = await S().getDreamStoryActivePreset(storySession.id || storySession);
+          if (latestDreamPreset) {
+            activeDreamNarrativePreset = latestDreamPreset;
+            storySession.dreamPresetId = latestDreamPreset.id;
+            storySession._activeDreamPreset = latestDreamPreset;
+          }
+        } catch (dreamPresetErr) {
+          console.warn('[DreamPreset] load active preset before turn failed:', dreamPresetErr);
+        }
+      }
+
+      var activeDreamWritingStyles = [];
+      if (S() && typeof S().listDreamWritingStyles === 'function') {
+        try {
+          var writingStylesLib = await S().listDreamWritingStyles();
+          activeDreamWritingStyles = resolveStoryActiveCustomWritingStylesFromLibrary(storySession, writingStylesLib);
+        } catch (wsResolveErr) {
+          console.warn('[DreamWritingStyle] resolve active writing styles before turn failed:', wsResolveErr);
+        }
+      }
+
       var promptMessages = buildDreamStoryPromptMessages(
         storySession,
         historyBeforeTurn,
         userPromptText,
         matchedWorldBookEntries,
         personalization,
-        projectInstructions
+        projectInstructions,
+        activeDreamNarrativePreset,
+        activeDreamWritingStyles
       );
 
       var replyLenCfg = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
@@ -17157,7 +18369,7 @@
                   '请紧接上一句末尾「' + baseContentBeforeCont.slice(-45) + '」直接无缝续写约 ' + neededZh + '～' + maxAddZh + ' 个汉字，使全文总中文字数落在 ' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 字之间。\n' +
                   '硬性要求：\n' +
                   '1. 直接输出续写正文，严禁重复已写过的段落、句子或开头，严禁输出“好的”、“续写如下”等任何解释词；\n' +
-                  '2. 保持酒馆式沉浸剧情叙事，自然延展当前场景的环境氛围、人物动作细节、神态微表情、心理活动与角色对话，顺势推进剧情；\n' +
+                  '2. 保持沉浸式剧情叙事，自然延展当前场景的环境氛围、人物动作细节、神态微表情、心理活动与角色对话，顺势推进剧情；\n' +
                   '3. 严禁为了凑字数堆砌空洞辞藻或原地踏步，并在自然节点完整收束段落。'
               }
             ]);
@@ -17210,7 +18422,7 @@
                   '你刚才生成的剧情回复实际中文字数为 ' + actualZhChars + ' 字，超出了当前故事设定的字数上限（' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 个汉字）。\n' +
                   '请将该回复精简凝练到 ' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 个汉字之间。\n' +
                   '硬性要求：\n' +
-                  '1. 完整保留原有的剧情推进节点、核心对话、人物关系互动以及关键的环境、动作、神态与心理描写，保持酒馆式沉浸叙事质感；\n' +
+                  '1. 完整保留原有的剧情推进节点、核心对话、人物关系互动以及关键的环境、动作、神态与心理描写，保持沉浸式剧情叙事质感；\n' +
                   '2. 删减冗余重复的修饰或拖沓铺垫，确保语句自然流畅、完整收尾；\n' +
                   '3. 直接输出精简后的完整剧情正文，不要附加任何前缀、说明或字数备注。'
               }

@@ -12312,5 +12312,381 @@
   }
 }
 
+/* ===== 织梦设置：当前故事卡片内联修改聊天标题 ===== */
+.aiw-dream-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
 
+.aiw-dream-title-row[hidden] {
+  display: none;
+}
 
+.aiw-dream-title-text {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--aiw-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.aiw-dream-title-edit-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--aiw-hint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.aiw-dream-title-edit-btn:hover,
+.aiw-dream-title-edit-btn:focus-visible {
+  background: var(--aiw-pink-soft);
+  color: var(--aiw-pink-deep);
+  outline: none;
+}
+
+.aiw-dream-title-edit-btn:active {
+  transform: scale(0.94);
+}
+
+.aiw-dream-title-editor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.aiw-dream-title-editor[hidden] {
+  display: none;
+}
+
+.aiw-dream-title-input.aiw-field-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: 13.5px;
+  border-radius: 10px;
+}
+
+.aiw-dream-title-editor-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.aiw-dream-title-editor-actions .aiw-st-btn-sm {
+  white-space: nowrap;
+  padding: 6px 11px;
+  font-size: 12px;
+}
+
+@media (max-width: 420px) {
+  .aiw-dream-title-editor {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .aiw-dream-title-input.aiw-field-input {
+    font-size: 16px;
+    padding: 8px 10px;
+  }
+  .aiw-dream-title-editor-actions {
+    justify-content: flex-end;
+  }
+}
+
+/* ===== 默认织梦预设：详情提示词预览与编辑表单 ===== */
+.aiw-dream-preset-detail-prompt-block {
+  padding-top: 12px;
+  border-top: 1px solid var(--aiw-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aiw-dream-preset-detail-prompt-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--aiw-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aiw-dream-preset-detail-prompt-label i {
+  color: var(--aiw-pink-deep);
+  font-size: 12px;
+}
+
+.aiw-dream-preset-detail-prompt-content {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.03);
+  border: 1px solid var(--aiw-border);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--aiw-sub);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.aiw-dream-preset-detail-prompt-content.is-empty {
+  color: var(--aiw-hint);
+}
+
+.aiw-dream-preset-prompt-textarea {
+  min-height: 180px;
+  line-height: 1.6;
+}
+
+.aiw-dream-preset-submit-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aiw-dream-preset-reset-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* ===== 织梦文风设置：自定义文风管理与单选启用 ===== */
+.aiw-dream-ws-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.aiw-dream-ws-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.aiw-dream-ws-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.aiw-dream-ws-editor {
+  margin: 10px 0 12px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--aiw-pink-border);
+  background: var(--aiw-pink-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.aiw-dream-ws-editor[hidden] {
+  display: none;
+}
+
+.aiw-dream-ws-editor-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--aiw-text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aiw-dream-ws-editor-title i {
+  color: var(--aiw-pink-deep);
+}
+
+.aiw-dream-ws-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.aiw-dream-ws-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aiw-dream-ws-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--aiw-hint);
+  border-radius: 12px;
+  border: 1px dashed var(--aiw-border);
+}
+
+.aiw-dream-ws-item {
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--aiw-border);
+  background: var(--aiw-card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.aiw-dream-ws-item.is-active {
+  border-color: var(--aiw-pink-border);
+  background: var(--aiw-pink-soft);
+}
+
+.aiw-dream-ws-item-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aiw-dream-ws-item-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.aiw-dream-ws-item-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--aiw-text);
+  word-break: break-word;
+}
+
+.aiw-dream-ws-item-desc {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--aiw-sub);
+  word-break: break-word;
+}
+
+.aiw-dream-ws-item-desc.is-empty {
+  color: var(--aiw-hint);
+}
+
+.aiw-dream-ws-item-prompt {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.03);
+  border: 1px solid var(--aiw-border);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--aiw-hint);
+  white-space: pre-wrap;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.aiw-dream-ws-item.is-active .aiw-dream-ws-item-prompt {
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.aiw-dream-ws-item-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.aiw-dream-ws-item-actions .aiw-st-btn-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.aiw-dream-ws-intensity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.aiw-dream-ws-intensity-label {
+  font-size: 12px;
+  color: var(--aiw-sub);
+  white-space: nowrap;
+}
+
+.aiw-dream-ws-intensity-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.04);
+  border: 1px solid var(--aiw-border);
+}
+
+.aiw-dream-ws-item.is-active .aiw-dream-ws-intensity-group {
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.aiw-dream-ws-intensity-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--aiw-sub);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.aiw-dream-ws-intensity-btn:hover {
+  color: var(--aiw-text);
+}
+
+.aiw-dream-ws-intensity-btn.is-selected {
+  background: var(--aiw-card);
+  color: var(--aiw-pink-deep);
+  border-color: var(--aiw-pink-border);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+@media (max-width: 480px) {
+  .aiw-dream-ws-editor .aiw-dream-preset-input,
+  .aiw-dream-ws-editor .aiw-dream-preset-textarea {
+    font-size: 16px;
+  }
+}

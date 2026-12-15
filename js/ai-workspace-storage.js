@@ -67,6 +67,9 @@
     DREAM_THEME_PRESET_PREFIX: 'aiw_dream_theme_preset:',
     DREAM_NARRATIVE_PRESET_IDS_PREFIX: 'aiw_dream_narrative_preset_ids_v1:',
     DREAM_NARRATIVE_PRESET_PREFIX: 'aiw_dream_narrative_preset:',
+    DREAM_BUILTIN_PRESET_OVERRIDE_PREFIX: 'aiw_dream_builtin_preset_override_v1:',
+    DREAM_WRITING_STYLES_PREFIX: 'aiw_dream_writing_styles_v1:',
+    DREAM_WRITING_STYLES_INIT_PREFIX: 'aiw_dream_writing_styles_init_v1:',
     ZHIYU_PROMPT_PRESET_IDS_PREFIX: 'aiw_zhiyu_prompt_preset_ids_v1:',
     ZHIYU_PROMPT_PRESET_PREFIX: 'aiw_zhiyu_prompt_preset:',
     ZHIYU_ACTIVE_PROMPT_PRESET_ID: 'aiw_zhiyu_active_prompt_preset_id_v1'
@@ -76,6 +79,37 @@
   var BUILTIN_DREAM_NARRATIVE_PRESET_ID = 'builtin_default_dream_preset';
   var DREAM_NARRATIVE_PRESET_NAME_MAX = 30;
   var DREAM_NARRATIVE_PRESET_DESC_MAX = 200;
+  var DREAM_NARRATIVE_PRESET_PROMPT_MAX = 20000;
+  var DEFAULT_BUILTIN_DREAM_PRESET_PROMPT =
+    '1. 保持自然、沉浸的剧情叙事方式，严禁使用普通 AI 助手的简短问答、总结陈词或客服式回复。\n' +
+    '2. 严格贴合角色设定的性格、身份、语气与人物背景，结合当前故事设定与历史记忆自然展开互动，避免人物行为突兀转变或违背既定事实。\n' +
+    '3. 根据用户的最新发言或行动顺势推进剧情，留下可供用户继续互动的自然落点，不要替用户做决定或抢夺用户的台词。\n' +
+    '4. 注重场景环境、人物动作、神态微表情、心理变化与人物对话的协调呈现，避免机械表达、空洞套话与重复描写。';
+  var DREAM_WRITING_STYLE_NAME_MAX = 40;
+  var DREAM_WRITING_STYLE_DESC_MAX = 200;
+  var DREAM_WRITING_STYLE_PROMPT_MAX = 6000;
+  var DREAM_WRITING_STYLE_INTENSITIES = ['light', 'medium', 'strong'];
+  var DEFAULT_DREAM_WRITING_STYLE_INTENSITY = 'medium';
+  var DEFAULT_DREAM_WRITING_STYLE_STARTERS = [
+    {
+      id: 'dream_style_delicate_emotion',
+      name: '细腻情感',
+      description: '注重微表情、细小动作与心理递进，含蓄自然地展现人物情绪与关系张力。',
+      prompt: '注重人物微表情、细小动作、心理变化与情绪递进。通过自然的细节表现人物关系，避免直接解释所有情绪。'
+    },
+    {
+      id: 'dream_style_cinematic_narrative',
+      name: '电影感叙事',
+      description: '以光影、空间声响与镜头调度构建画面感，让场景切换与节奏富有张力。',
+      prompt: '通过光影、空间、环境声音、人物动作与镜头感构建场景，使剧情具有画面感和自然的节奏变化。'
+    },
+    {
+      id: 'dream_style_natural_dialogue',
+      name: '生活化对话',
+      description: '对话贴近真实口语与当下心境，符合人物性格身份，避免刻意书面化。',
+      prompt: '人物对话自然、真实，符合人物身份、性格和当下情绪，避免过度书面化和刻意华丽的表达。'
+    }
+  ];
   var DREAM_NARRATIVE_STYLE_VALUES = ['delicate', 'cinematic', 'daily', 'dramatic'];
   var DEFAULT_DREAM_NARRATIVE_STYLE = 'delicate';
   var DREAM_STORY_PACING_VALUES = ['slow', 'balanced', 'fast'];
@@ -5591,7 +5625,12 @@
     saveDreamThemePreset: saveDreamThemePreset,
     getCurrentUserId: getCurrentUserId,
     BUILTIN_DREAM_NARRATIVE_PRESET_ID: BUILTIN_DREAM_NARRATIVE_PRESET_ID,
+    DEFAULT_BUILTIN_DREAM_PRESET_PROMPT: DEFAULT_BUILTIN_DREAM_PRESET_PROMPT,
+    DREAM_NARRATIVE_PRESET_PROMPT_MAX: DREAM_NARRATIVE_PRESET_PROMPT_MAX,
+    getInitialBuiltinDreamNarrativePreset: getInitialBuiltinDreamNarrativePreset,
     getBuiltinDreamNarrativePreset: getBuiltinDreamNarrativePreset,
+    getResolvedBuiltinDreamNarrativePreset: getResolvedBuiltinDreamNarrativePreset,
+    resetBuiltinDreamNarrativePreset: resetBuiltinDreamNarrativePreset,
     listDreamNarrativePresets: listDreamNarrativePresets,
     getDreamNarrativePreset: getDreamNarrativePreset,
     getDreamStoryActivePresetId: getDreamStoryActivePresetId,
@@ -5600,6 +5639,19 @@
     validateDreamNarrativePresetBasicInfo: validateDreamNarrativePresetBasicInfo,
     createDreamNarrativePreset: createDreamNarrativePreset,
     updateDreamNarrativePresetBasicInfo: updateDreamNarrativePresetBasicInfo,
+    DREAM_WRITING_STYLE_NAME_MAX: DREAM_WRITING_STYLE_NAME_MAX,
+    DREAM_WRITING_STYLE_DESC_MAX: DREAM_WRITING_STYLE_DESC_MAX,
+    DREAM_WRITING_STYLE_PROMPT_MAX: DREAM_WRITING_STYLE_PROMPT_MAX,
+    DREAM_WRITING_STYLE_INTENSITIES: DREAM_WRITING_STYLE_INTENSITIES.slice(),
+    DEFAULT_DREAM_WRITING_STYLE_INTENSITY: DEFAULT_DREAM_WRITING_STYLE_INTENSITY,
+    normalizeDreamWritingStyleIntensity: normalizeDreamWritingStyleIntensity,
+    normalizeDreamWritingStyleConfig: normalizeDreamWritingStyleConfig,
+    validateDreamWritingStyleInput: validateDreamWritingStyleInput,
+    listDreamWritingStyles: listDreamWritingStyles,
+    createDreamWritingStyle: createDreamWritingStyle,
+    updateDreamWritingStyle: updateDreamWritingStyle,
+    deleteDreamWritingStyle: deleteDreamWritingStyle,
+    resolveDreamStoryActiveWritingStyles: resolveDreamStoryActiveWritingStyles,
     DEFAULT_DREAM_NARRATIVE_STYLE: DEFAULT_DREAM_NARRATIVE_STYLE,
     DREAM_NARRATIVE_STYLE_VALUES: DREAM_NARRATIVE_STYLE_VALUES.slice(),
     getDreamPresetNarrativeStyle: getDreamPresetNarrativeStyle,
@@ -6020,7 +6072,7 @@
     }
 
     var promptConfig = (src.promptConfig && typeof src.promptConfig === 'object') ? deepClone(src.promptConfig) : null;
-    var writingStyleConfig = (src.writingStyleConfig && typeof src.writingStyleConfig === 'object') ? deepClone(src.writingStyleConfig) : null;
+    var writingStyleConfig = normalizeDreamWritingStyleConfig(src.writingStyleConfig, replyLengthConfig);
     var appearanceConfig = normalizeLocalDreamAppearanceConfig(src.appearanceConfig);
     var dreamPresetId = String(src.dreamPresetId || '').trim() || BUILTIN_DREAM_NARRATIVE_PRESET_ID;
 
@@ -9264,14 +9316,16 @@
     return list;
   }
 
-  function getBuiltinDreamNarrativePreset() {
+  function getInitialBuiltinDreamNarrativePreset() {
     return {
       id: BUILTIN_DREAM_NARRATIVE_PRESET_ID,
       userId: '',
       name: '默认织梦预设',
       description: '自然叙事 · 角色互动 · 剧情推进',
+      promptContent: DEFAULT_BUILTIN_DREAM_PRESET_PROMPT,
       type: 'builtin',
       isBuiltin: true,
+      isCustomized: false,
       isActive: true,
       schemaVersion: 1,
       mode: 'simple',
@@ -9280,6 +9334,49 @@
       createdAt: 0,
       updatedAt: 0
     };
+  }
+
+  function getBuiltinDreamNarrativePreset() {
+    return getInitialBuiltinDreamNarrativePreset();
+  }
+
+  async function getResolvedBuiltinDreamNarrativePreset(options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var base = getInitialBuiltinDreamNarrativePreset();
+    var overrideKey = KEYS.DREAM_BUILTIN_PRESET_OVERRIDE_PREFIX + uid;
+    var saved = await dbGetConfig(overrideKey);
+    if (!saved || typeof saved !== 'object') {
+      return base;
+    }
+    var customName = String(saved.name == null ? '' : saved.name).trim();
+    if (customName.length > DREAM_NARRATIVE_PRESET_NAME_MAX) {
+      customName = customName.slice(0, DREAM_NARRATIVE_PRESET_NAME_MAX);
+    }
+    var customDesc = String(saved.description == null ? '' : saved.description).trim();
+    if (customDesc.length > DREAM_NARRATIVE_PRESET_DESC_MAX) {
+      customDesc = customDesc.slice(0, DREAM_NARRATIVE_PRESET_DESC_MAX);
+    }
+    var hasCustomPrompt = Object.prototype.hasOwnProperty.call(saved, 'promptContent');
+    var customPrompt = hasCustomPrompt
+      ? String(saved.promptContent == null ? '' : saved.promptContent).slice(0, DREAM_NARRATIVE_PRESET_PROMPT_MAX)
+      : base.promptContent;
+    return Object.assign({}, base, {
+      userId: uid,
+      name: customName || base.name,
+      description: Object.prototype.hasOwnProperty.call(saved, 'description') ? customDesc : base.description,
+      promptContent: customPrompt,
+      isCustomized: true,
+      updatedAt: Number(saved.updatedAt) || Date.now()
+    });
+  }
+
+  async function resetBuiltinDreamNarrativePreset(options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var overrideKey = KEYS.DREAM_BUILTIN_PRESET_OVERRIDE_PREFIX + uid;
+    await dbDeleteConfig(overrideKey);
+    return getInitialBuiltinDreamNarrativePreset();
   }
 
   function generateDreamNarrativePresetId() {
@@ -9302,6 +9399,10 @@
     if (description.length > DREAM_NARRATIVE_PRESET_DESC_MAX) {
       description = description.slice(0, DREAM_NARRATIVE_PRESET_DESC_MAX);
     }
+    var promptContent = String(raw.promptContent == null ? '' : raw.promptContent);
+    if (promptContent.length > DREAM_NARRATIVE_PRESET_PROMPT_MAX) {
+      promptContent = promptContent.slice(0, DREAM_NARRATIVE_PRESET_PROMPT_MAX);
+    }
     var now = Date.now();
     var createdAt = Number(raw.createdAt) || now;
     var updatedAt = Number(raw.updatedAt) || createdAt;
@@ -9311,6 +9412,7 @@
       userId: recordUserId,
       name: name,
       description: description,
+      promptContent: promptContent,
       type: 'custom',
       isBuiltin: false,
       isActive: false,
@@ -9326,7 +9428,7 @@
   async function resolveValidDreamPresetForUser(presetId, uid) {
     var pid = String(presetId || '').trim();
     if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
-      return getBuiltinDreamNarrativePreset();
+      return await getResolvedBuiltinDreamNarrativePreset({ userId: uid });
     }
     var raw = await dbGetConfig(KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid);
     var norm = normalizeDreamNarrativePresetRecord(raw, uid);
@@ -9370,7 +9472,7 @@
     var uid = getCurrentUserId(opts.userId);
     var activeId = await getDreamStoryActivePresetId(storyIdOrSession, { userId: uid });
     var resolved = await resolveValidDreamPresetForUser(activeId, uid);
-    var result = resolved ? deepClone(resolved) : getBuiltinDreamNarrativePreset();
+    var result = resolved ? deepClone(resolved) : await getResolvedBuiltinDreamNarrativePreset({ userId: uid });
     result.isActive = true;
     return result;
   }
@@ -9460,7 +9562,7 @@
         return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
       });
     }
-    var builtinItem = getBuiltinDreamNarrativePreset();
+    var builtinItem = await getResolvedBuiltinDreamNarrativePreset({ userId: uid });
     builtinItem.isActive = (activeId === BUILTIN_DREAM_NARRATIVE_PRESET_ID);
     return [builtinItem].concat(deepClone(customList));
   }
@@ -9478,7 +9580,7 @@
 
     var pid = String(presetId || '').trim();
     if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
-      var builtinObj = getBuiltinDreamNarrativePreset();
+      var builtinObj = await getResolvedBuiltinDreamNarrativePreset({ userId: uid });
       builtinObj.isActive = (activeId === BUILTIN_DREAM_NARRATIVE_PRESET_ID);
       return builtinObj;
     }
@@ -9508,10 +9610,21 @@
       descLongErr.code = 'DESC_TOO_LONG';
       throw descLongErr;
     }
-    return {
+    var hasPromptContent = Object.prototype.hasOwnProperty.call(src, 'promptContent');
+    var promptContent = hasPromptContent ? String(src.promptContent == null ? '' : src.promptContent) : '';
+    if (promptContent.length > DREAM_NARRATIVE_PRESET_PROMPT_MAX) {
+      var promptLongErr = new Error('预设提示词内容最多 ' + DREAM_NARRATIVE_PRESET_PROMPT_MAX + ' 个字符');
+      promptLongErr.code = 'PROMPT_TOO_LONG';
+      throw promptLongErr;
+    }
+    var result = {
       name: name,
       description: description
     };
+    if (hasPromptContent) {
+      result.promptContent = promptContent;
+    }
+    return result;
   }
 
   async function createDreamNarrativePreset(input, options) {
@@ -9531,6 +9644,7 @@
       userId: uid,
       name: validated.name,
       description: validated.description,
+      promptContent: typeof validated.promptContent === 'string' ? validated.promptContent : '',
       type: 'custom',
       isBuiltin: false,
       isActive: false,
@@ -9559,14 +9673,26 @@
 
   async function updateDreamNarrativePresetBasicInfo(presetId, patch, options) {
     var pid = String(presetId || '').trim();
-    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
-      var builtinErr = new Error('内置默认预设不支持编辑');
-      builtinErr.code = 'BUILTIN_READONLY';
-      throw builtinErr;
-    }
     var opts = options && typeof options === 'object' ? options : {};
     var uid = getCurrentUserId(opts.userId);
     var validated = validateDreamNarrativePresetBasicInfo(patch);
+
+    if (!pid || pid === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
+      var currentBuiltin = await getResolvedBuiltinDreamNarrativePreset({ userId: uid });
+      var nextPrompt = Object.prototype.hasOwnProperty.call(validated, 'promptContent')
+        ? validated.promptContent
+        : currentBuiltin.promptContent;
+      var overrideRecord = {
+        id: BUILTIN_DREAM_NARRATIVE_PRESET_ID,
+        userId: uid,
+        name: validated.name,
+        description: validated.description,
+        promptContent: nextPrompt,
+        updatedAt: Date.now()
+      };
+      await dbPutConfig(KEYS.DREAM_BUILTIN_PRESET_OVERRIDE_PREFIX + uid, overrideRecord);
+      return await getResolvedBuiltinDreamNarrativePreset({ userId: uid });
+    }
 
     var storageKey = KEYS.DREAM_NARRATIVE_PRESET_PREFIX + pid;
     var existingRaw = await dbGetConfig(storageKey);
@@ -9576,9 +9702,19 @@
       throw missingErr;
     }
     if (existingRaw.type === 'builtin' || existingRaw.isBuiltin === true || existingRaw.id === BUILTIN_DREAM_NARRATIVE_PRESET_ID) {
-      var readonlyErr = new Error('内置默认预设不支持编辑');
-      readonlyErr.code = 'BUILTIN_READONLY';
-      throw readonlyErr;
+      var currentBuiltinObj = await getResolvedBuiltinDreamNarrativePreset({ userId: uid });
+      var nextBuiltinPrompt = Object.prototype.hasOwnProperty.call(validated, 'promptContent')
+        ? validated.promptContent
+        : currentBuiltinObj.promptContent;
+      await dbPutConfig(KEYS.DREAM_BUILTIN_PRESET_OVERRIDE_PREFIX + uid, {
+        id: BUILTIN_DREAM_NARRATIVE_PRESET_ID,
+        userId: uid,
+        name: validated.name,
+        description: validated.description,
+        promptContent: nextBuiltinPrompt,
+        updatedAt: Date.now()
+      });
+      return await getResolvedBuiltinDreamNarrativePreset({ userId: uid });
     }
     var ownerUid = sanitizeUserId(existingRaw.userId);
     if (!ownerUid || ownerUid !== uid) {
@@ -9589,6 +9725,9 @@
 
     var existingCreatedAt = Number(existingRaw.createdAt) || Date.now();
     var nextUpdatedAt = Math.max(Date.now(), existingCreatedAt);
+    var nextCustomPrompt = Object.prototype.hasOwnProperty.call(validated, 'promptContent')
+      ? validated.promptContent
+      : String(existingRaw.promptContent == null ? '' : existingRaw.promptContent);
     var updatedRecord = Object.assign({}, deepClone(existingRaw), {
       id: String(existingRaw.id || pid),
       userId: ownerUid,
@@ -9597,11 +9736,292 @@
       createdAt: existingCreatedAt,
       name: validated.name,
       description: validated.description,
+      promptContent: nextCustomPrompt,
       updatedAt: nextUpdatedAt
     });
 
     await dbPutConfig(storageKey, updatedRecord);
     return deepClone(updatedRecord);
+  }
+
+  function normalizeDreamWritingStyleIntensity(val) {
+    var clean = String(val || '').trim().toLowerCase();
+    if (clean === 'light' || clean === 'medium' || clean === 'strong') {
+      return clean;
+    }
+    return DEFAULT_DREAM_WRITING_STYLE_INTENSITY;
+  }
+
+  function generateDreamWritingStyleId() {
+    return 'dream_style_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function normalizeDreamWritingStyleItem(raw, fallbackNow) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = String(raw.id || '').trim();
+    var name = String(raw.name == null ? '' : raw.name).trim();
+    var prompt = String(raw.prompt == null ? '' : raw.prompt).trim();
+    if (!id || !name || !prompt) return null;
+    if (name.length > DREAM_WRITING_STYLE_NAME_MAX) {
+      name = name.slice(0, DREAM_WRITING_STYLE_NAME_MAX);
+    }
+    var description = String(raw.description == null ? '' : raw.description).trim();
+    if (description.length > DREAM_WRITING_STYLE_DESC_MAX) {
+      description = description.slice(0, DREAM_WRITING_STYLE_DESC_MAX);
+    }
+    if (prompt.length > DREAM_WRITING_STYLE_PROMPT_MAX) {
+      prompt = prompt.slice(0, DREAM_WRITING_STYLE_PROMPT_MAX);
+    }
+    var now = Number(fallbackNow) || Date.now();
+    var createdAt = Number(raw.createdAt) || now;
+    var updatedAt = Number(raw.updatedAt) || createdAt;
+    return {
+      id: id,
+      name: name,
+      description: description,
+      prompt: prompt,
+      createdAt: createdAt,
+      updatedAt: updatedAt
+    };
+  }
+
+  function validateDreamWritingStyleInput(input) {
+    var src = input && typeof input === 'object' ? input : {};
+    var name = String(src.name == null ? '' : src.name).trim();
+    if (!name) {
+      var emptyNameErr = new Error('请输入文风名称');
+      emptyNameErr.code = 'EMPTY_NAME';
+      throw emptyNameErr;
+    }
+    if (name.length > DREAM_WRITING_STYLE_NAME_MAX) {
+      var nameLongErr = new Error('文风名称最多 ' + DREAM_WRITING_STYLE_NAME_MAX + ' 个字符');
+      nameLongErr.code = 'NAME_TOO_LONG';
+      throw nameLongErr;
+    }
+    var description = String(src.description == null ? '' : src.description).trim();
+    if (description.length > DREAM_WRITING_STYLE_DESC_MAX) {
+      var descLongErr = new Error('文风描述最多 ' + DREAM_WRITING_STYLE_DESC_MAX + ' 个字符');
+      descLongErr.code = 'DESC_TOO_LONG';
+      throw descLongErr;
+    }
+    var prompt = String(src.prompt == null ? '' : src.prompt).trim();
+    if (!prompt) {
+      var emptyPromptErr = new Error('请输入自定义文风提示词内容');
+      emptyPromptErr.code = 'EMPTY_PROMPT';
+      throw emptyPromptErr;
+    }
+    if (prompt.length > DREAM_WRITING_STYLE_PROMPT_MAX) {
+      var promptLongErr = new Error('文风提示词最多 ' + DREAM_WRITING_STYLE_PROMPT_MAX + ' 个字符');
+      promptLongErr.code = 'PROMPT_TOO_LONG';
+      throw promptLongErr;
+    }
+    return {
+      name: name,
+      description: description,
+      prompt: prompt
+    };
+  }
+
+  function normalizeDreamWritingStyleConfig(raw, replyLengthConfig) {
+    var src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    var normalizedLen = normalizeDreamReplyLengthConfig(replyLengthConfig || src.replyLengthConfig);
+    var styleSelections = {};
+    if (src.styleSelections && typeof src.styleSelections === 'object' && !Array.isArray(src.styleSelections)) {
+      var selKeys = Object.keys(src.styleSelections);
+      for (var i = 0; i < selKeys.length; i++) {
+        var sid = String(selKeys[i] || '').trim();
+        var item = src.styleSelections[selKeys[i]];
+        if (!sid || !item || typeof item !== 'object') continue;
+        styleSelections[sid] = {
+          enabled: !!item.enabled,
+          intensity: normalizeDreamWritingStyleIntensity(item.intensity)
+        };
+      }
+    }
+    var enabledStylesSnapshot = [];
+    var snapSeen = {};
+    if (Array.isArray(src.enabledStylesSnapshot)) {
+      for (var j = 0; j < src.enabledStylesSnapshot.length; j++) {
+        var snap = src.enabledStylesSnapshot[j];
+        var normSnap = normalizeDreamWritingStyleItem(snap);
+        if (!normSnap || snapSeen[normSnap.id]) continue;
+        snapSeen[normSnap.id] = true;
+        enabledStylesSnapshot.push({
+          id: normSnap.id,
+          name: normSnap.name,
+          description: normSnap.description,
+          prompt: normSnap.prompt,
+          intensity: normalizeDreamWritingStyleIntensity(snap.intensity)
+        });
+      }
+    }
+    return {
+      narrativeMode: 'immersive-story',
+      replyLengthConfig: normalizedLen,
+      styleSelections: styleSelections,
+      enabledStylesSnapshot: enabledStylesSnapshot
+    };
+  }
+
+  async function listDreamWritingStyles(options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var listKey = KEYS.DREAM_WRITING_STYLES_PREFIX + uid;
+    var initKey = KEYS.DREAM_WRITING_STYLES_INIT_PREFIX + uid;
+    var rawList = await dbGetConfig(listKey);
+    var alreadyInit = await dbGetConfig(initKey);
+
+    if (!Array.isArray(rawList) && !alreadyInit) {
+      var now = Date.now();
+      var seeded = DEFAULT_DREAM_WRITING_STYLE_STARTERS.map(function(item, idx) {
+        return {
+          id: item.id,
+          name: item.name,
+          description: item.description,
+          prompt: item.prompt,
+          createdAt: now - (DEFAULT_DREAM_WRITING_STYLE_STARTERS.length - idx) * 1000,
+          updatedAt: now - (DEFAULT_DREAM_WRITING_STYLE_STARTERS.length - idx) * 1000
+        };
+      });
+      await dbPutConfig(listKey, seeded);
+      await dbPutConfig(initKey, true);
+      return deepClone(seeded);
+    }
+
+    var safeList = Array.isArray(rawList) ? rawList : [];
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < safeList.length; i++) {
+      var norm = normalizeDreamWritingStyleItem(safeList[i]);
+      if (!norm || seen[norm.id]) continue;
+      seen[norm.id] = true;
+      out.push(norm);
+    }
+    return deepClone(out);
+  }
+
+  async function createDreamWritingStyle(input, options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var validated = validateDreamWritingStyleInput(input);
+    var existing = await listDreamWritingStyles({ userId: uid });
+    var now = Date.now();
+    var newId = generateDreamWritingStyleId();
+    while (existing.some(function(item) { return item && item.id === newId; })) {
+      newId = generateDreamWritingStyleId();
+    }
+    var record = {
+      id: newId,
+      name: validated.name,
+      description: validated.description,
+      prompt: validated.prompt,
+      createdAt: now,
+      updatedAt: now
+    };
+    existing.push(record);
+    await dbPutConfig(KEYS.DREAM_WRITING_STYLES_PREFIX + uid, existing);
+    await dbPutConfig(KEYS.DREAM_WRITING_STYLES_INIT_PREFIX + uid, true);
+    return deepClone(record);
+  }
+
+  async function updateDreamWritingStyle(styleId, patch, options) {
+    var sid = String(styleId || '').trim();
+    if (!sid) {
+      var err = new Error('未找到对应的自定义文风');
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var validated = validateDreamWritingStyleInput(patch);
+    var existing = await listDreamWritingStyles({ userId: uid });
+    var foundIdx = -1;
+    for (var i = 0; i < existing.length; i++) {
+      if (existing[i] && existing[i].id === sid) {
+        foundIdx = i;
+        break;
+      }
+    }
+    if (foundIdx === -1) {
+      var missingErr = new Error('未找到对应的自定义文风');
+      missingErr.code = 'NOT_FOUND';
+      throw missingErr;
+    }
+    var prev = existing[foundIdx];
+    var updated = {
+      id: prev.id,
+      name: validated.name,
+      description: validated.description,
+      prompt: validated.prompt,
+      createdAt: Number(prev.createdAt) || Date.now(),
+      updatedAt: Date.now()
+    };
+    existing[foundIdx] = updated;
+    await dbPutConfig(KEYS.DREAM_WRITING_STYLES_PREFIX + uid, existing);
+    return deepClone(updated);
+  }
+
+  async function deleteDreamWritingStyle(styleId, options) {
+    var sid = String(styleId || '').trim();
+    if (!sid) return false;
+    var opts = options && typeof options === 'object' ? options : {};
+    var uid = getCurrentUserId(opts.userId);
+    var existing = await listDreamWritingStyles({ userId: uid });
+    var next = existing.filter(function(item) { return item && item.id !== sid; });
+    await dbPutConfig(KEYS.DREAM_WRITING_STYLES_PREFIX + uid, next);
+    await dbPutConfig(KEYS.DREAM_WRITING_STYLES_INIT_PREFIX + uid, true);
+    return next.length !== existing.length;
+  }
+
+  function resolveDreamStoryActiveWritingStyles(storySession, stylesLibrary) {
+    var cfg = normalizeDreamWritingStyleConfig(
+      storySession && storySession.writingStyleConfig,
+      storySession && storySession.replyLengthConfig
+    );
+    var selections = cfg.styleSelections || {};
+    var lib = Array.isArray(stylesLibrary) ? stylesLibrary : [];
+    var libMap = {};
+    for (var i = 0; i < lib.length; i++) {
+      if (lib[i] && lib[i].id) {
+        libMap[lib[i].id] = lib[i];
+      }
+    }
+    var result = [];
+    var seen = {};
+    // 1) Resolve from live style library in library order
+    for (var j = 0; j < lib.length; j++) {
+      var st = lib[j];
+      if (!st || !st.id || seen[st.id]) continue;
+      var sel = selections[st.id];
+      if (sel && sel.enabled === true) {
+        seen[st.id] = true;
+        result.push({
+          id: st.id,
+          name: st.name,
+          description: st.description || '',
+          prompt: st.prompt,
+          intensity: normalizeDreamWritingStyleIntensity(sel.intensity)
+        });
+      }
+    }
+    // 2) Fallback to portable snapshot for imported styles not in current library
+    var snaps = Array.isArray(cfg.enabledStylesSnapshot) ? cfg.enabledStylesSnapshot : [];
+    for (var k = 0; k < snaps.length; k++) {
+      var snap = snaps[k];
+      if (!snap || !snap.id || seen[snap.id] || libMap[snap.id]) continue;
+      var snapSel = selections[snap.id];
+      if (!snapSel || snapSel.enabled !== false) {
+        seen[snap.id] = true;
+        result.push({
+          id: snap.id,
+          name: snap.name,
+          description: snap.description || '',
+          prompt: snap.prompt,
+          intensity: normalizeDreamWritingStyleIntensity((snapSel && snapSel.intensity) || snap.intensity)
+        });
+      }
+    }
+    return result;
   }
 
   async function updateDreamNarrativePresetSimpleSettings(presetId, simplePatch, options) {
@@ -12260,6 +12680,13 @@
       return null;
     }
     var normalized = normalizeDreamStoryRecord(mergedSource, sid || mergedSource.id);
+    var exportWritingStylesLib = [];
+    try {
+      exportWritingStylesLib = await listDreamWritingStyles();
+    } catch (_) {}
+    var activeWritingStylesForExport = resolveDreamStoryActiveWritingStyles(normalized, exportWritingStylesLib);
+    var exportWritingStyleCfg = normalizeDreamWritingStyleConfig(normalized.writingStyleConfig, normalized.replyLengthConfig);
+    exportWritingStyleCfg.enabledStylesSnapshot = deepClone(activeWritingStylesForExport);
     var exportedAt = Date.now();
     return {
       exportType: 'wanwan_dream_weave_story',
@@ -12272,6 +12699,7 @@
         roleName: normalized.roleName,
         chatTitle: normalized.chatTitle,
         sourcePresetId: normalized.sourcePresetId,
+        dreamPresetId: normalized.dreamPresetId || BUILTIN_DREAM_NARRATIVE_PRESET_ID,
         projectId: normalized.projectId || '',
         modelOverride: normalized.modelOverride || '',
         createdAt: normalized.createdAt,
@@ -12281,6 +12709,7 @@
       storyTitle: normalized.storyTitle,
       roleName: normalized.roleName,
       sourcePresetId: normalized.sourcePresetId,
+      dreamPresetId: normalized.dreamPresetId || BUILTIN_DREAM_NARRATIVE_PRESET_ID,
       presetSnapshot: normalized.presetSnapshot ? deepClone(normalized.presetSnapshot) : null,
       ifStorySetting: normalized.ifStorySetting || '',
       messages: deepClone(normalized.messages || []),
@@ -12289,13 +12718,9 @@
       permanentMemories: deepClone(normalized.permanentMemories || []),
       storySettings: {
         ifStorySetting: normalized.ifStorySetting || '',
+        dreamPresetId: normalized.dreamPresetId || BUILTIN_DREAM_NARRATIVE_PRESET_ID,
         replyLengthConfig: deepClone(normalized.replyLengthConfig),
-        writingStyleConfig: normalized.writingStyleConfig
-          ? deepClone(normalized.writingStyleConfig)
-          : {
-              narrativeMode: 'tavern-immersive',
-              replyLengthConfig: deepClone(normalized.replyLengthConfig)
-            },
+        writingStyleConfig: exportWritingStyleCfg,
         promptConfig: normalized.promptConfig
           ? deepClone(normalized.promptConfig)
           : {
@@ -12304,6 +12729,7 @@
         appearanceConfig: normalized.appearanceConfig ? deepClone(normalized.appearanceConfig) : null
       },
       replyLengthConfig: deepClone(normalized.replyLengthConfig),
+      writingStyleConfig: exportWritingStyleCfg,
       createdAt: normalized.createdAt,
       updatedAt: normalized.updatedAt
     };
@@ -12429,10 +12855,18 @@
       ? parsed.appearanceConfig
       : ((storySettings.appearanceConfig && typeof storySettings.appearanceConfig === 'object') ? storySettings.appearanceConfig : null);
 
+    var rawDreamPresetId = String(
+      parsed.dreamPresetId ||
+      storyInfo.dreamPresetId ||
+      storySettings.dreamPresetId ||
+      ''
+    ).trim();
+
     var candidateRecord = normalizeDreamStoryRecord({
       id: generateDreamStoryId(),
       sourcePresetId: sourcePresetId,
       presetId: sourcePresetId,
+      dreamPresetId: rawDreamPresetId,
       roleName: rawRoleName || '未命名角色',
       chatTitle: String(storyInfo.chatTitle || parsed.chatTitle || rawRoleName || '未命名角色').trim(),
       presetSnapshot: rawPresetSnapshot,
@@ -12496,6 +12930,36 @@
       storyNumber: newStoryNum,
       updatedAt: now
     }), newStoryId);
+
+    // 兼容导入：若导入故事包含本地文风库尚未存在的启用文风，自动补录到本地文风库以便编辑管理
+    try {
+      var importedSnaps = finalStory.writingStyleConfig && Array.isArray(finalStory.writingStyleConfig.enabledStylesSnapshot)
+        ? finalStory.writingStyleConfig.enabledStylesSnapshot
+        : [];
+      if (importedSnaps.length > 0) {
+        var uid = getCurrentUserId();
+        var curLib = await listDreamWritingStyles({ userId: uid });
+        var curLibIds = {};
+        for (var li = 0; li < curLib.length; li++) {
+          if (curLib[li] && curLib[li].id) curLibIds[curLib[li].id] = true;
+        }
+        var libChanged = false;
+        for (var si = 0; si < importedSnaps.length; si++) {
+          var sItem = importedSnaps[si];
+          if (!sItem || !sItem.id || curLibIds[sItem.id]) continue;
+          var normItem = normalizeDreamWritingStyleItem(sItem, now);
+          if (normItem) {
+            curLib.push(normItem);
+            curLibIds[normItem.id] = true;
+            libChanged = true;
+          }
+        }
+        if (libChanged) {
+          await dbPutConfig(KEYS.DREAM_WRITING_STYLES_PREFIX + uid, curLib);
+          await dbPutConfig(KEYS.DREAM_WRITING_STYLES_INIT_PREFIX + uid, true);
+        }
+      }
+    } catch (_) {}
 
     await dbPutConfig(KEYS.DREAM_STORY_PREFIX + finalStory.id, finalStory);
     var nextIds = existingIds.filter(function(idItem) { return idItem !== finalStory.id; });
