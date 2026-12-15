@@ -57,6 +57,7 @@
     pendingAttachments: [],
     translatingMap: {},
     activeTranslationLangMap: {},
+    autoTitleHandledMap: {},
     userProfile: {
       name: '我',
       avatar: 'img/ava-00.jpg',
@@ -2904,6 +2905,35 @@
       return '';
     }
     return cleaned;
+  }
+
+  // 织梦记忆总结与归档专用 API 解析：
+  // 1) 当副 API 已启用、配置完整且 useForMemory === true 时，使用副 API 自身的模型与配置（不覆盖 storySession.modelOverride，失败不回退主 API）；
+  // 2) 未命中副 API、路由函数缺失或解析异常时，保持原有 effectiveApi（知屿主 API → 弯弯机 API）。
+  async function resolveDreamMemoryApiConfig(storySession, fallbackApi) {
+    var fallback = fallbackApi || null;
+    if (!AI() || typeof AI().resolveAuxApiConfig !== 'function') {
+      return fallback;
+    }
+    try {
+      var resolved = await AI().resolveAuxApiConfig({
+        task: 'memory',
+        chatModel: (storySession && storySession.modelOverride) || ''
+      });
+      if (
+        resolved &&
+        (resolved.source === 'aux' || resolved.isAux === true) &&
+        resolved.configured !== false &&
+        resolved.url &&
+        resolved.key &&
+        resolved.model
+      ) {
+        return resolved;
+      }
+    } catch (auxErr) {
+      console.warn('[AiWorkspace] 解析织梦记忆副 API 配置异常，保持原有 API:', auxErr && auxErr.message ? auxErr.message : auxErr);
+    }
+    return fallback;
   }
 
   async function archiveDreamLongTermToPermanentMemory(storySession, effectiveApi) {
@@ -17245,12 +17275,13 @@
       }
 
       if (turnCompletedWithReply && !skipAutoMemory) {
-        await generateDreamTurnShortTermMemory(storySession, rawUserTextForMemory, assistantMsg.content, effectiveApi);
+        var dreamMemoryApi = await resolveDreamMemoryApiConfig(storySession, effectiveApi);
+        await generateDreamTurnShortTermMemory(storySession, rawUserTextForMemory, assistantMsg.content, dreamMemoryApi);
         if (_activeDreamSession === storySession) {
           refreshDreamMemoryCardsDom();
         }
         if (Array.isArray(storySession.shortTermMemories) && storySession.shortTermMemories.length >= 10) {
-          var archivedOk = await archiveDreamShortTermToLongTermMemory(storySession, effectiveApi);
+          var archivedOk = await archiveDreamShortTermToLongTermMemory(storySession, dreamMemoryApi);
           if (archivedOk && _activeDreamSession === storySession) {
             refreshDreamMemoryCardsDom();
           }
@@ -17259,7 +17290,7 @@
           return v && !v.archived;
         }).length;
         if (currentUnarchivedLtmCount >= 10) {
-          var pmArchivedOk = await archiveDreamLongTermToPermanentMemory(storySession, effectiveApi);
+          var pmArchivedOk = await archiveDreamLongTermToPermanentMemory(storySession, dreamMemoryApi);
           if (pmArchivedOk && _activeDreamSession === storySession) {
             refreshDreamMemoryCardsDom();
           }
@@ -19068,6 +19099,9 @@
           return;
         }
         var updated = await S().renameChat(chat.id, nextTitle);
+        if (updated) {
+          _state.autoTitleHandledMap[chat.id] = 'manual';
+        }
         if (_state.activeChat && _state.activeChat.id === chat.id && updated) {
           _state.activeChat = updated;
           updateMainStage(page);
@@ -21939,6 +21973,93 @@
     };
   }
 
+  function isDefaultChatTitle(title) {
+    var clean = String(title == null ? '' : title).trim();
+    return !clean || clean === '新对话';
+  }
+
+  function triggerAutoChatTitleIfEligible(targetChatId, userText, assistantText, historyBeforeTurn) {
+    var chatId = String(targetChatId || '').trim();
+    if (!chatId) return;
+    if (!Array.isArray(historyBeforeTurn) || historyBeforeTurn.length !== 0) return;
+    if (_state.autoTitleHandledMap[chatId]) return;
+    if (!AI() || typeof AI().generateAIChatTitle !== 'function') return;
+    if (!S() || typeof S().getChat !== 'function' || typeof S().renameChat !== 'function') return;
+
+    var cleanUser = String(userText || '').trim();
+    var cleanAssistant = String(assistantText || '').trim();
+    if (!cleanUser || !cleanAssistant) return;
+
+    if (_state.activeChat && _state.activeChat.id === chatId && !isDefaultChatTitle(_state.activeChat.title)) {
+      _state.autoTitleHandledMap[chatId] = 'manual';
+      return;
+    }
+
+    _state.autoTitleHandledMap[chatId] = 'pending';
+
+    Promise.resolve().then(async function() {
+      try {
+        var currentRecord = await S().getChat(chatId);
+        if (!currentRecord || !isDefaultChatTitle(currentRecord.title)) {
+          _state.autoTitleHandledMap[chatId] = 'done';
+          return;
+        }
+        if (_state.autoTitleHandledMap[chatId] === 'manual') {
+          return;
+        }
+
+        var generatedTitle = await AI().generateAIChatTitle(cleanUser, cleanAssistant);
+        var finalTitle = String(generatedTitle == null ? '' : generatedTitle).trim();
+        if (!finalTitle || isDefaultChatTitle(finalTitle)) {
+          if (_state.autoTitleHandledMap[chatId] !== 'manual') {
+            _state.autoTitleHandledMap[chatId] = 'done';
+          }
+          return;
+        }
+
+        if (_state.autoTitleHandledMap[chatId] === 'manual') {
+          return;
+        }
+        var latestRecord = await S().getChat(chatId);
+        if (!latestRecord || !isDefaultChatTitle(latestRecord.title)) {
+          _state.autoTitleHandledMap[chatId] = 'done';
+          return;
+        }
+        if (_state.activeChat && _state.activeChat.id === chatId && !isDefaultChatTitle(_state.activeChat.title)) {
+          _state.autoTitleHandledMap[chatId] = 'done';
+          return;
+        }
+
+        var updated = await S().renameChat(chatId, finalTitle);
+        if (_state.autoTitleHandledMap[chatId] !== 'manual') {
+          _state.autoTitleHandledMap[chatId] = 'done';
+        }
+        if (!updated) return;
+
+        var pageEl = document.getElementById(PAGE_ID);
+        if (_state.activeChat && _state.activeChat.id === chatId) {
+          _state.activeChat.title = updated.title;
+          _state.activeChat.updatedAt = updated.updatedAt;
+          if (pageEl) {
+            var topbarTitleEl = pageEl.querySelector('#aiw-topbar-title');
+            if (topbarTitleEl) {
+              topbarTitleEl.textContent = updated.title;
+            }
+          }
+        }
+
+        if (pageEl) {
+          await reloadChatList(pageEl);
+        }
+      } catch (titleErr) {
+        if (_state.autoTitleHandledMap[chatId] !== 'manual') {
+          _state.autoTitleHandledMap[chatId] = 'done';
+        }
+        console.warn('[AiWorkspace] auto chat title skipped:', titleErr && titleErr.message ? titleErr.message : titleErr);
+      }
+    });
+  }
+
   async function executeStreamingTurn(page, historyBeforeTurn, userText, assistantMsg, effectiveApi, turnOpts) {
     var turnChatId = _state.activeChat ? _state.activeChat.id : '';
     var turnProjectId = (_state.activeChat && _state.activeChat.projectId) ? String(_state.activeChat.projectId).trim() : '';
@@ -22354,6 +22475,15 @@
       await persistCurrentChatMessages();
     }
 
+    if (completedNormally && turnChatId) {
+      triggerAutoChatTitleIfEligible(
+        turnChatId,
+        (turnOpts && turnOpts.rawUserText) || userText,
+        assistantMsg.content,
+        historyBeforeTurn
+      );
+    }
+
     if (completedNormally && M()) {
       var turnChatId = _state.activeChat ? _state.activeChat.id : '';
       var turnChatTitle = _state.activeChat ? _state.activeChat.title : '';
@@ -22433,9 +22563,8 @@
     var preset = resolveEffectivePresetForState();
     if (!_state.activeChat) {
       var pendingProjectId = _state.activeProjectHomeId ? String(_state.activeProjectHomeId).trim() : '';
-      var autoTitle = S() ? S().generateChatTitle(text) : text.slice(0, 22);
       _state.activeChat = await S().createChat({
-        title: autoTitle,
+        title: '新对话',
         projectId: pendingProjectId,
         model: effective.model,
         presetId: preset ? preset.id : '',
@@ -22449,8 +22578,8 @@
         saveSidebarProjUiState();
         syncComposerPlaceholder(page);
       }
-    } else if (_state.messages.length === 0 && (!_state.activeChat.title || _state.activeChat.title === '新对话')) {
-      _state.activeChat.title = S().generateChatTitle(text);
+    } else if (_state.messages.length === 0 && !_state.activeChat.title) {
+      _state.activeChat.title = '新对话';
     }
 
     var historyBeforeTurn = _state.messages.slice();
@@ -22576,6 +22705,7 @@
 
     await executeStreamingTurn(page, historyBeforeTurn, promptForAI, assistantMsg, effective, {
       userMsgId: userMsg.id,
+      rawUserText: text,
       skipAutoMemory: !!(explicitRes && (explicitRes.isExplicit || explicitRes.intent === 'clarify')),
       memoryTurnNotice: memoryTurnNotice
     });
@@ -22632,6 +22762,7 @@
 
     await executeStreamingTurn(page, historyBeforeTurn, userPrompt, assistantMsg, effective, {
       userMsgId: userMsgObj.id,
+      rawUserText: userMsgObj.content,
       skipAutoMemory: true
     });
   }

@@ -204,6 +204,83 @@
     };
   }
 
+  // 副 API 后台任务路由规则：
+  // 1) 副 API 已启用、配置完整（Base URL + API Key + 模型）且对应任务开关已开启 → 严格使用副 API（模型不受聊天页当前选中模型影响，失败不回退）；
+  // 2) 否则 → 回退到现有 resolveEffectiveApiConfig()（主 API 完整用主 API，否则自动使用弯弯机主 API）。
+  // 支持的任务类型：'title'（检查 useForTitle）、'memory'（检查 useForMemory）；未知任务默认不使用副 API。
+  async function resolveAuxApiConfig(options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var task = String(opts.task || '').trim().toLowerCase();
+    var store = S();
+    var aux = null;
+    var auxBaseUrl = '';
+    var auxApiKey = '';
+    var auxModel = '';
+    var auxEnabled = false;
+    var hasPartialAux = false;
+    var auxComplete = false;
+    var taskAllowed = false;
+
+    try {
+      aux = (store && typeof store.getAuxApiConfig === 'function')
+        ? await store.getAuxApiConfig()
+        : null;
+
+      auxBaseUrl = normalizeBaseUrl(aux && (aux.baseUrl || aux.url));
+      auxApiKey = String((aux && (aux.apiKey || aux.key)) || '').trim();
+      auxModel = String((aux && aux.model) || '').trim();
+      auxEnabled = !!(aux && aux.enabled === true);
+      hasPartialAux = !!(auxBaseUrl || auxApiKey || auxModel);
+      auxComplete = (store && typeof store.isAuxApiComplete === 'function')
+        ? !!store.isAuxApiComplete({ baseUrl: auxBaseUrl, apiKey: auxApiKey, model: auxModel })
+        : !!(auxBaseUrl && auxApiKey && auxModel);
+
+      if (task === 'title') {
+        taskAllowed = !!(aux && aux.useForTitle === true);
+      } else if (task === 'memory') {
+        taskAllowed = !!(aux && aux.useForMemory === true);
+      }
+    } catch (err) {
+      console.warn('[AiWorkspaceAI] 读取副 API 配置失败，安全回退到现有主 API 路由:', err);
+      aux = null;
+      auxEnabled = false;
+      auxComplete = false;
+      hasPartialAux = false;
+      taskAllowed = false;
+    }
+
+    if (auxEnabled && auxComplete && taskAllowed) {
+      return {
+        source: 'aux',
+        sourceLabel: '知屿副 API',
+        task: task,
+        isAux: true,
+        configured: true,
+        auxEnabled: true,
+        auxComplete: true,
+        auxIncomplete: false,
+        customComplete: false,
+        customIncomplete: false,
+        url: auxBaseUrl,
+        key: auxApiKey,
+        model: auxModel,
+        defaultModel: auxModel,
+        temperature: normalizeTemperature(aux && aux.temperature, 0.3),
+        fetchedModels: Array.isArray(aux && aux.fetchedModels) ? aux.fetchedModels.slice() : [],
+        allowFallbackOnError: false
+      };
+    }
+
+    var fallback = await resolveEffectiveApiConfig(opts);
+    return Object.assign({}, fallback, {
+      task: task,
+      isAux: false,
+      auxEnabled: auxEnabled,
+      auxComplete: auxComplete,
+      auxIncomplete: !auxComplete && hasPartialAux
+    });
+  }
+
   function getSanitizedApiSummary(resolved) {
     if (!resolved) return { source: 'primary', configured: false, model: '', hasKey: false };
     return {
@@ -1343,6 +1420,102 @@
     };
   }
 
+  var AI_CHAT_TITLE_SYSTEM_PROMPT =
+    '你是一个聊天标题生成助手。请根据用户和 AI 的对话内容，总结一个简洁、准确、自然的标题。不要直接复制完整消息。标题建议为 6～15 个汉字。不要添加引号、标点符号或解释，只返回标题。如果对话使用其他语言，可以使用对应语言生成标题。';
+
+  function sanitizeGeneratedChatTitle(rawText) {
+    var text = String(rawText == null ? '' : rawText)
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .trim();
+    if (!text) return '';
+
+    var lines = text.split(/\r?\n+/);
+    var picked = '';
+    for (var i = 0; i < lines.length; i++) {
+      var candidate = lines[i].trim();
+      if (candidate) {
+        picked = candidate;
+        break;
+      }
+    }
+    if (!picked) return '';
+
+    picked = picked
+      .replace(/^(?:标题|聊天标题|对话标题|title)\s*[:：]\s*/i, '')
+      .replace(/^[#>*`\-\s]+/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    // 去除首尾可能被模型额外包裹的各类中英文引号与书名号
+    var prev = '';
+    while (picked && picked !== prev) {
+      prev = picked;
+      picked = picked
+        .replace(/^["'`“”‘’《》「」『』【】\s]+/, '')
+        .replace(/["'`“”‘’《》「」『』【】\s]+$/, '')
+        .trim();
+    }
+
+    picked = picked.replace(/[。\.！!？?，,；;：:]+$/g, '').trim();
+    if (!picked) return '';
+    if (picked.length > 40) {
+      picked = picked.slice(0, 40).trim();
+    }
+    return picked;
+  }
+
+  // ===== 独立 AI 聊天标题生成函数（不修改对话记录、数据库或 UI；失败安全返回 null） =====
+  async function generateAIChatTitle(userMessage, assistantMessage, options) {
+    try {
+      var opts = options && typeof options === 'object' ? options : {};
+      var userText = String(userMessage == null ? '' : userMessage).trim();
+      var assistantText = String(assistantMessage == null ? '' : assistantMessage).trim();
+      if (!userText && !assistantText) {
+        return null;
+      }
+
+      var resolvedCfg = await resolveAuxApiConfig({ task: 'title' });
+      var cfg = (resolvedCfg && (resolvedCfg.isAux === true || resolvedCfg.source === 'aux'))
+        ? resolvedCfg
+        : ((opts.apiConfig && (opts.apiConfig.url || opts.apiConfig.baseUrl) && (opts.apiConfig.key || opts.apiConfig.apiKey) && opts.apiConfig.model)
+            ? opts.apiConfig
+            : resolvedCfg);
+      if (!cfg || cfg.configured === false || !(cfg.url || cfg.baseUrl) || !(cfg.key || cfg.apiKey) || !cfg.model) {
+        return null;
+      }
+
+      var dialogueParts = [];
+      if (userText) {
+        dialogueParts.push('用户：' + userText.slice(0, 1000));
+      }
+      if (assistantText) {
+        dialogueParts.push('AI：' + assistantText.slice(0, 1200));
+      }
+
+      var maxTokens = (opts.maxTokens && Number(opts.maxTokens) > 0)
+        ? Math.min(80, Math.round(Number(opts.maxTokens)))
+        : 48;
+
+      var res = await requestChatCompletion({
+        apiConfig: cfg,
+        model: cfg.model,
+        temperature: 0.3,
+        maxTokens: maxTokens,
+        signal: opts.signal,
+        messages: [
+          { role: 'system', content: AI_CHAT_TITLE_SYSTEM_PROMPT },
+          { role: 'user', content: dialogueParts.join('\n\n') }
+        ]
+      });
+
+      var cleaned = sanitizeGeneratedChatTitle(res && res.content);
+      return cleaned || null;
+    } catch (err) {
+      console.warn('[AiWorkspaceAI] generateAIChatTitle failed:', err && err.message ? err.message : err);
+      return null;
+    }
+  }
+
   async function matchWorldBooksForReply(options) {
     var store = S();
     if (!store || typeof store.matchWorldBookEntries !== 'function') {
@@ -1526,6 +1699,7 @@
     parseModelListPayload: parseModelListPayload,
     readPrimaryApiConfig: readPrimaryApiConfig,
     resolveEffectiveApiConfig: resolveEffectiveApiConfig,
+    resolveAuxApiConfig: resolveAuxApiConfig,
     getSanitizedApiSummary: getSanitizedApiSummary,
     fetchModels: fetchModels,
     testConnection: testConnection,
@@ -1538,6 +1712,7 @@
     composeMessages: composeMessages,
     streamChatCompletion: streamChatCompletion,
     runChatCompletionWithTools: runChatCompletionWithTools,
-    requestChatCompletion: requestChatCompletion
+    requestChatCompletion: requestChatCompletion,
+    generateAIChatTitle: generateAIChatTitle
   };
 })(typeof window !== 'undefined' ? window : globalThis);

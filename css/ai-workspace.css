@@ -1240,6 +1240,15 @@
   transform: translateX(18px);
 }
 
+.aiw-switch input:disabled + .aiw-switch-track {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.aiw-switch.is-disabled {
+  cursor: not-allowed;
+}
+
 .aiw-field-head {
   display: flex;
   align-items: center;
@@ -2543,6 +2552,94 @@
   font-size: 12px;
   color: var(--aiw-hint);
   line-height: 1.5;
+}
+
+.aiw-api-section-title {
+  padding-top: 2px;
+}
+
+.aiw-aux-api-section-title {
+  margin-top: 16px;
+}
+
+.aiw-aux-api-card {
+  margin-bottom: 4px;
+}
+
+.aiw-aux-api-header {
+  border-bottom: none;
+}
+
+.aiw-aux-api-tag.is-active {
+  background: var(--aiw-pink-soft);
+  color: var(--aiw-pink-deep);
+}
+
+.aiw-aux-api-tag.is-warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #d97706;
+}
+
+.aiw-aux-api-body {
+  padding: 15px 16px 16px;
+  border-top: 1px solid var(--aiw-border);
+}
+
+.aiw-aux-api-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--aiw-border);
+}
+
+.aiw-aux-tasks-block {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--aiw-border);
+}
+
+.aiw-aux-tasks-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.aiw-aux-tasks-hint {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--aiw-hint);
+}
+
+.aiw-aux-task-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--aiw-border);
+  transition: opacity 0.18s var(--ease);
+}
+
+.aiw-aux-task-row:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+.aiw-aux-task-row.is-disabled {
+  opacity: 0.56;
+}
+
+.aiw-aux-api-actions-row button {
+  padding-left: 10px;
+  padding-right: 10px;
+  font-size: 13px;
+}
+
+.aiw-aux-api-clear-wrap {
+  margin-top: 10px;
 }
 
 /* ===== 第五阶段：长期记忆管理页面样式 ===== */

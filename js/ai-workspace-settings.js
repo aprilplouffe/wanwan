@@ -43,6 +43,8 @@
     general: null,
     presets: [],
     customApi: null,
+    auxApi: null,
+    auxApiPanelOpen: false,
     summaryApiConfig: null,
     summaryApiPanelOpen: false,
     pluginSettings: null,
@@ -300,7 +302,21 @@
         ? P().loadPluginSettings()
         : (typeof store.getPluginSettings === 'function'
             ? store.getPluginSettings()
-            : Promise.resolve({ globalEnabled: true, plugins: {}, chatOverrides: {}, updatedAt: 0 }))
+            : Promise.resolve({ globalEnabled: true, plugins: {}, chatOverrides: {}, updatedAt: 0 })),
+      typeof store.getAuxApiConfig === 'function'
+        ? store.getAuxApiConfig()
+        : Promise.resolve({
+            enabled: false,
+            baseUrl: '',
+            apiKey: '',
+            model: '',
+            fetchedModels: [],
+            temperature: 0.3,
+            useForTitle: false,
+            useForMemory: false,
+            updatedAt: 0,
+            complete: false
+          })
     ]);
     _ctx.profile = results[0];
     _ctx.personalization = results[1];
@@ -315,6 +331,18 @@
     _ctx.chats = results[9] || [];
     _ctx.summaryApiConfig = results[10] || { baseUrl: '', apiKey: '', model: '', temperature: 0.1, complete: false };
     _ctx.pluginSettings = results[14] || { globalEnabled: true, plugins: {}, chatOverrides: {}, updatedAt: 0 };
+    _ctx.auxApi = results[15] || {
+      enabled: false,
+      baseUrl: '',
+      apiKey: '',
+      model: '',
+      fetchedModels: [],
+      temperature: 0.3,
+      useForTitle: false,
+      useForMemory: false,
+      updatedAt: 0,
+      complete: false
+    };
     _ctx.worldbooks = results[11] || [];
     _ctx.favorites = results[12] || [];
     _ctx.apiPresets = results[13] || [];
@@ -362,6 +390,7 @@
     }, 260);
     _ctx.viewStack = [];
     _ctx.summaryApiPanelOpen = false;
+    _ctx.auxApiPanelOpen = false;
     _ctx.summaryTimelineExpandedIds = {};
     _ctx.zhiyuPromptPresetsEpoch = (_ctx.zhiyuPromptPresetsEpoch || 0) + 1;
     _ctx.zhiyuPresetDetailEpoch = (_ctx.zhiyuPresetDetailEpoch || 0) + 1;
@@ -3232,10 +3261,58 @@
   }
 
   // ===== 视图 6：知屿专属 API 配置 =====
-  function formatTempReadout(val) {
+  function formatTempReadout(val, fallback) {
     var num = Number(val);
-    if (!Number.isFinite(num)) num = 0.7;
+    if (!Number.isFinite(num)) num = fallback !== undefined ? fallback : 0.7;
     return num.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  }
+
+  function getDefaultAuxApiConfig() {
+    return {
+      enabled: false,
+      baseUrl: '',
+      apiKey: '',
+      model: '',
+      fetchedModels: [],
+      temperature: 0.3,
+      useForTitle: false,
+      useForMemory: false,
+      updatedAt: 0,
+      complete: false
+    };
+  }
+
+  function buildAuxApiHeaderState(auxCfg) {
+    var c = auxCfg && typeof auxCfg === 'object' ? auxCfg : getDefaultAuxApiConfig();
+    var tasks = [];
+    if (c.useForTitle) tasks.push('自动生成聊天标题');
+    if (c.useForMemory) tasks.push('自动总结记忆');
+    if (c.enabled && c.complete) {
+      return {
+        tagText: '已启用',
+        tagClass: 'is-active',
+        descText: '模型：' + c.model + (tasks.length ? ' · ' + tasks.join('、') : ' · 尚未分配任务')
+      };
+    }
+    if (c.enabled && !c.complete) {
+      return {
+        tagText: '待完善',
+        tagClass: 'is-warn',
+        descText: '已开启开关，请填写完整的 Base URL、API Key 与模型名称'
+      };
+    }
+    if (c.complete) {
+      return {
+        tagText: '未启用',
+        tagClass: '',
+        descText: '已保存配置（' + c.model + '），点击展开启用'
+      };
+    }
+    return {
+      tagText: '未启用',
+      tagClass: '',
+      descText: '用于聊天标题、记忆总结等轻量后台任务，点击展开配置'
+    };
   }
 
   function buildApiPresetOptionsHtml(apiPresets, selectedId) {
@@ -3270,6 +3347,21 @@
 
     var apiPresetOptionsHtml = buildApiPresetOptionsHtml(_ctx.apiPresets, _ctx.selectedApiPresetId);
 
+    var auxCfg = _ctx.auxApi || getDefaultAuxApiConfig();
+    var auxModels = Array.isArray(auxCfg.fetchedModels) ? auxCfg.fetchedModels.slice() : [];
+    if (auxCfg.model && auxModels.indexOf(auxCfg.model) === -1) {
+      auxModels.unshift(auxCfg.model);
+    }
+    var auxModelOptionsHtml = '<option value="">拉取后选择模型</option>' + auxModels.map(function(m) {
+      var selected = auxCfg.model === m ? ' selected' : '';
+      return '<option value="' + escapeHtml(m) + '"' + selected + '>' + escapeHtml(m) + '</option>';
+    }).join('');
+    var auxHeaderState = buildAuxApiHeaderState(auxCfg);
+    var auxOpen = !!_ctx.auxApiPanelOpen;
+    var auxEnabled = auxCfg.enabled === true;
+    var auxTaskDisabledAttr = auxEnabled ? '' : ' disabled';
+    var auxTaskDisabledCls = auxEnabled ? '' : ' is-disabled';
+
     return (
       '<div class="aiw-st-topbar">' +
         '<button type="button" class="aiw-circle-btn" id="aiw-st-sub-back" aria-label="返回设置">' +
@@ -3280,6 +3372,7 @@
       '</div>' +
 
       '<div class="aiw-st-scroll">' +
+        '<div class="aiw-st-group-title aiw-api-section-title">主 API</div>' +
         '<div class="aiw-api-status-banner ' + statusBannerClass + '" id="aiw-api-status-banner">' +
           '<div class="aiw-api-status-title"><i class="fa-solid fa-circle-info"></i> ' + escapeHtml(statusTitle) + '</div>' +
           '<div class="aiw-api-status-desc">' + escapeHtml(statusDesc) + '</div>' +
@@ -3317,7 +3410,7 @@
           '<div class="aiw-api-temp-block">' +
             '<div class="aiw-field-head" style="margin-bottom:4px;">' +
               '<label class="aiw-field-label" for="aiw-api-temp" style="margin:0;">温度调节（Temperature）</label>' +
-              '<span class="aiw-api-temp-val" id="aiw-api-temp-val">' + escapeHtml(formatTempReadout(cfg.temperature)) + '</span>' +
+              '<span class="aiw-api-temp-val" id="aiw-api-temp-val">' + escapeHtml(formatTempReadout(cfg.temperature, 0.7)) + '</span>' +
             '</div>' +
             '<input type="range" class="aiw-range-slider" id="aiw-api-temp" min="0" max="2" step="0.05" value="' + escapeHtml(String(cfg.temperature != null ? cfg.temperature : 0.7)) + '">' +
             '<div class="aiw-api-temp-hints"><span>0.0 严谨稳定</span><span>1.0 均衡自然</span><span>2.0 发散创意</span></div>' +
@@ -3339,7 +3432,108 @@
           '</button>' +
         '</div>' +
 
-        '<div class="aiw-st-footnote">说明：此处的 API 配置仅作用于「知屿」，绝不会写入或改动弯弯机主设置中的全局 API 与模型。</div>' +
+        '<div class="aiw-st-group-title aiw-aux-api-section-title">副 API</div>' +
+        '<div class="aiw-st-card aiw-aux-api-card" id="aiw-aux-api-card">' +
+          '<button type="button" class="aiw-st-row aiw-aux-api-header" id="aiw-aux-api-toggle" aria-expanded="' + (auxOpen ? 'true' : 'false') + '" aria-controls="aiw-aux-api-body">' +
+            '<span class="aiw-st-row-icon"><i class="fa-solid fa-microchip"></i></span>' +
+            '<div class="aiw-st-row-col">' +
+              '<div class="aiw-st-row-label">副 API 配置</div>' +
+              '<div class="aiw-st-row-desc" id="aiw-aux-api-summary">' + escapeHtml(auxHeaderState.descText) + '</div>' +
+            '</div>' +
+            '<span class="aiw-st-row-tag aiw-aux-api-tag' + (auxHeaderState.tagClass ? ' ' + auxHeaderState.tagClass : '') + '" id="aiw-aux-api-status-tag">' + escapeHtml(auxHeaderState.tagText) + '</span>' +
+            '<span class="aiw-st-row-arrow"><i class="fa-solid fa-angle-' + (auxOpen ? 'up' : 'down') + '" id="aiw-aux-api-arrow"></i></span>' +
+          '</button>' +
+
+          '<div class="aiw-aux-api-body" id="aiw-aux-api-body"' + (auxOpen ? '' : ' hidden') + '>' +
+            '<div class="aiw-aux-api-switch-row">' +
+              '<div class="aiw-st-row-col">' +
+                '<div class="aiw-st-row-label">启用副 API</div>' +
+                '<div class="aiw-st-row-desc">开启后可为指定后台任务分配独立的副 API</div>' +
+              '</div>' +
+              '<label class="aiw-switch">' +
+                '<input type="checkbox" id="aiw-aux-api-enabled"' + (auxEnabled ? ' checked' : '') + '>' +
+                '<span class="aiw-switch-track"></span>' +
+              '</label>' +
+            '</div>' +
+
+            '<label class="aiw-field-label" for="aiw-aux-api-base-url" style="margin-top:14px;">Base URL</label>' +
+            '<input type="url" class="aiw-field-input" id="aiw-aux-api-base-url" autocomplete="off" spellcheck="false" value="' + escapeHtml(auxCfg.baseUrl || '') + '" placeholder="https://api.openai.com/v1">' +
+
+            '<label class="aiw-field-label" for="aiw-aux-api-key" style="margin-top:14px;">API Key</label>' +
+            '<div class="aiw-api-key-row">' +
+              '<input type="password" class="aiw-field-input" id="aiw-aux-api-key" autocomplete="off" spellcheck="false" placeholder="sk-...">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-aux-api-toggle-key">显示</button>' +
+            '</div>' +
+
+            '<label class="aiw-field-label" for="aiw-aux-api-model-input" style="margin-top:14px;">模型名称（支持手动输入）</label>' +
+            '<input type="text" class="aiw-field-input" id="aiw-aux-api-model-input" autocomplete="off" spellcheck="false" value="' + escapeHtml(auxCfg.model || '') + '" placeholder="手动输入模型名，例如 gpt-4o-mini">' +
+
+            '<label class="aiw-field-label" for="aiw-aux-api-model-select" style="margin-top:14px;">拉取模型列表</label>' +
+            '<div class="aiw-api-model-row">' +
+              '<select class="aiw-field-input aiw-api-select" id="aiw-aux-api-model-select">' + auxModelOptionsHtml + '</select>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-aux-api-fetch-models">' +
+                '<i class="fa-solid fa-arrows-rotate"></i> 获取' +
+              '</button>' +
+            '</div>' +
+
+            '<div class="aiw-api-temp-block">' +
+              '<div class="aiw-field-head" style="margin-bottom:4px;">' +
+                '<label class="aiw-field-label" for="aiw-aux-api-temp" style="margin:0;">温度调节（Temperature）</label>' +
+                '<span class="aiw-api-temp-val" id="aiw-aux-api-temp-val">' + escapeHtml(formatTempReadout(auxCfg.temperature, 0.3)) + '</span>' +
+              '</div>' +
+              '<input type="range" class="aiw-range-slider" id="aiw-aux-api-temp" min="0" max="2" step="0.05" value="' + escapeHtml(String(auxCfg.temperature != null ? auxCfg.temperature : 0.3)) + '">' +
+              '<div class="aiw-api-temp-hints"><span>0.0 严谨稳定</span><span>1.0 均衡自然</span><span>2.0 发散创意</span></div>' +
+            '</div>' +
+
+            '<div class="aiw-aux-tasks-block">' +
+              '<div class="aiw-aux-tasks-head">' +
+                '<div class="aiw-field-label" style="margin:0;">副 API 工作分配</div>' +
+                '<div class="aiw-aux-tasks-hint" id="aiw-aux-tasks-hint">' +
+                  escapeHtml(auxEnabled ? '可单独开启或同时开启下方任务开关' : '副 API 未启用时将保留已保存的任务状态但不生效，开启上方总开关后可调整') +
+                '</div>' +
+              '</div>' +
+
+              '<div class="aiw-aux-task-row' + auxTaskDisabledCls + '" id="aiw-aux-task-row-title">' +
+                '<div class="aiw-st-row-col">' +
+                  '<div class="aiw-st-row-label">自动生成聊天标题</div>' +
+                  '<div class="aiw-st-row-desc">新对话首轮回复后自动生成简洁聊天标题</div>' +
+                '</div>' +
+                '<label class="aiw-switch' + auxTaskDisabledCls + '">' +
+                  '<input type="checkbox" id="aiw-aux-api-use-title"' + (auxCfg.useForTitle ? ' checked' : '') + auxTaskDisabledAttr + '>' +
+                  '<span class="aiw-switch-track"></span>' +
+                '</label>' +
+              '</div>' +
+
+              '<div class="aiw-aux-task-row' + auxTaskDisabledCls + '" id="aiw-aux-task-row-memory">' +
+                '<div class="aiw-st-row-col">' +
+                  '<div class="aiw-st-row-label">自动总结记忆</div>' +
+                  '<div class="aiw-st-row-desc">自动总结和整理长期记忆（不影响短期摘要专用 API）</div>' +
+                '</div>' +
+                '<label class="aiw-switch' + auxTaskDisabledCls + '">' +
+                  '<input type="checkbox" id="aiw-aux-api-use-memory"' + (auxCfg.useForMemory ? ' checked' : '') + auxTaskDisabledAttr + '>' +
+                  '<span class="aiw-switch-track"></span>' +
+                '</label>' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="aiw-api-actions-row aiw-aux-api-actions-row">' +
+              '<button type="button" class="aiw-st-btn-secondary" id="aiw-aux-api-test-btn">' +
+                '<i class="fa-solid fa-plug-circle-check"></i> 连接测试' +
+              '</button>' +
+              '<button type="button" class="aiw-st-btn-primary" id="aiw-aux-api-save-btn">' +
+                '<i class="fa-solid fa-check"></i> 保存副 API 配置' +
+              '</button>' +
+            '</div>' +
+
+            '<div class="aiw-aux-api-clear-wrap">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-block aiw-btn-text-danger" id="aiw-aux-api-clear-btn">' +
+                '<i class="fa-regular fa-trash-can"></i> 清空副 API 配置' +
+              '</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="aiw-st-footnote">说明：此处的主 API 与副 API 配置仅作用于「知屿」并相互独立存储，绝不会写入或改动弯弯机主设置中的全局 API 与短期摘要专用 API。</div>' +
       '</div>'
     );
   }
@@ -3670,6 +3864,285 @@
       );
     });
     void okBtn;
+
+    // ===== 副 API 配置区域事件绑定（独立存储 aiw_aux_api_config，不影响主 API / 弯弯机 API / 短期摘要专用 API） =====
+    var auxToggleBtn = layer.querySelector('#aiw-aux-api-toggle');
+    var auxBody = layer.querySelector('#aiw-aux-api-body');
+    var auxArrow = layer.querySelector('#aiw-aux-api-arrow');
+    var auxSummaryEl = layer.querySelector('#aiw-aux-api-summary');
+    var auxStatusTagEl = layer.querySelector('#aiw-aux-api-status-tag');
+    var auxEnabledInput = layer.querySelector('#aiw-aux-api-enabled');
+    var auxUrlInput = layer.querySelector('#aiw-aux-api-base-url');
+    var auxKeyInput = layer.querySelector('#aiw-aux-api-key');
+    var auxToggleKeyBtn = layer.querySelector('#aiw-aux-api-toggle-key');
+    var auxModelInput = layer.querySelector('#aiw-aux-api-model-input');
+    var auxModelSelect = layer.querySelector('#aiw-aux-api-model-select');
+    var auxFetchBtn = layer.querySelector('#aiw-aux-api-fetch-models');
+    var auxTempSlider = layer.querySelector('#aiw-aux-api-temp');
+    var auxTempValEl = layer.querySelector('#aiw-aux-api-temp-val');
+    var auxTasksHintEl = layer.querySelector('#aiw-aux-tasks-hint');
+    var auxTaskRowTitle = layer.querySelector('#aiw-aux-task-row-title');
+    var auxTaskRowMemory = layer.querySelector('#aiw-aux-task-row-memory');
+    var auxUseTitleInput = layer.querySelector('#aiw-aux-api-use-title');
+    var auxUseMemoryInput = layer.querySelector('#aiw-aux-api-use-memory');
+    var auxTestBtn = layer.querySelector('#aiw-aux-api-test-btn');
+    var auxSaveBtn = layer.querySelector('#aiw-aux-api-save-btn');
+    var auxClearBtn = layer.querySelector('#aiw-aux-api-clear-btn');
+
+    if (auxKeyInput && _ctx.auxApi && _ctx.auxApi.apiKey) {
+      auxKeyInput.value = String(_ctx.auxApi.apiKey);
+    }
+
+    var auxFetchedList = (_ctx.auxApi && Array.isArray(_ctx.auxApi.fetchedModels))
+      ? _ctx.auxApi.fetchedModels.slice()
+      : [];
+
+    function readAuxFormDraft() {
+      return {
+        enabled: !!(auxEnabledInput && auxEnabledInput.checked),
+        baseUrl: S().normalizeBaseUrl(auxUrlInput ? auxUrlInput.value : ''),
+        apiKey: String((auxKeyInput && auxKeyInput.value) || '').trim(),
+        model: String((auxModelInput && auxModelInput.value) || (auxModelSelect && auxModelSelect.value) || '').trim(),
+        temperature: S().normalizeTemperature(auxTempSlider ? auxTempSlider.value : 0.3, 0.3),
+        fetchedModels: auxFetchedList.slice(),
+        useForTitle: !!(auxUseTitleInput && auxUseTitleInput.checked),
+        useForMemory: !!(auxUseMemoryInput && auxUseMemoryInput.checked)
+      };
+    }
+
+    function syncAuxDropdownOptions(models, currentModel) {
+      if (!auxModelSelect) return;
+      var list = Array.isArray(models) ? models.slice() : [];
+      if (currentModel && list.indexOf(currentModel) === -1) {
+        list.unshift(currentModel);
+      }
+      auxModelSelect.innerHTML = '<option value="">拉取后选择模型</option>' + list.map(function(m) {
+        return '<option value="' + escapeHtml(m) + '">' + escapeHtml(m) + '</option>';
+      }).join('');
+      auxModelSelect.value = currentModel || '';
+    }
+
+    function syncAuxTaskSwitchState() {
+      var enabled = !!(auxEnabledInput && auxEnabledInput.checked);
+      [auxUseTitleInput, auxUseMemoryInput].forEach(function(inputEl) {
+        if (!inputEl) return;
+        inputEl.disabled = !enabled;
+        var swLabel = inputEl.closest ? inputEl.closest('.aiw-switch') : null;
+        if (swLabel) swLabel.classList.toggle('is-disabled', !enabled);
+      });
+      if (auxTaskRowTitle) auxTaskRowTitle.classList.toggle('is-disabled', !enabled);
+      if (auxTaskRowMemory) auxTaskRowMemory.classList.toggle('is-disabled', !enabled);
+      if (auxTasksHintEl) {
+        auxTasksHintEl.textContent = enabled
+          ? '可单独开启或同时开启下方任务开关'
+          : '副 API 未启用时将保留已保存的任务状态但不生效，开启上方总开关后可调整';
+      }
+    }
+
+    function syncAuxHeaderSummary(auxCfg) {
+      var state = buildAuxApiHeaderState(auxCfg);
+      if (auxSummaryEl) auxSummaryEl.textContent = state.descText;
+      if (auxStatusTagEl) {
+        auxStatusTagEl.textContent = state.tagText;
+        auxStatusTagEl.className = 'aiw-st-row-tag aiw-aux-api-tag' + (state.tagClass ? ' ' + state.tagClass : '');
+      }
+    }
+
+    if (auxToggleBtn && auxBody) {
+      auxToggleBtn.addEventListener('click', function() {
+        _ctx.auxApiPanelOpen = !_ctx.auxApiPanelOpen;
+        auxBody.hidden = !_ctx.auxApiPanelOpen;
+        auxToggleBtn.setAttribute('aria-expanded', _ctx.auxApiPanelOpen ? 'true' : 'false');
+        if (auxArrow) {
+          auxArrow.className = 'fa-solid fa-angle-' + (_ctx.auxApiPanelOpen ? 'up' : 'down');
+        }
+      });
+    }
+
+    if (auxEnabledInput) {
+      auxEnabledInput.addEventListener('change', function() {
+        syncAuxTaskSwitchState();
+      });
+    }
+
+    if (auxToggleKeyBtn && auxKeyInput) {
+      auxToggleKeyBtn.addEventListener('click', function() {
+        var showing = auxKeyInput.type === 'text';
+        auxKeyInput.type = showing ? 'password' : 'text';
+        auxToggleKeyBtn.textContent = showing ? '显示' : '隐藏';
+      });
+    }
+
+    if (auxTempSlider && auxTempValEl) {
+      auxTempSlider.addEventListener('input', function() {
+        auxTempValEl.textContent = formatTempReadout(auxTempSlider.value, 0.3);
+      });
+    }
+
+    if (auxModelSelect && auxModelInput) {
+      auxModelSelect.addEventListener('change', function() {
+        if (auxModelSelect.value) {
+          auxModelInput.value = auxModelSelect.value;
+        }
+      });
+
+      auxModelInput.addEventListener('input', function() {
+        var v = auxModelInput.value.trim();
+        for (var i = 0; i < auxModelSelect.options.length; i++) {
+          if (auxModelSelect.options[i].value === v) {
+            auxModelSelect.value = v;
+            return;
+          }
+        }
+        auxModelSelect.value = '';
+      });
+    }
+
+    if (auxFetchBtn) {
+      auxFetchBtn.addEventListener('click', async function() {
+        var draft = readAuxFormDraft();
+        if (!AI() || typeof AI().fetchModels !== 'function') {
+          notifyToast('AI 引擎模块未就绪');
+          return;
+        }
+        var prevHtml = auxFetchBtn.innerHTML;
+        auxFetchBtn.disabled = true;
+        auxFetchBtn.textContent = '获取中...';
+        try {
+          var models = await AI().fetchModels({ url: draft.baseUrl, key: draft.apiKey });
+          auxFetchedList = models.slice();
+          if (auxModelInput && !auxModelInput.value.trim() && models.length) {
+            auxModelInput.value = models[0];
+          }
+          syncAuxDropdownOptions(auxFetchedList, auxModelInput ? auxModelInput.value.trim() : '');
+          notifyToast('副 API 已拉取 ' + models.length + ' 个模型');
+        } catch (err) {
+          var msg = (err && err.message) || '获取模型失败';
+          if (err && err.hint) msg += '（' + err.hint + '）';
+          notifyToast(msg);
+        } finally {
+          auxFetchBtn.disabled = false;
+          auxFetchBtn.innerHTML = prevHtml;
+        }
+      });
+    }
+
+    if (auxTestBtn) {
+      auxTestBtn.addEventListener('click', async function() {
+        var draft = readAuxFormDraft();
+        if (!AI() || typeof AI().testConnection !== 'function') {
+          notifyToast('AI 引擎模块未就绪');
+          return;
+        }
+        var prevHtml = auxTestBtn.innerHTML;
+        auxTestBtn.disabled = true;
+        auxTestBtn.textContent = '测试中...';
+        try {
+          var res = await AI().testConnection({
+            url: draft.baseUrl,
+            key: draft.apiKey,
+            model: draft.model,
+            temperature: draft.temperature
+          });
+          showCustomModal(
+            '副 API 连接成功',
+            '<p class="aiw-st-modal-msg">模型 <strong>' + escapeHtml(res.model) + '</strong> 响应正常（耗时 ' + res.durationMs + ' ms）。</p>' +
+            '<div class="aiw-api-test-reply">' + escapeHtml(res.reply) + '</div>',
+            '<button type="button" class="aiw-st-btn-primary" id="aiw-aux-api-test-ok">我知道了</button>'
+          );
+        } catch (err) {
+          var errMsg = (err && err.message) || '连接测试失败';
+          var hintHtml = err && err.hint
+            ? '<div class="aiw-api-test-hint">' + escapeHtml(err.hint) + '</div>'
+            : '';
+          showCustomModal(
+            '副 API 连接失败',
+            '<p class="aiw-st-modal-msg" style="color:#ef4444;">' + escapeHtml(errMsg) + '</p>' + hintHtml,
+            '<button type="button" class="aiw-st-btn-primary" id="aiw-aux-api-test-ok">我知道了</button>'
+          );
+        } finally {
+          auxTestBtn.disabled = false;
+          auxTestBtn.innerHTML = prevHtml;
+          var auxOkBtn = layer.querySelector('#aiw-aux-api-test-ok');
+          if (auxOkBtn) auxOkBtn.addEventListener('click', closeModalOverlay);
+        }
+      });
+    }
+
+    if (auxSaveBtn) {
+      auxSaveBtn.addEventListener('click', async function() {
+        if (!S() || typeof S().saveAuxApiConfig !== 'function') {
+          notifyToast('副 API 存储模块未就绪');
+          return;
+        }
+        var draft = readAuxFormDraft();
+        auxSaveBtn.disabled = true;
+        try {
+          var saved = await S().saveAuxApiConfig(draft);
+          _ctx.auxApi = saved;
+          auxFetchedList = Array.isArray(saved.fetchedModels) ? saved.fetchedModels.slice() : [];
+          if (auxUrlInput) auxUrlInput.value = saved.baseUrl || '';
+          if (auxKeyInput) auxKeyInput.value = saved.apiKey || '';
+          if (auxModelInput) auxModelInput.value = saved.model || '';
+          syncAuxDropdownOptions(auxFetchedList, saved.model || '');
+          if (auxTempSlider) auxTempSlider.value = String(saved.temperature != null ? saved.temperature : 0.3);
+          if (auxTempValEl) auxTempValEl.textContent = formatTempReadout(saved.temperature, 0.3);
+          if (auxEnabledInput) auxEnabledInput.checked = saved.enabled === true;
+          if (auxUseTitleInput) auxUseTitleInput.checked = saved.useForTitle === true;
+          if (auxUseMemoryInput) auxUseMemoryInput.checked = saved.useForMemory === true;
+          syncAuxTaskSwitchState();
+          syncAuxHeaderSummary(saved);
+
+          if (saved.enabled && saved.complete) {
+            notifyToast('副 API 配置已保存并启用');
+          } else if (saved.enabled && !saved.complete) {
+            notifyToast('副 API 配置已保存（请补全 Base URL、API Key 与模型名称）');
+          } else {
+            notifyToast('副 API 配置已保存');
+          }
+        } catch (err) {
+          notifyToast((err && err.message) || '副 API 配置保存失败');
+        } finally {
+          auxSaveBtn.disabled = false;
+        }
+      });
+    }
+
+    if (auxClearBtn) {
+      auxClearBtn.addEventListener('click', function() {
+        showConfirmModal(
+          '清空副 API 配置',
+          '确定要清空副 API 的全部配置与任务开关吗？不会影响主 API、弯弯机 API 与短期摘要专用 API。',
+          '确认清空',
+          true,
+          async function() {
+            if (!S() || typeof S().clearAuxApiConfig !== 'function') {
+              notifyToast('副 API 存储模块未就绪');
+              return;
+            }
+            var cleared = await S().clearAuxApiConfig();
+            _ctx.auxApi = cleared;
+            auxFetchedList = [];
+            if (auxEnabledInput) auxEnabledInput.checked = false;
+            if (auxUrlInput) auxUrlInput.value = '';
+            if (auxKeyInput) {
+              auxKeyInput.value = '';
+              auxKeyInput.type = 'password';
+            }
+            if (auxToggleKeyBtn) auxToggleKeyBtn.textContent = '显示';
+            if (auxModelInput) auxModelInput.value = '';
+            syncAuxDropdownOptions([], '');
+            if (auxTempSlider) auxTempSlider.value = '0.3';
+            if (auxTempValEl) auxTempValEl.textContent = formatTempReadout(0.3, 0.3);
+            if (auxUseTitleInput) auxUseTitleInput.checked = false;
+            if (auxUseMemoryInput) auxUseMemoryInput.checked = false;
+            syncAuxTaskSwitchState();
+            syncAuxHeaderSummary(cleared);
+            notifyToast('已清空副 API 配置');
+          }
+        );
+      });
+    }
   }
 
   // ===== 视图 7：长期记忆管理（第五阶段） =====
@@ -7627,6 +8100,7 @@
     runZhiyuEditorCleanup();
     clearExpiredArchivePreviewState();
     _ctx.summaryApiPanelOpen = false;
+    _ctx.auxApiPanelOpen = false;
     _ctx.viewStack.push(viewName);
     if (viewName === 'short-summary' && S() && typeof S().getSummaryApiConfig === 'function') {
       Promise.all([
@@ -7671,6 +8145,7 @@
     runZhiyuEditorCleanup();
     clearExpiredArchivePreviewState();
     _ctx.summaryApiPanelOpen = false;
+    _ctx.auxApiPanelOpen = false;
     var poppedView = _ctx.viewStack[_ctx.viewStack.length - 1] || '';
     if (poppedView === 'zhiyu-preset-detail') {
       _ctx.zhiyuPresetDetailEpoch = (_ctx.zhiyuPresetDetailEpoch || 0) + 1;
@@ -10529,6 +11004,7 @@
     _ctx.favoritesSearchQuery = '';
     _ctx.favoritesRoleFilter = 'all';
     _ctx.summaryApiPanelOpen = false;
+    _ctx.auxApiPanelOpen = false;
     _ctx.zhiyuPromptPresets = [];
     _ctx.zhiyuPromptPresetsStatus = 'idle';
     _ctx.zhiyuPromptPresetsError = '';

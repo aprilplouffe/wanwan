@@ -16,6 +16,7 @@
     DEFAULT_PRESET_ID: 'aiw_default_preset_id',
     API_CONFIG: 'aiw_api_config',
     SUMMARY_API_CONFIG: 'aiw_summary_api_config',
+    AUX_API_CONFIG: 'aiw_aux_api_config',
     API_PRESETS: 'aiw_api_presets',
     SELECTED_MODEL: 'aiw_selected_model',
     CHAT_IDS: 'aiw_chat_ids',
@@ -904,6 +905,81 @@
       complete: false
     };
     await dbDeleteConfig(KEYS.SUMMARY_API_CONFIG);
+    return empty;
+  }
+
+  // ===== 7B-2. 知屿副 API 配置（独立存储在 aiw_aux_api_config，与主 API / 弯弯机主 API / 短期摘要专用 API 完全隔离） =====
+  function isAuxApiComplete(cfg) {
+    return isCustomApiComplete(cfg);
+  }
+
+  function normalizeAuxApiConfig(raw) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var normalized = {
+      enabled: src.enabled === true,
+      baseUrl: normalizeBaseUrl(src.baseUrl || src.url || ''),
+      apiKey: String(src.apiKey || src.key || '').trim(),
+      model: String(src.model || '').trim(),
+      fetchedModels: Array.isArray(src.fetchedModels)
+        ? src.fetchedModels.filter(Boolean).map(String)
+        : [],
+      temperature: normalizeTemperature(src.temperature, 0.3),
+      useForTitle: src.useForTitle === true,
+      useForMemory: src.useForMemory === true,
+      updatedAt: Number(src.updatedAt) || 0
+    };
+    normalized.complete = isAuxApiComplete(normalized);
+    return normalized;
+  }
+
+  async function getAuxApiConfig() {
+    var saved = await dbGetConfig(KEYS.AUX_API_CONFIG);
+    return normalizeAuxApiConfig(saved);
+  }
+
+  async function saveAuxApiConfig(patch) {
+    var current = await getAuxApiConfig();
+    var p = patch && typeof patch === 'object' ? patch : {};
+    var nextApiKey = current.apiKey;
+    if (p.clearApiKey === true) {
+      nextApiKey = '';
+    } else if (p.apiKey !== undefined) {
+      nextApiKey = String(p.apiKey || '').trim();
+    }
+    var next = {
+      enabled: p.enabled !== undefined ? p.enabled === true : current.enabled,
+      baseUrl: p.baseUrl !== undefined ? normalizeBaseUrl(p.baseUrl) : current.baseUrl,
+      apiKey: nextApiKey,
+      model: p.model !== undefined ? String(p.model || '').trim() : current.model,
+      fetchedModels: Array.isArray(p.fetchedModels)
+        ? p.fetchedModels.filter(Boolean).map(String)
+        : current.fetchedModels,
+      temperature: p.temperature !== undefined
+        ? normalizeTemperature(p.temperature, 0.3)
+        : current.temperature,
+      useForTitle: p.useForTitle !== undefined ? p.useForTitle === true : current.useForTitle,
+      useForMemory: p.useForMemory !== undefined ? p.useForMemory === true : current.useForMemory,
+      updatedAt: Date.now()
+    };
+    next.complete = isAuxApiComplete(next);
+    await dbPutConfig(KEYS.AUX_API_CONFIG, next);
+    return next;
+  }
+
+  async function clearAuxApiConfig() {
+    var empty = {
+      enabled: false,
+      baseUrl: '',
+      apiKey: '',
+      model: '',
+      fetchedModels: [],
+      temperature: 0.3,
+      useForTitle: false,
+      useForMemory: false,
+      updatedAt: Date.now(),
+      complete: false
+    };
+    await dbDeleteConfig(KEYS.AUX_API_CONFIG);
     return empty;
   }
 
@@ -3785,7 +3861,8 @@
       dbGetConfig(KEYS.MEMORY_IDS),
       dbGetConfig(KEYS.SELECTED_MODEL),
       listFavorites(),
-      listApiPresets()
+      listApiPresets(),
+      getAuxApiConfig()
     ]);
 
     var profile = results[0];
@@ -3811,6 +3888,7 @@
     var rawSelectedModel = results[20];
     var favorites = Array.isArray(results[21]) ? results[21] : [];
     var apiPresets = Array.isArray(results[22]) ? results[22] : [];
+    var auxApi = results[23];
 
     var defaultPreset = presets.find(function(p) { return p && p.isDefault; }) || null;
     var defaultPresetId = String(rawDefaultPresetId || (defaultPreset && defaultPreset.id) || '').trim();
@@ -3888,6 +3966,7 @@
       apiConfig: {
         customApi: deepClone(customApi),
         summaryApi: deepClone(summaryApi),
+        auxApi: deepClone(auxApi),
         selectedModel: String(selectedModel || '').trim(),
         selectedModelDetail: rawSelectedModel && typeof rawSelectedModel === 'object' ? deepClone(rawSelectedModel) : null,
         apiPresets: deepClone(apiPresets)
@@ -4139,6 +4218,7 @@
     var apiData = {
       customApi: null,
       summaryApi: null,
+      auxApi: null,
       selectedModel: '',
       apiPresets: [],
       hasApiPresetsSection: false
@@ -4173,6 +4253,12 @@
           updatedAt: Number(sa.updatedAt) || 0
         };
         apiData.summaryApi.complete = isSummaryApiComplete(apiData.summaryApi);
+      }
+      if (rawApi.auxApi !== undefined && rawApi.auxApi !== null) {
+        if (!isPlainObject(rawApi.auxApi)) {
+          return { ok: false, error: '导入失败：apiConfig.auxApi 格式无效' };
+        }
+        apiData.auxApi = normalizeAuxApiConfig(rawApi.auxApi);
       }
       if (rawApi.selectedModel != null) {
         apiData.selectedModel = String(rawApi.selectedModel).trim();
@@ -4261,7 +4347,7 @@
         hasPersonalization: !!personalization,
         hasAppearance: !!appearance,
         hasGeneral: !!general,
-        hasApiConfig: !!(apiData.customApi || apiData.summaryApi || apiData.selectedModel || apiData.apiPresets.length)
+        hasApiConfig: !!(apiData.customApi || apiData.summaryApi || apiData.auxApi || apiData.selectedModel || apiData.apiPresets.length)
       },
       data: {
         profile: profile,
@@ -4301,6 +4387,7 @@
       KEYS.DEFAULT_PRESET_ID,
       KEYS.API_CONFIG,
       KEYS.SUMMARY_API_CONFIG,
+      KEYS.AUX_API_CONFIG,
       KEYS.API_PRESETS,
       KEYS.SELECTED_MODEL,
       KEYS.CHAT_IDS,
@@ -4722,6 +4809,9 @@
         if (data.apiConfig.summaryApi) {
           await dbPutConfig(KEYS.SUMMARY_API_CONFIG, data.apiConfig.summaryApi);
         }
+        if (data.apiConfig.auxApi) {
+          await dbPutConfig(KEYS.AUX_API_CONFIG, data.apiConfig.auxApi);
+        }
         if (data.apiConfig.selectedModel) {
           await dbPutConfig(KEYS.SELECTED_MODEL, {
             model: data.apiConfig.selectedModel,
@@ -5015,6 +5105,21 @@
         if (data.apiConfig.summaryApi && !exSummaryApi.complete && !exSummaryApi.baseUrl && !exSummaryApi.apiKey) {
           await dbPutConfig(KEYS.SUMMARY_API_CONFIG, data.apiConfig.summaryApi);
         }
+        var exAuxApi = await getAuxApiConfig();
+        if (data.apiConfig.auxApi) {
+          var incAux = data.apiConfig.auxApi;
+          var unionAuxFetched = exAuxApi.fetchedModels.slice();
+          for (var afmi = 0; afmi < incAux.fetchedModels.length; afmi++) {
+            if (unionAuxFetched.indexOf(incAux.fetchedModels[afmi]) === -1) {
+              unionAuxFetched.push(incAux.fetchedModels[afmi]);
+            }
+          }
+          if (!exAuxApi.complete && !exAuxApi.baseUrl && !exAuxApi.apiKey && !exAuxApi.model && !exAuxApi.enabled) {
+            await dbPutConfig(KEYS.AUX_API_CONFIG, Object.assign({}, incAux, { fetchedModels: unionAuxFetched }));
+          } else if (unionAuxFetched.length !== exAuxApi.fetchedModels.length) {
+            await dbPutConfig(KEYS.AUX_API_CONFIG, Object.assign({}, exAuxApi, { fetchedModels: unionAuxFetched }));
+          }
+        }
         var exSelectedModel = await getSelectedModel();
         if (!exSelectedModel && data.apiConfig.selectedModel) {
           await saveSelectedModel(data.apiConfig.selectedModel);
@@ -5264,6 +5369,7 @@
     normalizeTemperature: normalizeTemperature,
     isCustomApiComplete: isCustomApiComplete,
     isSummaryApiComplete: isSummaryApiComplete,
+    isAuxApiComplete: isAuxApiComplete,
     getProfile: getProfile,
     saveProfile: saveProfile,
     getPersonalization: getPersonalization,
@@ -5290,6 +5396,9 @@
     savePluginSettings: savePluginSettings,
     saveSummaryApiConfig: saveSummaryApiConfig,
     clearSummaryApiConfig: clearSummaryApiConfig,
+    getAuxApiConfig: getAuxApiConfig,
+    saveAuxApiConfig: saveAuxApiConfig,
+    clearAuxApiConfig: clearAuxApiConfig,
     listApiPresets: listApiPresets,
     saveApiPreset: saveApiPreset,
     deleteApiPreset: deleteApiPreset,

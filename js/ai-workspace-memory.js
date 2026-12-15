@@ -1259,10 +1259,10 @@
     return 'follow_chat';
   }
 
-  // 按优先级解析摘要/合并任务的模型配置（供 summarize_chat 与 merge_summary 共用，重试时实时重读）：
-  // 1) 已启用且完整配置的独立摘要 API（可选，不强制配置）；
-  // 2) 知屿副 API（知屿专属 API）；
-  // 3) 弯弯机主 API（由 ai.resolveEffectiveApiConfig 自动按 专属 API -> 主 API 顺序复用）。
+  // 按优先级解析摘要/合并任务的模型配置（供 summarize_chat、summarize_range 与 merge_summary 共用，重试时实时重读）：
+  // 1) 已启用且完整配置的「短期摘要专用 API」（最高优先级，保持原有判断与行为不变）；
+  // 2) 知屿副 API（当 enabled === true、complete === true 且 useForMemory === true 时，经 ai.resolveAuxApiConfig({ task: 'memory' }) 解析）；
+  // 3) 知屿主 API → 弯弯机主 API（由 ai.resolveEffectiveApiConfig 自动按原有顺序复用）。
   async function resolveChatSummaryTaskApiConfig(chatId, settings) {
     var store = S();
     var ai = AI();
@@ -1298,6 +1298,41 @@
           mode: 'independent',
           configured: true
         };
+      }
+    }
+
+    if (ai && typeof ai.resolveAuxApiConfig === 'function') {
+      try {
+        var auxCfg = (store && typeof store.getAuxApiConfig === 'function')
+          ? await store.getAuxApiConfig()
+          : null;
+        var auxReady = !!(
+          auxCfg &&
+          auxCfg.enabled === true &&
+          auxCfg.complete === true &&
+          auxCfg.useForMemory === true &&
+          (typeof (store && store.isAuxApiComplete) !== 'function' || store.isAuxApiComplete(auxCfg))
+        );
+        if (auxReady) {
+          var resolvedAux = await ai.resolveAuxApiConfig({ task: 'memory' });
+          if (
+            resolvedAux &&
+            (resolvedAux.source === 'aux' || resolvedAux.isAux === true) &&
+            resolvedAux.configured !== false &&
+            resolvedAux.url &&
+            resolvedAux.key &&
+            resolvedAux.model
+          ) {
+            return Object.assign({}, resolvedAux, {
+              source: 'aux',
+              isAux: true,
+              mode: 'aux',
+              allowFallbackOnError: false
+            });
+          }
+        }
+      } catch (auxErr) {
+        console.warn('[AiWorkspaceMemory] 解析副 API 配置异常，安全回退到原有主 API 路由:', auxErr && auxErr.message ? auxErr.message : auxErr);
       }
     }
 
@@ -5555,6 +5590,70 @@
     return parsedRes.items || [];
   }
 
+  // 解析长期记忆后台提取任务（extract_memory / explicit_memory / explicit_update）的有效 API 配置：
+  // 1) 当副 API 同时满足 enabled === true、complete === true 且 useForMemory === true，
+  //    且 AI().resolveAuxApiConfig({ task: 'memory' }) 实际命中副 API 时，严格优先使用副 API，
+  //    不被外部传入的主 API effectiveApi 覆盖，且请求失败不回退主 API；
+  // 2) 否则保持原有主 API → 弯弯机 API 路由；若副 API 读取异常或路由函数不存在，安全保持原有路由。
+  async function resolveLongTermMemoryTaskApiConfig(fallbackApiConfig) {
+    var store = S();
+    var ai = AI();
+
+    if (ai && typeof ai.resolveAuxApiConfig === 'function') {
+      try {
+        var auxCfg = (store && typeof store.getAuxApiConfig === 'function')
+          ? await store.getAuxApiConfig()
+          : null;
+        var auxReady = !!(
+          auxCfg &&
+          auxCfg.enabled === true &&
+          auxCfg.complete === true &&
+          auxCfg.useForMemory === true &&
+          (typeof (store && store.isAuxApiComplete) !== 'function' || store.isAuxApiComplete(auxCfg))
+        );
+        if (auxReady) {
+          var resolvedAux = await ai.resolveAuxApiConfig({ task: 'memory' });
+          if (
+            resolvedAux &&
+            (resolvedAux.source === 'aux' || resolvedAux.isAux === true) &&
+            resolvedAux.configured !== false &&
+            resolvedAux.url &&
+            resolvedAux.key &&
+            resolvedAux.model
+          ) {
+            return Object.assign({}, resolvedAux, {
+              source: 'aux',
+              isAux: true,
+              allowFallbackOnError: false
+            });
+          }
+        }
+      } catch (auxErr) {
+        console.warn('[AiWorkspaceMemory] 解析长期记忆副 API 配置异常，安全回退到原有 API 路由:', auxErr && auxErr.message ? auxErr.message : auxErr);
+      }
+    }
+
+    if (
+      fallbackApiConfig &&
+      (fallbackApiConfig.url || fallbackApiConfig.baseUrl) &&
+      (fallbackApiConfig.key || fallbackApiConfig.apiKey) &&
+      fallbackApiConfig.model
+    ) {
+      return fallbackApiConfig;
+    }
+
+    if (ai && typeof ai.resolveEffectiveApiConfig === 'function') {
+      try {
+        var effective = await ai.resolveEffectiveApiConfig();
+        if (effective && effective.configured !== false && effective.url && effective.key && effective.model) {
+          return effective;
+        }
+      } catch (_) {}
+    }
+
+    return fallbackApiConfig || null;
+  }
+
   async function evaluateProactiveMemoryTurn(options) {
     var opts = options && typeof options === 'object' ? options : {};
     var store = S();
@@ -5562,6 +5661,9 @@
     if (!store || !ai || typeof ai.requestChatCompletion !== 'function') {
       throw new Error('模型或存储模块未就绪');
     }
+    var targetApiConfig = opts._memoryApiResolved
+      ? opts.apiConfig
+      : await resolveLongTermMemoryTaskApiConfig(opts.apiConfig);
 
     var userId = String(opts.userId || 'local_user').trim() || 'local_user';
     var existing = await store.listMemories({ userId: userId });
@@ -5593,7 +5695,7 @@
         );
 
     var res = await ai.requestChatCompletion({
-      apiConfig: opts.apiConfig,
+      apiConfig: targetApiConfig,
       temperature: 0.1,
       maxTokens: 2048,
       allowReasoningFallback: false,
@@ -5691,13 +5793,16 @@
     }
 
     var decision = null;
+    var taskApiConfig = opts._memoryApiResolved
+      ? opts.apiConfig
+      : await resolveLongTermMemoryTaskApiConfig(opts.apiConfig);
     var hasUsableApi = !!(
       AI() &&
       typeof AI().requestChatCompletion === 'function' &&
-      opts.apiConfig &&
-      (opts.apiConfig.url || opts.apiConfig.baseUrl) &&
-      (opts.apiConfig.key || opts.apiConfig.apiKey) &&
-      opts.apiConfig.model
+      taskApiConfig &&
+      (taskApiConfig.url || taskApiConfig.baseUrl) &&
+      (taskApiConfig.key || taskApiConfig.apiKey) &&
+      taskApiConfig.model
     );
 
     if (opts.forceExtract) {
@@ -5710,7 +5815,7 @@
         assistantText: opts.assistantText || '',
         historyMessages: historyMsgs,
         userId: userId,
-        apiConfig: opts.apiConfig,
+        apiConfig: taskApiConfig,
         intentHint: 'save'
       });
     } else if (hasUsableApi) {
@@ -5720,7 +5825,8 @@
         assistantText: opts.assistantText || '',
         historyMessages: historyMsgs,
         userId: userId,
-        apiConfig: opts.apiConfig
+        apiConfig: taskApiConfig,
+        _memoryApiResolved: true
       });
       if (decision && decision.parseError && highCertaintyItems.length > 0) {
         decision = {
@@ -6219,6 +6325,7 @@
               }
             }
             var isExplicitTask = task.type === 'explicit_memory' || task.type === 'explicit_update';
+            var taskMemoryApi = await resolveLongTermMemoryTaskApiConfig(effectiveApi);
             var res = await extractAndSaveFromTurn({
               userText: task.payload && task.payload.userText,
               assistantText: task.payload && task.payload.assistantText,
@@ -6227,7 +6334,8 @@
               chatTitle: task.chatTitle,
               projectId: liveTaskProjectId,
               userId: task.userId || 'local_user',
-              apiConfig: effectiveApi,
+              apiConfig: taskMemoryApi,
+              _memoryApiResolved: true,
               forceExtract: isExplicitTask,
               ignoreAutoMemoryToggle: isExplicitTask,
               taskCreatedAt: task.createdAt || Date.now(),
