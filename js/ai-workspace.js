@@ -4140,54 +4140,81 @@
     );
   }
 
-  function renderDreamLongTermMemoryCardHtml(storySession) {
+  function renderDreamLongTermMemoryCardHtml(storySession, expandedState) {
     var ltmList = normalizeLocalDreamLongTermMemories(storySession && storySession.longTermMemories);
+    var stateObj = expandedState && typeof expandedState === 'object' ? expandedState : {};
+    var isCardOpen = stateObj.ltmOpen === true;
+    var openVolMap = stateObj.openVolKeys && typeof stateObj.openVolKeys === 'object' ? stateObj.openVolKeys : {};
     var listInnerHtml = '';
     if (ltmList.length === 0) {
       listInnerHtml =
-        '<div style="font-size:12.5px;color:var(--aiw-hint);">暂无长期记忆，当短期记忆累计达到 10 条时将自动整合并按第 1 卷、第 2 卷…归档保存。</div>';
+        '<div class="aiw-dream-mem-empty">暂无长期记忆，当短期记忆累计达到 10 条时将自动整合并按第 1 卷、第 2 卷…归档保存。</div>';
     } else {
       listInnerHtml =
-        '<div style="display:flex;flex-direction:column;gap:8px;">' +
+        '<div class="aiw-dream-mem-vol-list">' +
           ltmList.map(function(entry, idx) {
+            var volKey = String((entry && (entry.id || entry.volumeIndex)) || (idx + 1));
             var volLabel = entry.volumeLabel || ('第' + (entry.volumeIndex || (idx + 1)) + '卷');
             var archivedBadgeHtml = entry.archived
-              ? ('<span style="font-size:11px;font-weight:500;color:var(--aiw-hint);margin-left:6px;">（已归档' + (entry.archivedGroupIndex ? ('至第' + entry.archivedGroupIndex + '组') : '') + '）</span>')
+              ? ('<span class="aiw-dream-mem-vol-archived">（已归档' + (entry.archivedGroupIndex ? ('至第' + entry.archivedGroupIndex + '组') : '') + '）</span>')
               : '';
+            var isVolOpen = openVolMap[volKey] === true;
+            var volBodyId = 'aiw-dream-ltm-vol-body-' + idx;
             return (
-              '<div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.55);border:1px solid var(--aiw-border);font-size:12.5px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
-                '<div style="font-weight:600;color:var(--aiw-pink-deep);margin-bottom:3px;">' + escapeHtml(volLabel) + archivedBadgeHtml + '</div>' +
-                '<div>' + escapeHtml(entry.content || '') + '</div>' +
+              '<div class="aiw-dream-mem-vol-card' + (isVolOpen ? ' is-open' : '') + '" data-dream-ltm-vol-key="' + escapeHtml(volKey) + '">' +
+                '<button type="button" class="aiw-dream-mem-vol-toggle" data-dream-mem-vol-toggle="' + escapeHtml(volKey) + '" aria-expanded="' + (isVolOpen ? 'true' : 'false') + '" aria-controls="' + escapeHtml(volBodyId) + '">' +
+                  '<span class="aiw-dream-mem-vol-title-wrap">' +
+                    '<span class="aiw-dream-mem-vol-title">' + escapeHtml(volLabel) + '</span>' +
+                    archivedBadgeHtml +
+                  '</span>' +
+                  '<span class="aiw-dream-mem-arrow aiw-dream-mem-vol-arrow" aria-hidden="true"><i class="fa-solid fa-angle-down"></i></span>' +
+                '</button>' +
+                '<div class="aiw-dream-mem-collapse" id="' + escapeHtml(volBodyId) + '" aria-hidden="' + (isVolOpen ? 'false' : 'true') + '">' +
+                  '<div class="aiw-dream-mem-collapse-inner">' +
+                    '<div class="aiw-dream-mem-vol-body">' + escapeHtml(entry.content || '') + '</div>' +
+                  '</div>' +
+                '</div>' +
               '</div>'
             );
           }).join('') +
         '</div>';
     }
     return (
-      '<div class="aiw-st-card aiw-st-pad" id="aiw-dream-ltm-card" style="margin-bottom:12px;">' +
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
+      '<div class="aiw-st-card aiw-dream-mem-card' + (isCardOpen ? ' is-open' : '') + '" id="aiw-dream-ltm-card" style="margin-bottom:12px;">' +
+        '<button type="button" class="aiw-dream-mem-toggle" data-dream-mem-toggle="ltm" aria-expanded="' + (isCardOpen ? 'true' : 'false') + '" aria-controls="aiw-dream-ltm-body">' +
           '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-book-bookmark"></i> 故事长期记忆</span>' +
-          '<span class="aiw-char-meta">已归档 ' + ltmList.length + ' 卷</span>' +
+          '<span class="aiw-dream-mem-header-right">' +
+            '<span class="aiw-char-meta">已归档 ' + ltmList.length + ' 卷</span>' +
+            '<span class="aiw-dream-mem-arrow" aria-hidden="true"><i class="fa-solid fa-angle-down"></i></span>' +
+          '</span>' +
+        '</button>' +
+        '<div class="aiw-dream-mem-collapse" id="aiw-dream-ltm-body" aria-hidden="' + (isCardOpen ? 'false' : 'true') + '">' +
+          '<div class="aiw-dream-mem-collapse-inner">' +
+            '<div class="aiw-dream-mem-body-pad">' +
+              listInnerHtml +
+            '</div>' +
+          '</div>' +
         '</div>' +
-        listInnerHtml +
       '</div>'
     );
   }
 
-  function renderDreamShortTermMemoryCardHtml(storySession) {
+  function renderDreamShortTermMemoryCardHtml(storySession, expandedState) {
     var stmList = normalizeLocalDreamShortTermMemories(storySession && storySession.shortTermMemories);
+    var stateObj = expandedState && typeof expandedState === 'object' ? expandedState : {};
+    var isCardOpen = stateObj.stmOpen === true;
     var listInnerHtml = '';
     if (stmList.length === 0) {
       listInnerHtml =
-        '<div style="font-size:12.5px;color:var(--aiw-hint);">暂无短期记忆，每轮剧情对话结束后将自动生成并按 1～10 编号保留最近 10 条。</div>';
+        '<div class="aiw-dream-mem-empty">暂无短期记忆，每轮剧情对话结束后将自动生成并按 1～10 编号保留最近 10 条。</div>';
     } else {
       listInnerHtml =
-        '<div style="display:flex;flex-direction:column;gap:6px;">' +
+        '<div class="aiw-dream-mem-stm-list">' +
           stmList.map(function(entry, idx) {
             var num = entry.index || (idx + 1);
             return (
-              '<div style="font-size:12.5px;line-height:1.55;color:var(--aiw-text);word-break:break-word;">' +
-                '<strong style="color:var(--aiw-pink-deep);margin-right:4px;">' + num + '.</strong>' +
+              '<div class="aiw-dream-mem-stm-item">' +
+                '<strong class="aiw-dream-mem-stm-num">' + num + '.</strong>' +
                 escapeHtml(entry.content || '') +
               '</div>'
             );
@@ -4195,12 +4222,21 @@
         '</div>';
     }
     return (
-      '<div class="aiw-st-card aiw-st-pad" id="aiw-dream-stm-card" style="margin-bottom:12px;">' +
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
+      '<div class="aiw-st-card aiw-dream-mem-card' + (isCardOpen ? ' is-open' : '') + '" id="aiw-dream-stm-card" style="margin-bottom:12px;">' +
+        '<button type="button" class="aiw-dream-mem-toggle" data-dream-mem-toggle="stm" aria-expanded="' + (isCardOpen ? 'true' : 'false') + '" aria-controls="aiw-dream-stm-body">' +
           '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-regular fa-bookmark"></i> 故事短期记忆</span>' +
-          '<span class="aiw-char-meta">' + stmList.length + ' / 10</span>' +
+          '<span class="aiw-dream-mem-header-right">' +
+            '<span class="aiw-char-meta">' + stmList.length + ' / 10</span>' +
+            '<span class="aiw-dream-mem-arrow" aria-hidden="true"><i class="fa-solid fa-angle-down"></i></span>' +
+          '</span>' +
+        '</button>' +
+        '<div class="aiw-dream-mem-collapse" id="aiw-dream-stm-body" aria-hidden="' + (isCardOpen ? 'false' : 'true') + '">' +
+          '<div class="aiw-dream-mem-collapse-inner">' +
+            '<div class="aiw-dream-mem-body-pad">' +
+              listInnerHtml +
+            '</div>' +
+          '</div>' +
         '</div>' +
-        listInnerHtml +
       '</div>'
     );
   }
@@ -4218,15 +4254,26 @@
     }
     var existingLtmCard = layer.querySelector('#aiw-dream-ltm-card');
     if (existingLtmCard) {
+      var openVolKeys = {};
+      var openVolEls = existingLtmCard.querySelectorAll('.aiw-dream-mem-vol-card.is-open[data-dream-ltm-vol-key]');
+      for (var i = 0; i < openVolEls.length; i++) {
+        var vKey = openVolEls[i].getAttribute('data-dream-ltm-vol-key');
+        if (vKey) openVolKeys[vKey] = true;
+      }
       var tempLtmWrap = document.createElement('div');
-      tempLtmWrap.innerHTML = renderDreamLongTermMemoryCardHtml(storySession);
+      tempLtmWrap.innerHTML = renderDreamLongTermMemoryCardHtml(storySession, {
+        ltmOpen: existingLtmCard.classList.contains('is-open'),
+        openVolKeys: openVolKeys
+      });
       var nextLtmCard = tempLtmWrap.firstElementChild;
       if (nextLtmCard) existingLtmCard.replaceWith(nextLtmCard);
     }
     var existingStmCard = layer.querySelector('#aiw-dream-stm-card');
     if (existingStmCard) {
       var tempStmWrap = document.createElement('div');
-      tempStmWrap.innerHTML = renderDreamShortTermMemoryCardHtml(storySession);
+      tempStmWrap.innerHTML = renderDreamShortTermMemoryCardHtml(storySession, {
+        stmOpen: existingStmCard.classList.contains('is-open')
+      });
       var nextStmCard = tempStmWrap.firstElementChild;
       if (nextStmCard) existingStmCard.replaceWith(nextStmCard);
     }
@@ -6371,6 +6418,45 @@
       }
 
       return controller;
+    }
+
+    if (subPageKey === 'memory-bank') {
+      var memScrollEl = layer.querySelector('.aiw-st-scroll');
+      if (memScrollEl) {
+        memScrollEl.addEventListener('click', function(ev) {
+          var targetEl = ev.target;
+          if (!targetEl || typeof targetEl.closest !== 'function') return;
+
+          var volBtn = targetEl.closest('[data-dream-mem-vol-toggle]');
+          if (volBtn) {
+            var volCard = volBtn.closest('.aiw-dream-mem-vol-card');
+            if (!volCard) return;
+            var nextVolOpen = !volCard.classList.contains('is-open');
+            volCard.classList.toggle('is-open', nextVolOpen);
+            volBtn.setAttribute('aria-expanded', nextVolOpen ? 'true' : 'false');
+            var volBodyId = volBtn.getAttribute('aria-controls');
+            var volBodyEl = volBodyId ? volCard.querySelector('#' + volBodyId) : null;
+            if (volBodyEl) {
+              volBodyEl.setAttribute('aria-hidden', nextVolOpen ? 'false' : 'true');
+            }
+            return;
+          }
+
+          var cardBtn = targetEl.closest('[data-dream-mem-toggle]');
+          if (cardBtn) {
+            var memCard = cardBtn.closest('.aiw-dream-mem-card');
+            if (!memCard) return;
+            var nextCardOpen = !memCard.classList.contains('is-open');
+            memCard.classList.toggle('is-open', nextCardOpen);
+            cardBtn.setAttribute('aria-expanded', nextCardOpen ? 'true' : 'false');
+            var cardBodyId = cardBtn.getAttribute('aria-controls');
+            var cardBodyEl = cardBodyId ? memCard.querySelector('#' + cardBodyId) : null;
+            if (cardBodyEl) {
+              cardBodyEl.setAttribute('aria-hidden', nextCardOpen ? 'false' : 'true');
+            }
+          }
+        });
+      }
     }
 
     if (subPageKey === 'prompts') {

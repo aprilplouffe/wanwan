@@ -12690,3 +12690,223 @@
     font-size: 16px;
   }
 }
+
+/* ===== 织梦记忆库折叠卡片与分卷手风琴 ===== */
+.aiw-dream-mem-card {
+  padding: 0;
+}
+
+.aiw-dream-mem-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background-color 0.18s ease;
+}
+
+@media (hover: hover) {
+  .aiw-dream-mem-toggle:hover {
+    background: var(--aiw-surface);
+  }
+}
+
+.aiw-dream-mem-toggle:active {
+  background: var(--aiw-surface-2);
+}
+
+.aiw-dream-mem-toggle:focus-visible,
+.aiw-dream-mem-vol-toggle:focus-visible {
+  outline: 2px solid var(--aiw-pink-border);
+  outline-offset: -2px;
+}
+
+.aiw-dream-mem-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.aiw-dream-mem-arrow {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--aiw-hint);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.aiw-dream-mem-card.is-open > .aiw-dream-mem-toggle .aiw-dream-mem-arrow {
+  transform: rotate(180deg);
+  color: var(--aiw-pink-deep);
+}
+
+.aiw-dream-mem-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    visibility 0s linear 0.28s;
+}
+
+.aiw-dream-mem-card.is-open > .aiw-dream-mem-collapse,
+.aiw-dream-mem-vol-card.is-open > .aiw-dream-mem-collapse {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    grid-template-rows 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease 0.04s,
+    visibility 0s linear 0s;
+}
+
+.aiw-dream-mem-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.aiw-dream-mem-body-pad {
+  padding: 2px 16px 15px;
+}
+
+.aiw-dream-mem-empty {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--aiw-hint);
+  padding-top: 2px;
+}
+
+.aiw-dream-mem-stm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--aiw-border);
+}
+
+.aiw-dream-mem-stm-item {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--aiw-text);
+  word-break: break-word;
+}
+
+.aiw-dream-mem-stm-num {
+  color: var(--aiw-pink-deep);
+  margin-right: 4px;
+}
+
+.aiw-dream-mem-vol-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--aiw-border);
+}
+
+.aiw-dream-mem-vol-card {
+  border-radius: 12px;
+  background: var(--aiw-surface);
+  border: 1px solid var(--aiw-border);
+  overflow: hidden;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.aiw-dream-mem-vol-card.is-open {
+  border-color: var(--aiw-pink-border);
+}
+
+.aiw-dream-mem-vol-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background-color 0.18s ease;
+}
+
+@media (hover: hover) {
+  .aiw-dream-mem-vol-toggle:hover {
+    background: var(--aiw-surface-2);
+  }
+}
+
+.aiw-dream-mem-vol-toggle:active {
+  background: var(--aiw-surface-2);
+}
+
+.aiw-dream-mem-vol-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.aiw-dream-mem-vol-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aiw-pink-deep);
+}
+
+.aiw-dream-mem-vol-archived {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--aiw-hint);
+}
+
+.aiw-dream-mem-vol-card.is-open > .aiw-dream-mem-vol-toggle .aiw-dream-mem-arrow {
+  transform: rotate(180deg);
+  color: var(--aiw-pink-deep);
+}
+
+.aiw-dream-mem-vol-body {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--aiw-border);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--aiw-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aiw-dream-mem-collapse,
+  .aiw-dream-mem-arrow {
+    transition-duration: 0.01ms !important;
+  }
+}
+
