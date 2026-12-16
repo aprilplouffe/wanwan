@@ -72,7 +72,9 @@
       autoUseDefaultPreset: true,
       showCharCount: true
     },
-    defaultPreset: null
+    defaultPreset: null,
+    defaultUserPreset: null,
+    _userPresetManuallyChosen: false
   };
 
 
@@ -453,6 +455,18 @@
     return _state.defaultPreset || (_state.presets && _state.presets[0]) || null;
   }
 
+  function resolveAutoUserPresetForPreset(charPreset) {
+    if (_state.explicitNoUserPreset) return null;
+    if (charPreset && charPreset.linkedUserPresetId && Array.isArray(_state.userPresets)) {
+      var linked = _state.userPresets.find(function(up) { return up && up.id === charPreset.linkedUserPresetId; });
+      if (linked) return linked;
+    }
+    if (!_state.general || _state.general.autoUseDefaultPreset !== false) {
+      return _state.defaultUserPreset || null;
+    }
+    return null;
+  }
+
   function resolveLatestPresetForWorldBooks() {
     var current = resolveEffectivePresetForState();
     if (!current) return null;
@@ -504,7 +518,9 @@
           S().listChats(),
           typeof S().listWorldBooks === 'function' ? S().listWorldBooks() : Promise.resolve([]),
           typeof S().listFavorites === 'function' ? S().listFavorites() : Promise.resolve([]),
-          typeof S().listProjects === 'function' ? S().listProjects() : Promise.resolve([])
+          typeof S().listProjects === 'function' ? S().listProjects() : Promise.resolve([]),
+          typeof S().listPresets === 'function' ? S().listPresets('user') : Promise.resolve([]),
+          typeof S().getDefaultPreset === 'function' ? S().getDefaultPreset('user') : Promise.resolve(null)
         ]);
         _state.userProfile = results[0];
         _state.appearance = results[1];
@@ -516,10 +532,15 @@
         _state.worldbooks = results[7] || [];
         _state.favorites = results[8] || [];
         _state.projects = results[9] || [];
+        _state.userPresets = results[10] || [];
+        _state.defaultUserPreset = results[11] || null;
         loadSidebarProjUiState();
         _state.defaultPreset = _state.presets.find(function(p) { return p.isDefault; }) || _state.presets[0] || null;
         if (!_state.activePreset && (!_state.general || _state.general.autoUseDefaultPreset !== false)) {
           _state.activePreset = _state.defaultPreset;
+        }
+        if (!_state.activeUserPreset && !_state.explicitNoUserPreset && (!_state.general || _state.general.autoUseDefaultPreset !== false)) {
+          _state.activeUserPreset = resolveAutoUserPresetForPreset(_state.activePreset);
         }
         syncEffectiveWorldBooksForState();
         await refreshEffectiveApi();
@@ -593,9 +614,14 @@
           '<span class="aiw-ctx-label" id="aiw-ctx-model-label">加载模型...</span>' +
           '<i class="fa-solid fa-angle-down"></i>' +
         '</button>' +
-        '<button type="button" class="aiw-ctx-pill" id="aiw-ctx-preset-btn" title="切换预设角色">' +
+        '<button type="button" class="aiw-ctx-pill" id="aiw-ctx-preset-btn" title="切换 CHAR 角色预设">' +
           '<i class="fa-solid fa-wand-magic-sparkles"></i>' +
-          '<span class="aiw-ctx-label" id="aiw-ctx-preset-label">默认预设</span>' +
+          '<span class="aiw-ctx-label" id="aiw-ctx-preset-label">CHAR 预设</span>' +
+          '<i class="fa-solid fa-angle-down"></i>' +
+        '</button>' +
+        '<button type="button" class="aiw-ctx-pill" id="aiw-ctx-user-preset-btn" title="切换 USER 角色预设">' +
+          '<i class="fa-solid fa-user"></i>' +
+          '<span class="aiw-ctx-label" id="aiw-ctx-user-preset-label">未选择</span>' +
           '<i class="fa-solid fa-angle-down"></i>' +
         '</button>' +
       '</div>' +
@@ -20082,6 +20108,13 @@
       _state.explicitNoPreset = true;
       _state.activePreset = null;
     }
+    if (loaded.userPresetId || loaded.userPresetSnapshot) {
+      _state.explicitNoUserPreset = false;
+      _state.activeUserPreset = (_state.userPresets || []).find(function(p) { return p && p.id === loaded.userPresetId; }) || loaded.userPresetSnapshot || null;
+    } else {
+      _state.explicitNoUserPreset = true;
+      _state.activeUserPreset = null;
+    }
     if (loaded.model) {
       _state.selectedModel = loaded.model;
       await S().saveSelectedModel(loaded.model);
@@ -20181,6 +20214,12 @@
       } else {
         presetLabel.title = baseLabel;
       }
+    }
+
+    var userPresetLabel = page.querySelector('#aiw-ctx-user-preset-label');
+    if (userPresetLabel) {
+      var uPreset = _state.activeUserPreset || null;
+      userPresetLabel.textContent = uPreset ? uPreset.name : '未选择';
     }
   }
 
@@ -20373,6 +20412,9 @@
         var chosen = pid === '__none__' ? null : list.find(function(p) { return p.id === pid; }) || null;
         _state.activePreset = chosen;
         _state.explicitNoPreset = (pid === '__none__');
+        if ((!_state.activeChat || _state.messages.length === 0) && !_state._userPresetManuallyChosen) {
+          _state.activeUserPreset = resolveAutoUserPresetForPreset(chosen);
+        }
 
         if (_state.activeChat && S()) {
           _state.activeChat = await S().saveChat({
@@ -20394,6 +20436,76 @@
           notifyToast('已切换预设：' + chosen.name + wbSuffix);
         } else {
           notifyToast('已切换为自由对话');
+        }
+      });
+    });
+  }
+
+  // ===== USER 预设选择弹窗 =====
+  async function openUserPresetPickerModal(page) {
+    var userPresets = [];
+    if (S()) {
+      userPresets = await S().listPresets('user');
+    }
+    var currentPreset = _state.activeUserPreset || null;
+    var currentId = currentPreset ? currentPreset.id : '';
+
+    var itemsHtml = userPresets.map(function(p) {
+      var active = p.id === currentId ? ' is-selected' : '';
+      var subText = [p.rolePersonaSummary, p.personality, p.identity].filter(Boolean).join(' / ') || p.description || '自定义用户预设';
+      return (
+        '<button type="button" class="aiw-picker-item' + active + '" data-pick-user-preset="' + escapeHtml(p.id) + '">' +
+          '<span class="aiw-picker-icon">' +
+            (p.avatarType === 'image' && p.avatarValue
+              ? '<img class="aiw-picker-avatar-img" src="' + escapeHtml(p.avatarValue) + '" alt="用户预设">'
+              : '<i class="' + escapeHtml(p.avatarValue || 'fa-solid fa-user') + '"></i>') +
+          '</span>' +
+          '<div class="aiw-picker-text">' +
+            '<div class="aiw-picker-title">' + escapeHtml(p.name) + (p.isDefault ? ' <span class="aiw-mini-badge">默认</span>' : '') + '</div>' +
+            '<div class="aiw-picker-desc">' + escapeHtml(subText) + '</div>' +
+          '</div>' +
+          '<span class="aiw-picker-check">' + (p.id === currentId ? '<i class="fa-solid fa-check"></i>' : '') + '</span>' +
+        '</button>'
+      );
+    }).join('');
+
+    var bodyHtml =
+      '<div class="aiw-model-picker-source">' +
+        '<span>选择当前对话使用的 USER 角色预设（人物设定与资料）</span>' +
+        '<button type="button" class="aiw-inline-link-btn" id="aiw-upp-manage">管理预设</button>' +
+      '</div>' +
+      '<div class="aiw-picker-list">' +
+        itemsHtml +
+        '<button type="button" class="aiw-picker-item' + (!currentPreset ? ' is-selected' : '') + '" data-pick-user-preset="__none__">' +
+          '<span class="aiw-picker-icon"><i class="fa-regular fa-circle-user"></i></span>' +
+          '<div class="aiw-picker-text">' +
+            '<div class="aiw-picker-title">不使用 USER 预设</div>' +
+            '<div class="aiw-picker-desc">恢复普通聊天模式（仅使用默认用户身份）</div>' +
+          '</div>' +
+          '<span class="aiw-picker-check">' + (!currentPreset ? '<i class="fa-solid fa-check"></i>' : '') + '</span>' +
+        '</button>' +
+      '</div>';
+
+    var modal = showInlineModal(page, '选择 USER 角色预设', bodyHtml, '');
+    if (!modal) return;
+
+    modal.querySelector('#aiw-upp-manage').addEventListener('click', function() {
+      closeInlineModal(page);
+      openSettingsView(page, 'presets');
+    });
+
+    modal.querySelectorAll('[data-pick-user-preset]').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        var pid = btn.getAttribute('data-pick-user-preset');
+        var chosen = pid === '__none__' ? null : userPresets.find(function(p) { return p.id === pid; }) || null;
+        _state.activeUserPreset = chosen;
+        _state._userPresetManuallyChosen = true;
+        syncContextStrip(page);
+        closeInlineModal(page);
+        if (chosen) {
+          notifyToast('已选择 USER 预设：' + chosen.name);
+        } else {
+          notifyToast('已取消 USER 预设');
         }
       });
     });
@@ -20799,6 +20911,13 @@
         } else {
           _state.explicitNoPreset = true;
           _state.activePreset = null;
+        }
+        if (loaded.userPresetId || loaded.userPresetSnapshot) {
+          _state.explicitNoUserPreset = false;
+          _state.activeUserPreset = (_state.userPresets || []).find(function(p) { return p && p.id === loaded.userPresetId; }) || loaded.userPresetSnapshot || null;
+        } else {
+          _state.explicitNoUserPreset = true;
+          _state.activeUserPreset = null;
         }
         if (loaded.model) {
           _state.selectedModel = loaded.model;
@@ -22841,6 +22960,8 @@
       model: _state.activeChat.model,
       presetId: _state.activeChat.presetId,
       presetSnapshot: _state.activeChat.presetSnapshot,
+      userPresetId: _state.activeChat.userPresetId || (_state.activeUserPreset ? _state.activeUserPreset.id : ''),
+      userPresetSnapshot: _state.activeChat.userPresetSnapshot || (_state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null),
       messages: cleanMessages,
       updatedAt: Date.now()
     });
@@ -22912,6 +23033,36 @@
       }
       if (global.AiWorkspaceSettings && typeof global.AiWorkspaceSettings.refreshMemoryViewsIfOpen === 'function') {
         global.AiWorkspaceSettings.refreshMemoryViewsIfOpen();
+      }
+    });
+
+    global.addEventListener('aiw:preset-updated', async function(ev) {
+      var detail = (ev && ev.detail) || {};
+      var presetId = String(detail.presetId || '').trim();
+      var presetType = String(detail.presetType || '').trim().toLowerCase();
+      if (!presetId || !_state.activeChat || !S()) return;
+
+      try {
+        var freshChat = await S().getChat(_state.activeChat.id);
+        if (!freshChat) return;
+
+        var page = document.getElementById(PAGE_ID);
+
+        if (presetType === 'char' && freshChat.presetId === presetId) {
+          _state.activeChat.presetSnapshot = freshChat.presetSnapshot;
+          if (_state.activePreset) {
+            _state.activePreset = (_state.presets || []).find(function(p) { return p && p.id === presetId; }) || freshChat.presetSnapshot;
+          }
+          if (page) syncContextStrip(page);
+        } else if (presetType === 'user' && freshChat.userPresetId === presetId) {
+          _state.activeChat.userPresetSnapshot = freshChat.userPresetSnapshot;
+          if (_state.activeUserPreset) {
+            _state.activeUserPreset = (_state.userPresets || []).find(function(p) { return p && p.id === presetId; }) || freshChat.userPresetSnapshot;
+          }
+          if (page) syncContextStrip(page);
+        }
+      } catch (err) {
+        console.warn('[AiWorkspace] aiw:preset-updated runtime sync failed:', err);
       }
     });
   }
@@ -23622,6 +23773,7 @@
       userContent: userText,
       personalization: personalization,
       preset: preset,
+      userPresetSnapshot: (_state.activeChat && _state.activeChat.userPresetSnapshot) || _state.activeUserPreset || null,
       projectInstructions: activeProjectInstructions,
       projectDocsSnippet: activeProjectDocsSnippet,
       globalDocsSnippet: activeGlobalDocsSnippet,
@@ -23925,12 +24077,17 @@
     var preset = resolveEffectivePresetForState();
     if (!_state.activeChat) {
       var pendingProjectId = _state.activeProjectHomeId ? String(_state.activeProjectHomeId).trim() : '';
+      if (!_state._userPresetManuallyChosen) {
+        _state.activeUserPreset = resolveAutoUserPresetForPreset(preset);
+      }
       _state.activeChat = await S().createChat({
         title: '新对话',
         projectId: pendingProjectId,
         model: effective.model,
         presetId: preset ? preset.id : '',
         presetSnapshot: preset ? S().buildPresetSnapshot(preset) : null,
+        userPresetId: _state.activeUserPreset ? _state.activeUserPreset.id : '',
+        userPresetSnapshot: _state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null,
         messages: []
       });
       _state.activeChatId = _state.activeChat.id;
@@ -24138,10 +24295,14 @@
     _state.messages = [];
     _state.quotedMessage = null;
     _state.explicitNoPreset = false;
+    _state._userPresetManuallyChosen = false;
     if (!_state.general || _state.general.autoUseDefaultPreset !== false) {
       _state.activePreset = _state.defaultPreset;
     } else {
       _state.activePreset = null;
+    }
+    if (!_state._userPresetManuallyChosen) {
+      _state.activeUserPreset = resolveAutoUserPresetForPreset(_state.activePreset);
     }
     syncQuoteBarUI(page);
     await refreshEffectiveApi();
@@ -24182,6 +24343,13 @@
     page.querySelector('#aiw-ctx-preset-btn').addEventListener('click', function() {
       openPresetPickerModal(page);
     });
+
+    var userPresetBtn = page.querySelector('#aiw-ctx-user-preset-btn');
+    if (userPresetBtn) {
+      userPresetBtn.addEventListener('click', function() {
+        openUserPresetPickerModal(page);
+      });
+    }
 
     page.querySelector('#aiw-empty-api-cta').addEventListener('click', function() {
       openSettingsView(page, 'custom-api');
@@ -24501,11 +24669,18 @@
     _state.activeProjectHomeId = null;
     saveProjectHomeUiState();
     _state.activeChatId = null;
+    _state._userPresetManuallyChosen = false;
+    _state.activePreset = preset;
+    if (!_state._userPresetManuallyChosen) {
+      _state.activeUserPreset = resolveAutoUserPresetForPreset(preset);
+    }
     _state.activeChat = await S().createChat({
       title: '新对话' + (proj ? ('（' + proj.name + '）') : ''),
       projectId: projectId || '',
       presetId: preset ? preset.id : '',
       presetSnapshot: preset ? S().buildPresetSnapshot(preset) : null,
+      userPresetId: _state.activeUserPreset ? _state.activeUserPreset.id : '',
+      userPresetSnapshot: _state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null,
       messages: []
     });
     _state.activeChatId = _state.activeChat.id;

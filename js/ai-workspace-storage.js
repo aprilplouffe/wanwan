@@ -573,6 +573,8 @@
   function normalizePreset(raw, forcedId) {
     var now = Date.now();
     var id = String(forcedId || (raw && raw.id) || generatePresetId());
+    var rawCat = String((raw && (raw.category || raw.type || raw.presetType || raw.kind)) || '').trim().toLowerCase();
+    var isUser = rawCat === 'user' || (raw && raw.isUser === true);
     return {
       id: id,
       name: String((raw && raw.name) || '未命名预设').trim() || '未命名预设',
@@ -582,8 +584,13 @@
       systemPrompt: raw && raw.systemPrompt != null ? String(raw.systemPrompt) : '',
       replyStyle: String((raw && raw.replyStyle) || '温和自然'),
       detailLevel: ['精简', '适中', '详尽'].indexOf(raw && raw.detailLevel) !== -1 ? raw.detailLevel : '适中',
+      category: isUser ? 'user' : 'char',
       isDefault: !!(raw && raw.isDefault),
+      charName: raw && raw.charName != null ? String(raw.charName) : '',
+      personality: raw && raw.personality != null ? String(raw.personality) : '',
+      identity: raw && raw.identity != null ? String(raw.identity) : '',
       worldBookIds: normalizeWorldBookIdList(raw && raw.worldBookIds),
+      linkedUserPresetId: String((raw && raw.linkedUserPresetId) || '').trim(),
       createdAt: Number(raw && raw.createdAt) || now,
       updatedAt: Number(raw && raw.updatedAt) || now
     };
@@ -614,11 +621,12 @@
     await dbPutConfig(KEYS.PRESETS_INIT, true);
   }
 
-  async function listPresets() {
+  async function listPresets(type) {
     await ensureStarterPresetsInitialized();
     var ids = await dbGetConfig(KEYS.PRESET_IDS);
     if (!Array.isArray(ids)) ids = [];
-    var defaultId = await dbGetConfig(KEYS.DEFAULT_PRESET_ID);
+    var defaultCharId = await dbGetConfig(KEYS.DEFAULT_PRESET_ID);
+    var defaultUserId = await dbGetConfig('aiw_default_user_preset_id');
 
     var presets = [];
     for (var i = 0; i < ids.length; i++) {
@@ -626,13 +634,25 @@
       var item = await dbGetConfig(KEYS.PRESET_PREFIX + id);
       if (item && typeof item === 'object') {
         var norm = normalizePreset(item, id);
-        if (defaultId) {
-          norm.isDefault = norm.id === defaultId;
+        var isUsr = norm.category === 'user';
+        if (isUsr && defaultUserId) {
+          norm.isDefault = norm.id === defaultUserId;
+        } else if (!isUsr && defaultCharId) {
+          norm.isDefault = norm.id === defaultCharId;
         }
         presets.push(norm);
       }
     }
-    return presets;
+
+    var targetType = String(type || '').trim().toLowerCase();
+    if (targetType === 'user') {
+      return presets.filter(function(p) { return p.category === 'user'; });
+    } else if (targetType === 'char' || targetType === 'character') {
+      return presets.filter(function(p) { return p.category !== 'user'; });
+    } else if (targetType === 'all') {
+      return presets;
+    }
+    return presets.filter(function(p) { return p.category !== 'user'; });
   }
 
   async function getPreset(id) {
@@ -640,34 +660,55 @@
     await ensureStarterPresetsInitialized();
     var item = await dbGetConfig(KEYS.PRESET_PREFIX + id);
     if (!item || typeof item !== 'object') return null;
-    var defaultId = await dbGetConfig(KEYS.DEFAULT_PRESET_ID);
     var norm = normalizePreset(item, id);
-    if (defaultId) norm.isDefault = norm.id === defaultId;
+    var isUsr = norm.category === 'user';
+    var defaultCharId = await dbGetConfig(KEYS.DEFAULT_PRESET_ID);
+    var defaultUserId = await dbGetConfig('aiw_default_user_preset_id');
+    if (isUsr && defaultUserId) {
+      norm.isDefault = norm.id === defaultUserId;
+    } else if (!isUsr && defaultCharId) {
+      norm.isDefault = norm.id === defaultCharId;
+    }
     return norm;
   }
 
-  async function getDefaultPreset() {
-    var list = await listPresets();
+  async function getDefaultPreset(type) {
+    var targetType = String(type || '').trim().toLowerCase();
+    var isUsr = targetType === 'user';
+    var list = await listPresets(isUsr ? 'user' : 'char');
     if (!list.length) return null;
     var found = list.find(function(p) { return p.isDefault; });
-    return found || list[0];
+    if (found) return found;
+    if (isUsr) {
+      return null;
+    }
+    return list[0];
   }
 
   async function setDefaultPreset(id) {
-    var presets = await listPresets();
-    var target = presets.find(function(p) { return p.id === id; });
+    var target = await getPreset(id);
     if (!target) return null;
+    var isUsr = target.category === 'user';
 
-    for (var i = 0; i < presets.length; i++) {
-      var item = presets[i];
-      var shouldBeDefault = item.id === id;
-      if (item.isDefault !== shouldBeDefault) {
-        item.isDefault = shouldBeDefault;
-        item.updatedAt = Date.now();
-        await dbPutConfig(KEYS.PRESET_PREFIX + item.id, item);
+    var allPresets = await listPresets('all');
+    for (var i = 0; i < allPresets.length; i++) {
+      var item = allPresets[i];
+      var itemIsUsr = item.category === 'user';
+      if (itemIsUsr === isUsr) {
+        var shouldBeDefault = item.id === id;
+        if (item.isDefault !== shouldBeDefault) {
+          item.isDefault = shouldBeDefault;
+          item.updatedAt = Date.now();
+          await dbPutConfig(KEYS.PRESET_PREFIX + item.id, item);
+        }
       }
     }
-    await dbPutConfig(KEYS.DEFAULT_PRESET_ID, id);
+
+    if (isUsr) {
+      await dbPutConfig('aiw_default_user_preset_id', id);
+    } else {
+      await dbPutConfig(KEYS.DEFAULT_PRESET_ID, id);
+    }
     target.isDefault = true;
     return target;
   }
@@ -774,7 +815,8 @@
         systemPrompt: p.systemPrompt,
         replyStyle: p.replyStyle,
         detailLevel: p.detailLevel,
-        worldBookIds: p.worldBookIds
+        worldBookIds: p.worldBookIds,
+        linkedUserPresetId: p.linkedUserPresetId
       }
     }, null, 2);
   }
@@ -799,7 +841,8 @@
               systemPrompt: String(src.systemPrompt != null ? src.systemPrompt : (src.prompt || '')),
               replyStyle: String(src.replyStyle || '温和自然'),
               detailLevel: ['精简', '适中', '详尽'].indexOf(src.detailLevel) !== -1 ? src.detailLevel : '适中',
-              worldBookIds: normalizeWorldBookIdList(src.worldBookIds)
+              worldBookIds: normalizeWorldBookIdList(src.worldBookIds),
+              linkedUserPresetId: String(src.linkedUserPresetId || '').trim()
             }
           };
         }
@@ -1176,6 +1219,88 @@
     };
   }
 
+  function buildUserPresetSnapshot(preset) {
+    if (!preset || typeof preset !== 'object') return null;
+    return {
+      id: String(preset.id || ''),
+      name: String(preset.name || '未命名用户预设'),
+      avatarType: preset.avatarType === 'image' ? 'image' : 'icon',
+      avatarValue: String(preset.avatarValue || 'fa-solid fa-user'),
+      description: String(preset.description || ''),
+      systemPrompt: String(preset.systemPrompt || ''),
+      charName: String(preset.charName || ''),
+      personality: String(preset.personality || ''),
+      identity: String(preset.identity || ''),
+      worldBookIds: normalizeWorldBookIdList(preset.worldBookIds),
+      capturedAt: Number(preset.capturedAt) || Date.now()
+    };
+  }
+
+  async function syncChatsWithUpdatedPreset(updatedPreset, presetType) {
+    var result = { updated: 0, skipped: 0, failed: 0 };
+    if (!updatedPreset || typeof updatedPreset !== 'object' || !updatedPreset.id) {
+      return result;
+    }
+    var type = String(presetType || '').trim().toLowerCase();
+    if (type !== 'char' && type !== 'user') {
+      type = (updatedPreset.category === 'user' || updatedPreset.isUser) ? 'user' : 'char';
+    }
+
+    var targetId = String(updatedPreset.id).trim();
+    if (!targetId) return result;
+
+    var chats = [];
+    try {
+      chats = await listChats();
+    } catch (err) {
+      console.warn('[AiWorkspaceStorage] syncChatsWithUpdatedPreset listChats failed:', err);
+      return result;
+    }
+
+    for (var i = 0; i < chats.length; i++) {
+      var chat = chats[i];
+      if (!chat || !chat.id) continue;
+
+      var matched = false;
+      var patch = {};
+
+      if (type === 'char') {
+        if (chat.presetId === targetId) {
+          matched = true;
+          patch = {
+            id: chat.id,
+            presetSnapshot: buildPresetSnapshot(updatedPreset),
+            updatedAt: chat.updatedAt
+          };
+        }
+      } else if (type === 'user') {
+        if (chat.userPresetId === targetId) {
+          matched = true;
+          patch = {
+            id: chat.id,
+            userPresetSnapshot: buildUserPresetSnapshot(updatedPreset),
+            updatedAt: chat.updatedAt
+          };
+        }
+      }
+
+      if (matched) {
+        try {
+          await saveChat(patch);
+          result.updated++;
+        } catch (saveErr) {
+          console.warn('[AiWorkspaceStorage] syncChatsWithUpdatedPreset saveChat failed for chat ' + chat.id + ':', saveErr);
+          result.failed++;
+        }
+      } else {
+        result.skipped++;
+      }
+    }
+
+    return result;
+  }
+
+
   function generateChatTitle(firstText) {
     var clean = String(firstText || '')
       .replace(/\r?\n+/g, ' ')
@@ -1361,6 +1486,8 @@
       model: String(src.model || '').trim(),
       presetId: String(src.presetId || '').trim(),
       presetSnapshot: src.presetSnapshot ? buildPresetSnapshot(src.presetSnapshot) : null,
+      userPresetId: String(src.userPresetId || '').trim(),
+      userPresetSnapshot: src.userPresetSnapshot ? buildUserPresetSnapshot(src.userPresetSnapshot) : null,
       projectId: String(src.projectId || '').trim(),
       allowGlobalLibrary: src.allowGlobalLibrary !== false,
       branchedFromChatId: String(src.branchedFromChatId || '').trim(),
@@ -5439,6 +5566,8 @@
     getSelectedModel: getSelectedModel,
     saveSelectedModel: saveSelectedModel,
     buildPresetSnapshot: buildPresetSnapshot,
+    buildUserPresetSnapshot: buildUserPresetSnapshot,
+    syncChatsWithUpdatedPreset: syncChatsWithUpdatedPreset,
     generateChatTitle: generateChatTitle,
     generateMessageId: generateMessageId,
     listChats: listChats,

@@ -721,6 +721,27 @@
       }
     }
 
+    // 3.1. 当前对话用户设定 (USER Persona)
+    var userPreset = opts.userPresetSnapshot || opts.userPreset || null;
+    if (userPreset && typeof userPreset === 'object') {
+      var uLines = [];
+      var uName = String(userPreset.charName || userPreset.name || '').trim();
+      if (uName) uLines.push('- 用户当前扮演人物姓名：' + uName);
+      if (userPreset.personality) uLines.push('- 用户人物性格：' + String(userPreset.personality).trim());
+      if (userPreset.identity) uLines.push('- 用户人物身份：' + String(userPreset.identity).trim());
+      var uPrompt = String(userPreset.systemPrompt || '').trim();
+      if (uPrompt) uLines.push('- 详细人物设定 (User Persona)：\n' + uPrompt);
+      if (uLines.length > 0) {
+        sections.push(
+          '【当前对话用户设定（USER Persona）】\n' +
+          '以下设定定义了当前对话中「用户 (USER)」所扮演的人物身份、性格与背景资料：\n' +
+          '- 身份界定：CHAR 是 AI 自己扮演的角色与对话主体；USER 是当前与 AI 对话的用户所扮演的角色。\n' +
+          '- AI 行为准则：请根据 USER 的上述身份、性格与设定来理解用户的言行、动机及互动关系；切勿将 USER 的设定误认为 AI 自身的人设，亦严禁擅自替 USER 决定行动、发言或心理活动。\n' +
+          uLines.join('\n')
+        );
+      }
+    }
+
     // 3.2. 项目指令 (Project Instructions — 仅作用于当前项目，不可覆盖基础安全规则，严格防重复注入)
     var MAX_PROJECT_INSTRUCTIONS_CHARS = 2400;
     var projectInstructions = String(opts.projectInstructions || '').trim().slice(0, MAX_PROJECT_INSTRUCTIONS_CHARS);

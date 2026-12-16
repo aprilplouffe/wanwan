@@ -267,7 +267,7 @@
       store.getPersonalization(),
       store.getAppearance(),
       store.getGeneralSettings(),
-      store.listPresets(),
+      store.listPresets('char'),
       store.getCustomApiConfig(),
       typeof store.getMemorySettings === 'function'
         ? store.getMemorySettings(_ctx.memoryScopeProjectId || '')
@@ -316,13 +316,15 @@
             useForMemory: false,
             updatedAt: 0,
             complete: false
-          })
+          }),
+      typeof store.listPresets === 'function' ? store.listPresets('user') : Promise.resolve([])
     ]);
     _ctx.profile = results[0];
     _ctx.personalization = results[1];
     _ctx.appearance = results[2];
     _ctx.general = results[3];
     _ctx.presets = results[4];
+    _ctx.userPresets = results[results.length - 1];
     _ctx.customApi = results[5];
     _ctx.memorySettings = results[6] || _ctx.memorySettings;
     _ctx.summaryCustomPromptDraft = null;
@@ -2211,77 +2213,70 @@
   // ===== 视图 3：预设与提示词中心（列表） =====
   function renderPresetsListHtml() {
     var activeTab = (_ctx.activePresetTab === 'user') ? 'user' : 'char';
-    var list = activeTab === 'user' ? [] : (_ctx.presets || []);
-    var charCount = (_ctx.presets || []).length;
-    var userCount = 0;
+    var charList = Array.isArray(_ctx.presets) ? _ctx.presets : [];
+    var userList = Array.isArray(_ctx.userPresets) ? _ctx.userPresets : [];
+    var list = activeTab === 'user' ? userList : charList;
+    var charCount = charList.length;
+    var userCount = userList.length;
     var wbList = Array.isArray(_ctx.worldbooks) ? _ctx.worldbooks : [];
     var wbIdSet = {};
     for (var wi = 0; wi < wbList.length; wi++) {
       if (wbList[wi] && wbList[wi].id) wbIdSet[wbList[wi].id] = true;
     }
 
-    var cardsHtml = '';
-    if (activeTab === 'user') {
-      cardsHtml =
-        '<div class="aiw-pr-empty-state">' +
-          '<div class="aiw-pr-empty-icon"><i class="fa-solid fa-user-pen"></i></div>' +
-          '<div class="aiw-pr-empty-title">暂无 USER 预设</div>' +
-          '<div class="aiw-pr-empty-sub">创建与管理你在剧情对话中的自定义用户身份与视角设定</div>' +
-          '<button type="button" class="aiw-st-btn-primary" id="aiw-pr-user-empty-create"><i class="fa-solid fa-plus"></i> 新建 USER 预设</button>' +
-        '</div>';
-    } else {
-      cardsHtml = list.length
-        ? list.map(function(p) {
-            var promptLen = String(p.systemPrompt || '').length;
-            var boundIds = Array.isArray(p.worldBookIds) ? p.worldBookIds : [];
-            var validBoundCount = 0;
-            var seenWb = {};
-            for (var bi = 0; bi < boundIds.length; bi++) {
-              var bid = boundIds[bi];
-              if (bid && wbIdSet[bid] && !seenWb[bid]) {
-                seenWb[bid] = true;
-                validBoundCount++;
-              }
+    var cardsHtml = list.length
+      ? list.map(function(p) {
+          var promptLen = String(p.systemPrompt || '').length;
+          var boundIds = Array.isArray(p.worldBookIds) ? p.worldBookIds : [];
+          var validBoundCount = 0;
+          var seenWb = {};
+          for (var bi = 0; bi < boundIds.length; bi++) {
+            var bid = boundIds[bi];
+            if (bid && wbIdSet[bid] && !seenWb[bid]) {
+              seenWb[bid] = true;
+              validBoundCount++;
             }
-            return (
-              '<div class="aiw-preset-card' + (p.isDefault ? ' is-default' : '') + '" data-preset-card="' + escapeHtml(p.id) + '">' +
-                '<div class="aiw-preset-top">' +
-                  formatPresetAvatarHtml(p, '') +
-                  '<div class="aiw-preset-meta">' +
-                    '<div class="aiw-preset-title-row">' +
-                      '<span class="aiw-preset-name">' + escapeHtml(p.name) + '</span>' +
-                      (p.isDefault ? '<span class="aiw-preset-default-badge">默认</span>' : '') +
-                    '</div>' +
-                    '<div class="aiw-preset-desc">' + escapeHtml(p.description || '暂无预设描述') + '</div>' +
+          }
+          return (
+            '<div class="aiw-preset-card' + (p.isDefault ? ' is-default' : '') + '" data-preset-card="' + escapeHtml(p.id) + '">' +
+              '<div class="aiw-preset-top">' +
+                formatPresetAvatarHtml(p, '') +
+                '<div class="aiw-preset-meta">' +
+                  '<div class="aiw-preset-title-row">' +
+                    '<span class="aiw-preset-name">' + escapeHtml(p.name) + '</span>' +
+                    (p.isDefault ? '<span class="aiw-preset-default-badge">默认</span>' : '') +
                   '</div>' +
+                  '<div class="aiw-preset-desc">' + escapeHtml(p.description || '暂无预设描述') + '</div>' +
                 '</div>' +
-                '<div class="aiw-preset-tags">' +
-                  '<span class="aiw-preset-tag">风格：' + escapeHtml(p.replyStyle || '温和自然') + '</span>' +
-                  '<span class="aiw-preset-tag">详略：' + escapeHtml(p.detailLevel || '适中') + '</span>' +
-                  '<span class="aiw-preset-tag">提示词：' + promptLen + ' 字</span>' +
-                  (validBoundCount > 0 ? '<span class="aiw-preset-tag is-wb-bound-tag"><i class="fa-solid fa-book-open"></i> 绑定世界书：' + validBoundCount + ' 本</span>' : '') +
-                '</div>' +
-                '<div class="aiw-preset-actions">' +
-                  '<button type="button" class="aiw-preset-act" data-pr-act="edit" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-regular fa-pen-to-square"></i> 编辑</button>' +
-                  '<button type="button" class="aiw-preset-act' + (p.isDefault ? ' is-active' : '') + '" data-pr-act="default" data-pr-id="' + escapeHtml(p.id) + '">' +
-                    '<i class="fa-solid fa-star"></i> ' + (p.isDefault ? '已设为默认' : '设为默认') +
-                  '</button>' +
-                  '<button type="button" class="aiw-preset-act" data-pr-act="duplicate" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-regular fa-copy"></i> 复制</button>' +
-                  '<button type="button" class="aiw-preset-act" data-pr-act="export" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-solid fa-arrow-up-from-bracket"></i> 导出</button>' +
-                  '<button type="button" class="aiw-preset-act is-danger" data-pr-act="delete" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-regular fa-trash-can"></i> 删除</button>' +
-                '</div>' +
-              '</div>'
-            );
-          }).join('')
-        : (
-          '<div class="aiw-preset-empty">' +
-            '<div class="aiw-preset-empty-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>' +
-            '<div class="aiw-preset-empty-title">还没有角色预设</div>' +
-            '<div class="aiw-preset-empty-sub">创建不同性格与分工的 AI 角色，或从文件/文本导入提示词</div>' +
-            '<button type="button" class="aiw-st-btn-primary" id="aiw-pr-empty-create">新建第一个角色预设</button>' +
-          '</div>'
-        );
-    }
+              '</div>' +
+              '<div class="aiw-preset-tags">' +
+                (activeTab === 'char' ? ('<span class="aiw-preset-tag">风格：' + escapeHtml(p.replyStyle || '温和自然') + '</span>' +
+                '<span class="aiw-preset-tag">详略：' + escapeHtml(p.detailLevel || '适中') + '</span>') : '') +
+                (activeTab === 'user' && p.charName ? ('<span class="aiw-preset-tag">姓名：' + escapeHtml(p.charName) + '</span>') : '') +
+                (activeTab === 'user' && p.identity ? ('<span class="aiw-preset-tag">身份：' + escapeHtml(p.identity) + '</span>') : '') +
+                '<span class="aiw-preset-tag">设定：' + promptLen + ' 字</span>' +
+                (validBoundCount > 0 ? '<span class="aiw-preset-tag is-wb-bound-tag"><i class="fa-solid fa-book-open"></i> 绑定世界书：' + validBoundCount + ' 本</span>' : '') +
+              '</div>' +
+              '<div class="aiw-preset-actions">' +
+                '<button type="button" class="aiw-preset-act" data-pr-act="edit" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-regular fa-pen-to-square"></i> 编辑</button>' +
+                '<button type="button" class="aiw-preset-act' + (p.isDefault ? ' is-active' : '') + '" data-pr-act="default" data-pr-id="' + escapeHtml(p.id) + '">' +
+                  '<i class="fa-solid fa-star"></i> ' + (p.isDefault ? '已设为默认' : '设为默认') +
+                '</button>' +
+                '<button type="button" class="aiw-preset-act" data-pr-act="duplicate" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-regular fa-copy"></i> 复制</button>' +
+                '<button type="button" class="aiw-preset-act" data-pr-act="export" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-solid fa-arrow-up-from-bracket"></i> 导出</button>' +
+                '<button type="button" class="aiw-preset-act is-danger" data-pr-act="delete" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-regular fa-trash-can"></i> 删除</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('')
+      : (
+        '<div class="aiw-preset-empty">' +
+          '<div class="aiw-preset-empty-icon"><i class="fa-solid ' + (activeTab === 'user' ? 'fa-user-pen' : 'fa-wand-magic-sparkles') + '"></i></div>' +
+          '<div class="aiw-preset-empty-title">' + (activeTab === 'user' ? '还没有 USER 预设' : '还没有角色预设') + '</div>' +
+          '<div class="aiw-preset-empty-sub">' + (activeTab === 'user' ? '创建与管理你在剧情对话中的自定义用户身份与视角设定' : '创建不同性格与分工的 AI 角色，或从文件/文本导入提示词') + '</div>' +
+          '<button type="button" class="aiw-st-btn-primary" id="' + (activeTab === 'user' ? 'aiw-pr-user-empty-create' : 'aiw-pr-empty-create') + '">' + (activeTab === 'user' ? '新建第一个 USER 预设' : '新建第一个角色预设') + '</button>' +
+        '</div>'
+      );
 
     var countText = activeTab === 'user' ? ('共 ' + userCount + ' 个 USER 预设') : ('共 ' + charCount + ' 个角色预设（独立持久化）');
     var newButtonText = activeTab === 'user' ? '<i class="fa-solid fa-plus"></i> 新建 USER' : '<i class="fa-solid fa-plus"></i> 新建';
@@ -2427,6 +2422,10 @@
       systemPrompt: '',
       replyStyle: '温和自然',
       detailLevel: '适中',
+      charName: '',
+      personality: '',
+      identity: '',
+      linkedUserPresetId: '',
       isDefault: (_ctx.presets || []).length === 0,
       worldBookIds: []
     }, initialData || {});
@@ -2438,7 +2437,12 @@
   function openEditPresetEditor(preset) {
     if (!preset) return;
     _ctx.editingPresetId = preset.id;
-    _ctx.editorDraft = Object.assign({}, preset, {
+    _ctx.editorDraft = Object.assign({
+      charName: '',
+      personality: '',
+      identity: '',
+      linkedUserPresetId: ''
+    }, preset, {
       worldBookIds: filterValidWorldBookIds(preset.worldBookIds)
     });
     pushView('preset-editor');
@@ -2629,6 +2633,15 @@
       return '<button type="button" class="aiw-seg-btn' + active + '" data-pe-detail="' + escapeHtml(opt) + '">' + escapeHtml(opt) + '</button>';
     }).join('');
 
+    var userPresetsList = Array.isArray(_ctx.userPresets) ? _ctx.userPresets : [];
+    var currentLinkedId = String(d.linkedUserPresetId || '').trim();
+    var linkedExists = !currentLinkedId || userPresetsList.some(function(up) { return up.id === currentLinkedId; });
+    var effectiveLinkedId = linkedExists ? currentLinkedId : '';
+    var userOptsHtml = '<option value="">不关联 USER 预设（默认）</option>' + userPresetsList.map(function(up) {
+      var selected = up.id === effectiveLinkedId ? ' selected' : '';
+      return '<option value="' + escapeHtml(up.id) + '"' + selected + '>' + escapeHtml(up.name) + '</option>';
+    }).join('');
+
     var isUserEditor = _ctx.activePresetTab === 'user';
     var pageTitle = isUserEditor ? (isEdit ? '编辑用户预设' : '新建用户预设') : (isEdit ? '编辑角色预设' : '新建角色预设');
     var saveButtonText = isUserEditor ? (isEdit ? '保存修改' : '创建并保存用户预设') : (isEdit ? '保存修改' : '创建并保存角色预设');
@@ -2661,19 +2674,34 @@
           '<input type="text" class="aiw-field-input" id="aiw-pe-desc" maxlength="100" value="' + escapeHtml(d.description || '') + '" placeholder="简短说明这个 AI 角色的定位与擅长领域">' +
         '</div>' +
 
-        '<div class="aiw-st-group-title">回复行为配置</div>' +
+        '<div class="aiw-st-group-title">' + (isUserEditor ? '用户预设配置' : '回复行为配置') + '</div>' +
         '<div class="aiw-st-card aiw-st-pad">' +
-          '<label class="aiw-field-label">回复风格</label>' +
-          '<div class="aiw-chip-grid" id="aiw-pe-style-group">' + styleChips + '</div>' +
-          '<input type="text" class="aiw-field-input" id="aiw-pe-style-input" style="margin-top:8px;" maxlength="20" value="' + escapeHtml(d.replyStyle || '温和自然') + '" placeholder="也可自定义输入回复风格">' +
+          (!isUserEditor ? (
+            '<label class="aiw-field-label">回复风格</label>' +
+            '<div class="aiw-chip-grid" id="aiw-pe-style-group">' + styleChips + '</div>' +
+            '<input type="text" class="aiw-field-input" id="aiw-pe-style-input" style="margin-top:8px;" maxlength="20" value="' + escapeHtml(d.replyStyle || '温和自然') + '" placeholder="也可自定义输入回复风格">' +
 
-          '<label class="aiw-field-label" style="margin-top:14px;">回复详细程度</label>' +
-          '<div class="aiw-seg-control" id="aiw-pe-detail-group">' + detailSegs + '</div>' +
+            '<label class="aiw-field-label" style="margin-top:14px;">回复详细程度</label>' +
+            '<div class="aiw-seg-control" id="aiw-pe-detail-group">' + detailSegs + '</div>' +
+
+            '<label class="aiw-field-label" style="margin-top:14px;" for="aiw-pe-linked-user">关联 USER 预设</label>' +
+            '<div class="aiw-field-sub" style="font-size:12px; color:var(--aiw-text-muted); margin-bottom:6px;">选择与当前 CHAR 搭配的用户人物，创建聊天时可自动使用。</div>' +
+            '<select class="aiw-field-input" id="aiw-pe-linked-user">' + userOptsHtml + '</select>'
+          ) : (
+            '<label class="aiw-field-label" for="aiw-pe-char-name">角色姓名</label>' +
+            '<input type="text" class="aiw-field-input" id="aiw-pe-char-name" maxlength="40" value="' + escapeHtml(d.charName || '') + '" placeholder="请输入人物姓名">' +
+
+            '<label class="aiw-field-label" for="aiw-pe-personality" style="margin-top:12px;">性格</label>' +
+            '<input type="text" class="aiw-field-input" id="aiw-pe-personality" maxlength="100" value="' + escapeHtml(d.personality || '') + '" placeholder="例如温柔、慢热、独立">' +
+
+            '<label class="aiw-field-label" for="aiw-pe-identity" style="margin-top:12px;">身份</label>' +
+            '<input type="text" class="aiw-field-input" id="aiw-pe-identity" maxlength="100" value="' + escapeHtml(d.identity || '') + '" placeholder="例如学生、设计师、豪门千金">'
+          )) +
 
           '<div class="aiw-st-row aiw-st-row-static" style="padding:14px 0 2px; border-top:1px solid var(--aiw-border); margin-top:14px;">' +
             '<div class="aiw-st-row-col">' +
               '<div class="aiw-st-row-label">设为默认预设</div>' +
-              '<div class="aiw-st-row-desc">新建对话时优先使用的默认角色</div>' +
+              '<div class="aiw-st-row-desc">' + (isUserEditor ? '新建对话时优先使用的用户角色' : '新建对话时优先使用的默认角色') + '</div>' +
             '</div>' +
             '<label class="aiw-switch">' +
               '<input type="checkbox" id="aiw-pe-default"' + (d.isDefault ? ' checked' : '') + '>' +
@@ -2697,10 +2725,10 @@
           wbChecklistHtml +
         '</div>' +
 
-        '<div class="aiw-st-group-title">系统提示词（System Prompt）</div>' +
+        '<div class="aiw-st-group-title">' + (isUserEditor ? '详细人物设定（User Persona）' : '系统提示词（System Prompt）') + '</div>' +
         '<div class="aiw-st-card aiw-st-pad">' +
           '<div class="aiw-field-head">' +
-            '<span class="aiw-field-label" style="margin:0;">提示词编辑器（支持长文本）</span>' +
+            '<span class="aiw-field-label" style="margin:0;">' + (isUserEditor ? '人物设定编辑器（支持长文本）' : '提示词编辑器（支持长文本）') + '</span>' +
             '<span class="aiw-char-meta" id="aiw-pe-char-count">' + promptText.length + ' 字符</span>' +
           '</div>' +
 
@@ -2712,7 +2740,7 @@
             '<button type="button" class="aiw-ed-tool-btn is-danger" id="aiw-pe-clear"><i class="fa-solid fa-eraser"></i> 清空</button>' +
           '</div>' +
 
-          '<textarea class="aiw-field-textarea aiw-prompt-textarea" id="aiw-pe-prompt" rows="9" placeholder="在这里编写 System Prompt，定义角色背景、思考方式、输出结构与约束规则...">' + escapeHtml(promptText) + '</textarea>' +
+          '<textarea class="aiw-field-textarea aiw-prompt-textarea" id="aiw-pe-prompt" rows="9" placeholder="' + escapeHtml(isUserEditor ? '在这里填写你所扮演的人物设定，例如年龄、外貌、性格细节、成长经历、生活习惯、喜好、人物关系及其他补充设定……' : '在这里编写 System Prompt，定义角色背景、思考方式、输出结构与约束规则...') + '">' + escapeHtml(promptText) + '</textarea>' +
         '</div>' +
 
         '<div class="aiw-st-bottom-bar">' +
@@ -2750,6 +2778,9 @@
     var defaultToggle = layer.querySelector('#aiw-pe-default');
     var promptTa = layer.querySelector('#aiw-pe-prompt');
     var charCountEl = layer.querySelector('#aiw-pe-char-count');
+    var charNameInput = layer.querySelector('#aiw-pe-char-name');
+    var personalityInput = layer.querySelector('#aiw-pe-personality');
+    var identityInput = layer.querySelector('#aiw-pe-identity');
 
     function syncAvatarPreview() {
       previewWrap.innerHTML = formatPresetAvatarHtml(draft, 'is-lg');
@@ -2799,19 +2830,21 @@
       btn.addEventListener('click', function() {
         var val = btn.getAttribute('data-pe-style');
         draft.replyStyle = val;
-        styleInput.value = val;
+        if (styleInput) styleInput.value = val;
         layer.querySelectorAll('[data-pe-style]').forEach(function(b) {
           b.classList.toggle('active', b === btn);
         });
       });
     });
 
-    styleInput.addEventListener('input', function() {
-      draft.replyStyle = styleInput.value;
-      layer.querySelectorAll('[data-pe-style]').forEach(function(b) {
-        b.classList.toggle('active', b.getAttribute('data-pe-style') === styleInput.value.trim());
+    if (styleInput) {
+      styleInput.addEventListener('input', function() {
+        draft.replyStyle = styleInput.value;
+        layer.querySelectorAll('[data-pe-style]').forEach(function(b) {
+          b.classList.toggle('active', b.getAttribute('data-pe-style') === styleInput.value.trim());
+        });
       });
-    });
+    }
 
     layer.querySelectorAll('[data-pe-detail]').forEach(function(btn) {
       btn.addEventListener('click', function() {
@@ -2955,21 +2988,49 @@
         return;
       }
 
+      var linkedUserSelect = layer.querySelector('#aiw-pe-linked-user');
       var payload = {
         name: nameVal,
         avatarType: draft.avatarType,
         avatarValue: draft.avatarValue,
         description: descInput.value.trim(),
-        replyStyle: styleInput.value.trim() || '温和自然',
+        replyStyle: styleInput ? (styleInput.value.trim() || '温和自然') : (draft.replyStyle || '温和自然'),
         detailLevel: draft.detailLevel || '适中',
+        charName: charNameInput ? charNameInput.value.trim() : (draft.charName || ''),
+        personality: personalityInput ? personalityInput.value.trim() : (draft.personality || ''),
+        identity: identityInput ? identityInput.value.trim() : (draft.identity || ''),
+        linkedUserPresetId: linkedUserSelect ? linkedUserSelect.value.trim() : (draft.linkedUserPresetId || ''),
         isDefault: !!(defaultToggle && defaultToggle.checked),
         systemPrompt: promptTa.value,
         worldBookIds: filterValidWorldBookIds(draft.worldBookIds)
       };
 
       if (_ctx.editingPresetId) {
-        await S().updatePreset(_ctx.editingPresetId, payload);
-        notifyToast('预设「' + nameVal + '」已更新保存');
+        var updated = await S().updatePreset(_ctx.editingPresetId, payload);
+        var freshPreset = updated || (typeof S().getPreset === 'function' ? await S().getPreset(_ctx.editingPresetId) : null);
+        if (freshPreset && S() && typeof S().syncChatsWithUpdatedPreset === 'function') {
+          var pType = freshPreset.category === 'user' ? 'user' : (_ctx.activePresetTab === 'user' ? 'user' : 'char');
+          try {
+            var syncRes = await S().syncChatsWithUpdatedPreset(freshPreset, pType);
+            if (global.dispatchEvent) {
+              global.dispatchEvent(new CustomEvent('aiw:preset-updated', {
+                detail: { presetId: freshPreset.id, presetType: pType }
+              }));
+            }
+            if (syncRes && syncRes.updated > 0) {
+              notifyToast('预设「' + nameVal + '」已更新保存，并同步更新了 ' + syncRes.updated + ' 个聊天');
+            } else if (syncRes && syncRes.failed > 0) {
+              notifyToast('预设「' + nameVal + '」已更新保存（部分聊天同步失败: ' + syncRes.failed + '）');
+            } else {
+              notifyToast('预设「' + nameVal + '」已更新保存');
+            }
+          } catch (syncErr) {
+            console.warn('[AiWorkspaceSettings] sync chats after update preset error:', syncErr);
+            notifyToast('预设「' + nameVal + '」已更新保存');
+          }
+        } else {
+          notifyToast('预设「' + nameVal + '」已更新保存');
+        }
       } else {
         await S().createPreset(payload);
         notifyToast('已创建预设「' + nameVal + '」');
