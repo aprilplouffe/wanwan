@@ -6205,7 +6205,16 @@
     var appearanceConfig = normalizeLocalDreamAppearanceConfig(src.appearanceConfig);
     var dreamPresetId = String(src.dreamPresetId || '').trim() || BUILTIN_DREAM_NARRATIVE_PRESET_ID;
 
-    return {
+    var hasUserPresetIdField = Object.prototype.hasOwnProperty.call(src, 'userPresetId') && src.userPresetId !== undefined;
+    var hasUserPresetSnapshotField = Object.prototype.hasOwnProperty.call(src, 'userPresetSnapshot') && src.userPresetSnapshot !== undefined;
+    var normalizedUserPresetSnapshot = (hasUserPresetSnapshotField && src.userPresetSnapshot && typeof src.userPresetSnapshot === 'object')
+      ? buildUserPresetSnapshot(src.userPresetSnapshot)
+      : null;
+    var normalizedUserPresetId = hasUserPresetIdField
+      ? String(src.userPresetId || '').trim()
+      : (normalizedUserPresetSnapshot && normalizedUserPresetSnapshot.id ? String(normalizedUserPresetSnapshot.id).trim() : '');
+
+    var record = {
       id: id,
       storyNumber: storyNumber,
       sourcePresetId: sourcePresetId,
@@ -6232,6 +6241,13 @@
       createdAt: Number(src.createdAt) || now,
       updatedAt: Number(src.updatedAt) || now
     };
+    if (hasUserPresetIdField || normalizedUserPresetSnapshot) {
+      record.userPresetId = normalizedUserPresetId;
+    }
+    if (hasUserPresetSnapshotField || normalizedUserPresetSnapshot) {
+      record.userPresetSnapshot = normalizedUserPresetSnapshot;
+    }
+    return record;
   }
 
   async function listDreamStoryIds() {

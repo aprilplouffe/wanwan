@@ -4054,7 +4054,17 @@
       var activePresetSnapshot = storySession.presetSnapshot || storySession.preset || null;
       var sourcePresetId = storySession.sourcePresetId || storySession.presetId || (activePresetSnapshot && activePresetSnapshot.id) || '';
       var roleName = storySession.roleName || (activePresetSnapshot && activePresetSnapshot.name) || storySession.chatTitle || '未命名角色';
-      var saved = await S().saveDreamStory({
+      var hasUserPresetId = Object.prototype.hasOwnProperty.call(storySession, 'userPresetId') && storySession.userPresetId !== undefined;
+      var hasUserPresetSnapshot = Object.prototype.hasOwnProperty.call(storySession, 'userPresetSnapshot') && storySession.userPresetSnapshot !== undefined;
+      var cleanUserPresetSnapshot = (hasUserPresetSnapshot && storySession.userPresetSnapshot && typeof storySession.userPresetSnapshot === 'object')
+        ? ((S() && typeof S().buildUserPresetSnapshot === 'function')
+          ? S().buildUserPresetSnapshot(storySession.userPresetSnapshot)
+          : storySession.userPresetSnapshot)
+        : null;
+      var cleanUserPresetId = hasUserPresetId
+        ? String(storySession.userPresetId || '').trim()
+        : (cleanUserPresetSnapshot && cleanUserPresetSnapshot.id ? String(cleanUserPresetSnapshot.id).trim() : '');
+      var savePayload = {
         id: storySession.id || '',
         sourcePresetId: sourcePresetId,
         presetId: sourcePresetId,
@@ -4076,9 +4086,22 @@
         longTermMemories: cleanLongTermMemories,
         permanentMemories: cleanPermanentMemories,
         createdAt: storySession.createdAt || Date.now()
-      });
+      };
+      if (hasUserPresetId || cleanUserPresetSnapshot) {
+        savePayload.userPresetId = cleanUserPresetId;
+      }
+      if (hasUserPresetSnapshot || cleanUserPresetSnapshot) {
+        savePayload.userPresetSnapshot = cleanUserPresetSnapshot;
+      }
+      var saved = await S().saveDreamStory(savePayload);
       if (saved && saved.id) {
         storySession.id = saved.id;
+        if (Object.prototype.hasOwnProperty.call(saved, 'userPresetId')) {
+          storySession.userPresetId = saved.userPresetId;
+        }
+        if (Object.prototype.hasOwnProperty.call(saved, 'userPresetSnapshot')) {
+          storySession.userPresetSnapshot = saved.userPresetSnapshot;
+        }
         if (saved.storyNumber) {
           storySession.storyNumber = saved.storyNumber;
         }
@@ -4135,6 +4158,43 @@
     if (storySession.presetSnapshot && !storySession.roleName && storySession.presetSnapshot.name) {
       storySession.roleName = String(storySession.presetSnapshot.name).trim();
     }
+
+    var hasUserPresetId = Object.prototype.hasOwnProperty.call(storySession, 'userPresetId') && storySession.userPresetId !== undefined;
+    var hasUserPresetSnapshot = Object.prototype.hasOwnProperty.call(storySession, 'userPresetSnapshot') && storySession.userPresetSnapshot !== undefined;
+    var rawUserSnapshot = (hasUserPresetSnapshot && storySession.userPresetSnapshot && typeof storySession.userPresetSnapshot === 'object')
+      ? storySession.userPresetSnapshot
+      : null;
+
+    if (rawUserSnapshot) {
+      var normalizedUserSnap = (S() && typeof S().buildUserPresetSnapshot === 'function')
+        ? S().buildUserPresetSnapshot(rawUserSnapshot)
+        : rawUserSnapshot;
+      storySession.userPresetSnapshot = normalizedUserSnap;
+      if (!storySession.userPresetId && normalizedUserSnap && normalizedUserSnap.id) {
+        storySession.userPresetId = String(normalizedUserSnap.id).trim();
+      } else if (hasUserPresetId) {
+        storySession.userPresetId = String(storySession.userPresetId || '').trim();
+      }
+    } else {
+      var uid = hasUserPresetId ? String(storySession.userPresetId || '').trim() : '';
+      if (hasUserPresetId) {
+        storySession.userPresetId = uid;
+      }
+      if (hasUserPresetSnapshot && !storySession.userPresetSnapshot) {
+        storySession.userPresetSnapshot = null;
+      }
+      if (uid && S() && typeof S().getPreset === 'function') {
+        try {
+          var foundUserPreset = await S().getPreset(uid);
+          if (foundUserPreset && (foundUserPreset.category === 'user' || foundUserPreset.isUser === true)) {
+            storySession.userPresetSnapshot = (typeof S().buildUserPresetSnapshot === 'function')
+              ? S().buildUserPresetSnapshot(foundUserPreset)
+              : null;
+          }
+        } catch (_) {}
+      }
+    }
+
     return storySession;
   }
 
