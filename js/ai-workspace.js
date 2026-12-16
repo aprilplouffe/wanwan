@@ -455,8 +455,9 @@
     return _state.defaultPreset || (_state.presets && _state.presets[0]) || null;
   }
 
-  function resolveAutoUserPresetForPreset(charPreset) {
-    if (_state.explicitNoUserPreset) return null;
+  function resolveAutoUserPresetForPreset(charPreset, options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    if (!opts.ignoreExplicitNoUser && _state.explicitNoUserPreset) return null;
     if (charPreset && charPreset.linkedUserPresetId && Array.isArray(_state.userPresets)) {
       var linked = _state.userPresets.find(function(up) { return up && up.id === charPreset.linkedUserPresetId; });
       if (linked) return linked;
@@ -837,6 +838,7 @@
 
   var _dreamDraft = {
     selectedPresetId: '',
+    selectedUserPresetId: '',
     ifStorySetting: ''
   };
 
@@ -3842,8 +3844,19 @@
         if (Array.isArray(presets)) {
           _state.presets = presets.slice();
         }
+        try {
+          var latestUserPresets = await S().listPresets('user');
+          if (Array.isArray(latestUserPresets)) {
+            _state.userPresets = latestUserPresets.slice();
+          }
+        } catch (_) {}
       } else if (Array.isArray(_state.presets)) {
         presets = _state.presets.slice();
+      }
+      if (S() && typeof S().getDefaultPreset === 'function') {
+        try {
+          _state.defaultUserPreset = await S().getDefaultPreset('user');
+        } catch (_) {}
       }
     } catch (_) {
       presets = Array.isArray(_state.presets) ? _state.presets.slice() : [];
@@ -3858,6 +3871,11 @@
         || presets[0];
       _dreamDraft.selectedPresetId = defaultMatch ? defaultMatch.id : presets[0].id;
     }
+    var initialCharPreset = presets.find(function(p) { return p && p.id === _dreamDraft.selectedPresetId; }) || null;
+    var initialAutoUser = initialCharPreset
+      ? resolveAutoUserPresetForPreset(initialCharPreset, { ignoreExplicitNoUser: true })
+      : null;
+    _dreamDraft.selectedUserPresetId = initialAutoUser && initialAutoUser.id ? String(initialAutoUser.id).trim() : '';
 
     var presetListHtml = '';
     if (presets.length === 0) {
@@ -3940,6 +3958,11 @@
       btn.addEventListener('click', function() {
         var pid = btn.getAttribute('data-dream-preset-id') || '';
         _dreamDraft.selectedPresetId = pid;
+        var nextCharPreset = presets.find(function(p) { return p && p.id === pid; }) || null;
+        var nextAutoUser = nextCharPreset
+          ? resolveAutoUserPresetForPreset(nextCharPreset, { ignoreExplicitNoUser: true })
+          : null;
+        _dreamDraft.selectedUserPresetId = nextAutoUser && nextAutoUser.id ? String(nextAutoUser.id).trim() : '';
         roleButtons.forEach(function(itemBtn) {
           var matched = itemBtn.getAttribute('data-dream-preset-id') === pid;
           itemBtn.classList.toggle('is-selected', matched);
@@ -3966,6 +3989,15 @@
           return;
         }
         var info = resolveDreamPresetRoleInfo(chosenPreset);
+        var autoUserPreset = resolveAutoUserPresetForPreset(chosenPreset, { ignoreExplicitNoUser: true });
+        var resolvedUserPresetId = autoUserPreset && autoUserPreset.id ? String(autoUserPreset.id).trim() : '';
+        var resolvedUserPresetSnapshot = (autoUserPreset && S() && typeof S().buildUserPresetSnapshot === 'function')
+          ? S().buildUserPresetSnapshot(autoUserPreset)
+          : null;
+        if (!resolvedUserPresetId || !resolvedUserPresetSnapshot) {
+          resolvedUserPresetId = '';
+          resolvedUserPresetSnapshot = null;
+        }
         var rawIfText = String(_dreamDraft.ifStorySetting || '').trim();
         var firstLine = rawIfText.split(/\r?\n/)[0].trim();
         var storyTitle = firstLine
@@ -3975,6 +4007,8 @@
           id: '',
           sourcePresetId: info.presetId,
           presetId: info.presetId,
+          userPresetId: resolvedUserPresetId,
+          userPresetSnapshot: resolvedUserPresetSnapshot,
           sourceChatId: '',
           chatId: '',
           chatTitle: info.roleName,
@@ -3998,6 +4032,7 @@
           abortController: null
         };
         await persistDreamStorySession(newSession);
+        _dreamDraft.selectedUserPresetId = '';
         _dreamDraft.ifStorySetting = '';
         openDreamStoryChatPage(page, newSession);
       });
