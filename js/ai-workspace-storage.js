@@ -785,16 +785,39 @@
     var idx = ids.indexOf(id);
     if (idx === -1) return false;
 
+    var targetPreset = null;
+    try {
+      targetPreset = await getPreset(id);
+    } catch (_) {
+      targetPreset = null;
+    }
+    var targetIsUser = !!(targetPreset && targetPreset.category === 'user');
+
     ids.splice(idx, 1);
     await dbDeleteConfig(KEYS.PRESET_PREFIX + id);
     await dbPutConfig(KEYS.PRESET_IDS, ids);
 
-    var currentDef = await dbGetConfig(KEYS.DEFAULT_PRESET_ID);
-    if (currentDef === id) {
-      if (ids.length > 0) {
-        await setDefaultPreset(ids[0]);
-      } else {
-        await dbPutConfig(KEYS.DEFAULT_PRESET_ID, '');
+    var currentDefChar = await dbGetConfig(KEYS.DEFAULT_PRESET_ID);
+    var currentDefUser = await dbGetConfig('aiw_default_user_preset_id');
+
+    if (targetIsUser || currentDefUser === id) {
+      if (currentDefUser === id) {
+        var remainingUsers = await listPresets('user');
+        if (remainingUsers.length > 0) {
+          await setDefaultPreset(remainingUsers[0].id);
+        } else {
+          await dbPutConfig('aiw_default_user_preset_id', '');
+        }
+      }
+    }
+    if (!targetIsUser || currentDefChar === id) {
+      if (currentDefChar === id) {
+        var remainingChars = await listPresets('char');
+        if (remainingChars.length > 0) {
+          await setDefaultPreset(remainingChars[0].id);
+        } else {
+          await dbPutConfig(KEYS.DEFAULT_PRESET_ID, '');
+        }
       }
     }
     return true;

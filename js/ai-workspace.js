@@ -20266,6 +20266,7 @@
       _state.explicitNoPreset = true;
       _state.activePreset = null;
     }
+    _state._userPresetManuallyChosen = false;
     if (loaded.userPresetId || loaded.userPresetSnapshot) {
       _state.explicitNoUserPreset = false;
       _state.activeUserPreset = (_state.userPresets || []).find(function(p) { return p && p.id === loaded.userPresetId; }) || loaded.userPresetSnapshot || null;
@@ -20653,11 +20654,31 @@
     });
 
     modal.querySelectorAll('[data-pick-user-preset]').forEach(function(btn) {
-      btn.addEventListener('click', function() {
+      btn.addEventListener('click', async function() {
         var pid = btn.getAttribute('data-pick-user-preset');
-        var chosen = pid === '__none__' ? null : userPresets.find(function(p) { return p.id === pid; }) || null;
+        var isExplicitNone = (pid === '__none__');
+        var chosen = isExplicitNone ? null : userPresets.find(function(p) { return p.id === pid; }) || null;
         _state.activeUserPreset = chosen;
         _state._userPresetManuallyChosen = true;
+        _state.explicitNoUserPreset = isExplicitNone || !chosen;
+
+        if (_state.activeChat && S()) {
+          var nextUserPresetId = chosen ? String(chosen.id || '').trim() : '';
+          var nextUserPresetSnapshot = (chosen && typeof S().buildUserPresetSnapshot === 'function')
+            ? S().buildUserPresetSnapshot(chosen)
+            : null;
+          _state.activeChat.userPresetId = nextUserPresetId;
+          _state.activeChat.userPresetSnapshot = nextUserPresetSnapshot;
+          try {
+            _state.activeChat = await S().saveChat({
+              id: _state.activeChat.id,
+              userPresetId: nextUserPresetId,
+              userPresetSnapshot: nextUserPresetSnapshot,
+              updatedAt: Date.now()
+            });
+          } catch (_) {}
+        }
+
         syncContextStrip(page);
         closeInlineModal(page);
         if (chosen) {
@@ -21070,6 +21091,7 @@
           _state.explicitNoPreset = true;
           _state.activePreset = null;
         }
+        _state._userPresetManuallyChosen = false;
         if (loaded.userPresetId || loaded.userPresetSnapshot) {
           _state.explicitNoUserPreset = false;
           _state.activeUserPreset = (_state.userPresets || []).find(function(p) { return p && p.id === loaded.userPresetId; }) || loaded.userPresetSnapshot || null;
@@ -22913,6 +22935,8 @@
     _state.messages = [];
     _state.quotedMessage = null;
     _state.explicitNoPreset = false;
+    _state.explicitNoUserPreset = false;
+    _state._userPresetManuallyChosen = false;
 
     var preset = null;
     if (proj.defaultPresetId && S()) {
@@ -23118,8 +23142,20 @@
       model: _state.activeChat.model,
       presetId: _state.activeChat.presetId,
       presetSnapshot: _state.activeChat.presetSnapshot,
-      userPresetId: _state.activeChat.userPresetId || (_state.activeUserPreset ? _state.activeUserPreset.id : ''),
-      userPresetSnapshot: _state.activeChat.userPresetSnapshot || (_state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null),
+      userPresetId: _state.explicitNoUserPreset
+        ? ''
+        : (_state._userPresetManuallyChosen
+          ? (_state.activeUserPreset ? _state.activeUserPreset.id : '')
+          : (Object.prototype.hasOwnProperty.call(_state.activeChat, 'userPresetId')
+            ? String(_state.activeChat.userPresetId || '').trim()
+            : (_state.activeUserPreset ? _state.activeUserPreset.id : ''))),
+      userPresetSnapshot: _state.explicitNoUserPreset
+        ? null
+        : (_state._userPresetManuallyChosen
+          ? (_state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null)
+          : (Object.prototype.hasOwnProperty.call(_state.activeChat, 'userPresetSnapshot')
+            ? _state.activeChat.userPresetSnapshot
+            : (_state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null))),
       messages: cleanMessages,
       updatedAt: Date.now()
     });
@@ -23956,7 +23992,13 @@
       userContent: userText,
       personalization: personalization,
       preset: preset,
-      userPresetSnapshot: (_state.activeChat && _state.activeChat.userPresetSnapshot) || _state.activeUserPreset || null,
+      userPresetSnapshot: _state.explicitNoUserPreset
+        ? null
+        : (_state._userPresetManuallyChosen
+          ? (_state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null)
+          : ((_state.activeChat && Object.prototype.hasOwnProperty.call(_state.activeChat, 'userPresetSnapshot'))
+            ? _state.activeChat.userPresetSnapshot
+            : (_state.activeUserPreset || null))),
       projectInstructions: activeProjectInstructions,
       projectDocsSnippet: activeProjectDocsSnippet,
       globalDocsSnippet: activeGlobalDocsSnippet,
@@ -24478,6 +24520,7 @@
     _state.messages = [];
     _state.quotedMessage = null;
     _state.explicitNoPreset = false;
+    _state.explicitNoUserPreset = false;
     _state._userPresetManuallyChosen = false;
     if (!_state.general || _state.general.autoUseDefaultPreset !== false) {
       _state.activePreset = _state.defaultPreset;
@@ -24852,6 +24895,7 @@
     _state.activeProjectHomeId = null;
     saveProjectHomeUiState();
     _state.activeChatId = null;
+    _state.explicitNoUserPreset = false;
     _state._userPresetManuallyChosen = false;
     _state.activePreset = preset;
     if (!_state._userPresetManuallyChosen) {
