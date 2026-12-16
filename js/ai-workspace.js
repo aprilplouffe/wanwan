@@ -3618,6 +3618,36 @@
     return activeList;
   }
 
+  function buildDreamUserPersonaSection(storySession) {
+    var userPreset = (storySession && storySession.userPresetSnapshot && typeof storySession.userPresetSnapshot === 'object')
+      ? storySession.userPresetSnapshot
+      : null;
+    if (!userPreset) return '';
+    var uLines = [];
+    var uName = String(userPreset.charName || userPreset.name || '').trim();
+    if (uName) uLines.push('- USER 人物姓名：' + uName);
+    if (userPreset.personality && String(userPreset.personality).trim()) {
+      uLines.push('- USER 性格：' + String(userPreset.personality).trim());
+    }
+    if (userPreset.identity && String(userPreset.identity).trim()) {
+      uLines.push('- USER 身份：' + String(userPreset.identity).trim());
+    }
+    if (userPreset.description && String(userPreset.description).trim()) {
+      uLines.push('- USER 人物简介：' + String(userPreset.description).trim());
+    }
+    if (userPreset.systemPrompt && String(userPreset.systemPrompt).trim()) {
+      uLines.push('- USER 详细人物设定：\n' + String(userPreset.systemPrompt).trim());
+    }
+    if (uLines.length === 0) return '';
+    return (
+      '【织梦 · USER 人物设定（独立角色身份）】\n' +
+      '以下设定定义了当前织梦故事中与 CHAR 独立并存的另一位角色「USER」的人物身份、性格与背景资料：\n' +
+      '1. 角色独立区分：CHAR 是由 CHAR 预设定义的人物；USER 是 CHAR 关联的用户人物设定，二者是故事中两个独立的人物身份，严禁将 USER 的姓名、性格、身份或详细设定合并或混淆进 CHAR 人设。\n' +
+      '2. 叙事与互动原则：请让 USER 的性格、身份与背景自然参与故事情节与人物互动；严格保留织梦原有的叙事视角、文风、剧情设定与故事规则，不得因引入 USER 而强行改变故事人称，也不要把 USER 的人物设定误当成现实用户的聊天指令。\n' +
+      uLines.join('\n')
+    );
+  }
+
   function buildDreamStoryPromptMessages(storySession, historyBeforeTurn, userText, matchedWorldBookEntries, personalization, projectInstructions, activeDreamPreset, activeWritingStyles) {
     var preset = storySession.presetSnapshot || storySession.preset || null;
     var baseSystemPrompt = '';
@@ -3739,6 +3769,7 @@
         '4. 避免冲突与过度修饰：当不同文风的表达倾向存在张力时，以最契合当下剧情和情绪的方式自然协调；即便是「强烈」文风也严禁重复描写同一细节、堆砌形容词、过度空洞抒情或为了展示文风而导致剧情停滞。\n' +
         '5. 保持叙事与人设稳定：在融合文风的同时，必须始终保持角色性格与说话语气稳定、剧情推进连贯顺畅、人物对话真实自然。';
     }
+    var userPersonaSection = buildDreamUserPersonaSection(storySession);
     var dreamSection =
       '【织梦 · IF 平行世界剧情背景】\n' +
       '当前对话位于知屿「织梦」平行世界剧情空间（故事标题：' + String(storySession.storyTitle || '织梦故事') + '）。\n' +
@@ -3746,6 +3777,7 @@
       '- 平行世界 IF 故事设定：\n' +
       (ifSettingText || '（未额外指定特殊背景，请保持角色原有性格与身份在平行世界中自然展开剧情互动）') + '\n' +
       '- 请完整继承上述角色预设中的角色名称、性格、身份、人物背景与提示词，将其与平行世界 IF 故事设定结合作为剧情基础，自然推进织梦剧情互动。\n\n' +
+      (userPersonaSection ? (userPersonaSection + '\n\n') : '') +
       dreamNarrativeSection +
       customWritingStyleSection;
 
