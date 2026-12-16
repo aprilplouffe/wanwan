@@ -3008,24 +3008,50 @@
       if (_ctx.editingPresetId) {
         var updated = await S().updatePreset(_ctx.editingPresetId, payload);
         var freshPreset = updated || (typeof S().getPreset === 'function' ? await S().getPreset(_ctx.editingPresetId) : null);
-        if (freshPreset && S() && typeof S().syncChatsWithUpdatedPreset === 'function') {
+        if (freshPreset && S() && (typeof S().syncChatsWithUpdatedPreset === 'function' || typeof S().syncDreamStoriesWithUpdatedPreset === 'function')) {
           var pType = freshPreset.category === 'user' ? 'user' : (_ctx.activePresetTab === 'user' ? 'user' : 'char');
-          try {
-            var syncRes = await S().syncChatsWithUpdatedPreset(freshPreset, pType);
-            if (global.dispatchEvent) {
-              global.dispatchEvent(new CustomEvent('aiw:preset-updated', {
-                detail: { presetId: freshPreset.id, presetType: pType }
-              }));
+          var chatSyncRes = null;
+          var dreamSyncRes = null;
+          if (typeof S().syncChatsWithUpdatedPreset === 'function') {
+            try {
+              chatSyncRes = await S().syncChatsWithUpdatedPreset(freshPreset, pType);
+            } catch (syncErr) {
+              console.warn('[AiWorkspaceSettings] sync chats after update preset error:', syncErr);
             }
-            if (syncRes && syncRes.updated > 0) {
-              notifyToast('预设「' + nameVal + '」已更新保存，并同步更新了 ' + syncRes.updated + ' 个聊天');
-            } else if (syncRes && syncRes.failed > 0) {
-              notifyToast('预设「' + nameVal + '」已更新保存（部分聊天同步失败: ' + syncRes.failed + '）');
-            } else {
-              notifyToast('预设「' + nameVal + '」已更新保存');
+          }
+          if (typeof S().syncDreamStoriesWithUpdatedPreset === 'function') {
+            try {
+              dreamSyncRes = await S().syncDreamStoriesWithUpdatedPreset(freshPreset, pType);
+            } catch (dreamSyncErr) {
+              console.warn('[AiWorkspaceSettings] sync dream stories after update preset error:', dreamSyncErr);
             }
-          } catch (syncErr) {
-            console.warn('[AiWorkspaceSettings] sync chats after update preset error:', syncErr);
+          }
+          if (global.dispatchEvent) {
+            global.dispatchEvent(new CustomEvent('aiw:preset-updated', {
+              detail: { presetId: freshPreset.id, presetType: pType }
+            }));
+          }
+          var syncParts = [];
+          if (chatSyncRes && chatSyncRes.updated > 0) {
+            syncParts.push(chatSyncRes.updated + ' 个聊天');
+          }
+          if (dreamSyncRes && dreamSyncRes.updated > 0) {
+            syncParts.push(dreamSyncRes.updated + ' 个织梦故事');
+          }
+          var failParts = [];
+          if (chatSyncRes && chatSyncRes.failed > 0) {
+            failParts.push('聊天 ' + chatSyncRes.failed);
+          }
+          if (dreamSyncRes && dreamSyncRes.failed > 0) {
+            failParts.push('织梦故事 ' + dreamSyncRes.failed);
+          }
+          if (syncParts.length > 0 && failParts.length > 0) {
+            notifyToast('预设「' + nameVal + '」已更新保存，同步了 ' + syncParts.join('、') + '（部分同步失败: ' + failParts.join('、') + '）');
+          } else if (syncParts.length > 0) {
+            notifyToast('预设「' + nameVal + '」已更新保存，并同步更新了 ' + syncParts.join('、'));
+          } else if (failParts.length > 0) {
+            notifyToast('预设「' + nameVal + '」已更新保存（部分同步失败: ' + failParts.join('、') + '）');
+          } else {
             notifyToast('预设「' + nameVal + '」已更新保存');
           }
         } else {

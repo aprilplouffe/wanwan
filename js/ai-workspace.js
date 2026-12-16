@@ -23198,29 +23198,54 @@
       var detail = (ev && ev.detail) || {};
       var presetId = String(detail.presetId || '').trim();
       var presetType = String(detail.presetType || '').trim().toLowerCase();
-      if (!presetId || !_state.activeChat || !S()) return;
+      if (!presetId || !S()) return;
 
-      try {
-        var freshChat = await S().getChat(_state.activeChat.id);
-        if (!freshChat) return;
-
-        var page = document.getElementById(PAGE_ID);
-
-        if (presetType === 'char' && freshChat.presetId === presetId) {
-          _state.activeChat.presetSnapshot = freshChat.presetSnapshot;
-          if (_state.activePreset) {
-            _state.activePreset = (_state.presets || []).find(function(p) { return p && p.id === presetId; }) || freshChat.presetSnapshot;
+      if (_state.activeChat) {
+        try {
+          var freshChat = await S().getChat(_state.activeChat.id);
+          if (freshChat) {
+            var page = document.getElementById(PAGE_ID);
+            if (presetType === 'char' && freshChat.presetId === presetId) {
+              _state.activeChat.presetSnapshot = freshChat.presetSnapshot;
+              if (_state.activePreset) {
+                _state.activePreset = (_state.presets || []).find(function(p) { return p && p.id === presetId; }) || freshChat.presetSnapshot;
+              }
+              if (page) syncContextStrip(page);
+            } else if (presetType === 'user' && freshChat.userPresetId === presetId) {
+              _state.activeChat.userPresetSnapshot = freshChat.userPresetSnapshot;
+              if (_state.activeUserPreset) {
+                _state.activeUserPreset = (_state.userPresets || []).find(function(p) { return p && p.id === presetId; }) || freshChat.userPresetSnapshot;
+              }
+              if (page) syncContextStrip(page);
+            }
           }
-          if (page) syncContextStrip(page);
-        } else if (presetType === 'user' && freshChat.userPresetId === presetId) {
-          _state.activeChat.userPresetSnapshot = freshChat.userPresetSnapshot;
-          if (_state.activeUserPreset) {
-            _state.activeUserPreset = (_state.userPresets || []).find(function(p) { return p && p.id === presetId; }) || freshChat.userPresetSnapshot;
-          }
-          if (page) syncContextStrip(page);
+        } catch (err) {
+          console.warn('[AiWorkspace] aiw:preset-updated runtime sync failed:', err);
         }
-      } catch (err) {
-        console.warn('[AiWorkspace] aiw:preset-updated runtime sync failed:', err);
+      }
+
+      if (_activeDreamSession && _activeDreamSession.id && typeof S().getDreamStory === 'function') {
+        try {
+          var freshStory = await S().getDreamStory(_activeDreamSession.id);
+          if (freshStory) {
+            if (presetType === 'char') {
+              var storyCharId = String(freshStory.sourcePresetId || freshStory.presetId || '').trim();
+              if (storyCharId && storyCharId === presetId) {
+                _activeDreamSession.presetSnapshot = freshStory.presetSnapshot;
+                _activeDreamSession.preset = freshStory.preset;
+              }
+            } else if (presetType === 'user') {
+              var storyUserId = Object.prototype.hasOwnProperty.call(freshStory, 'userPresetId')
+                ? String(freshStory.userPresetId || '').trim()
+                : '';
+              if (storyUserId && storyUserId === presetId) {
+                _activeDreamSession.userPresetSnapshot = freshStory.userPresetSnapshot;
+              }
+            }
+          }
+        } catch (dreamErr) {
+          console.warn('[AiWorkspace] aiw:preset-updated dream runtime sync failed:', dreamErr);
+        }
       }
     });
   }

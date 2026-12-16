@@ -1300,6 +1300,82 @@
     return result;
   }
 
+  async function syncDreamStoriesWithUpdatedPreset(updatedPreset, presetType) {
+    var result = { updated: 0, skipped: 0, failed: 0 };
+    if (!updatedPreset || typeof updatedPreset !== 'object' || !updatedPreset.id) {
+      return result;
+    }
+    var type = String(presetType || '').trim().toLowerCase();
+    if (type !== 'char' && type !== 'user') {
+      type = (updatedPreset.category === 'user' || updatedPreset.isUser) ? 'user' : 'char';
+    }
+
+    var targetId = String(updatedPreset.id).trim();
+    if (!targetId) return result;
+
+    var ids = [];
+    try {
+      ids = await listDreamStoryIds();
+    } catch (err) {
+      console.warn('[AiWorkspaceStorage] syncDreamStoriesWithUpdatedPreset listDreamStoryIds failed:', err);
+      return result;
+    }
+
+    for (var i = 0; i < ids.length; i++) {
+      var sid = ids[i];
+      var story = null;
+      try {
+        story = await getDreamStory(sid);
+      } catch (readErr) {
+        console.warn('[AiWorkspaceStorage] syncDreamStoriesWithUpdatedPreset getDreamStory failed for story ' + sid + ':', readErr);
+        result.failed++;
+        continue;
+      }
+      if (!story || !story.id) continue;
+
+      var matched = false;
+      var nextRecord = null;
+
+      if (type === 'char') {
+        var boundCharId = String(story.sourcePresetId || story.presetId || '').trim();
+        if (boundCharId && boundCharId === targetId) {
+          matched = true;
+          var nextCharSnapshot = buildPresetSnapshot(updatedPreset);
+          nextRecord = normalizeDreamStoryRecord(Object.assign({}, story, {
+            presetSnapshot: nextCharSnapshot,
+            preset: nextCharSnapshot,
+            updatedAt: story.updatedAt
+          }), story.id);
+        }
+      } else if (type === 'user') {
+        var hasUserId = Object.prototype.hasOwnProperty.call(story, 'userPresetId') && story.userPresetId !== undefined;
+        var boundUserId = hasUserId ? String(story.userPresetId || '').trim() : '';
+        if (boundUserId && boundUserId === targetId) {
+          matched = true;
+          var nextUserSnapshot = buildUserPresetSnapshot(updatedPreset);
+          nextRecord = normalizeDreamStoryRecord(Object.assign({}, story, {
+            userPresetSnapshot: nextUserSnapshot,
+            updatedAt: story.updatedAt
+          }), story.id);
+        }
+      }
+
+      if (matched && nextRecord) {
+        try {
+          await dbPutConfig(KEYS.DREAM_STORY_PREFIX + story.id, nextRecord);
+          result.updated++;
+        } catch (saveErr) {
+          console.warn('[AiWorkspaceStorage] syncDreamStoriesWithUpdatedPreset dbPutConfig failed for story ' + story.id + ':', saveErr);
+          result.failed++;
+        }
+      } else {
+        result.skipped++;
+      }
+    }
+
+    return result;
+  }
+
 
   function generateChatTitle(firstText) {
     var clean = String(firstText || '')
@@ -5568,6 +5644,7 @@
     buildPresetSnapshot: buildPresetSnapshot,
     buildUserPresetSnapshot: buildUserPresetSnapshot,
     syncChatsWithUpdatedPreset: syncChatsWithUpdatedPreset,
+    syncDreamStoriesWithUpdatedPreset: syncDreamStoriesWithUpdatedPreset,
     generateChatTitle: generateChatTitle,
     generateMessageId: generateMessageId,
     listChats: listChats,
