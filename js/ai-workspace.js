@@ -455,9 +455,8 @@
     return _state.defaultPreset || (_state.presets && _state.presets[0]) || null;
   }
 
-  function resolveAutoUserPresetForPreset(charPreset, options) {
-    var opts = options && typeof options === 'object' ? options : {};
-    if (!opts.ignoreExplicitNoUser && _state.explicitNoUserPreset) return null;
+  function resolveAutoUserPresetForPreset(charPreset) {
+    if (_state.explicitNoUserPreset) return null;
     if (charPreset && charPreset.linkedUserPresetId && Array.isArray(_state.userPresets)) {
       var linked = _state.userPresets.find(function(up) { return up && up.id === charPreset.linkedUserPresetId; });
       if (linked) return linked;
@@ -838,7 +837,6 @@
 
   var _dreamDraft = {
     selectedPresetId: '',
-    selectedUserPresetId: '',
     ifStorySetting: ''
   };
 
@@ -3853,11 +3851,6 @@
       } else if (Array.isArray(_state.presets)) {
         presets = _state.presets.slice();
       }
-      if (S() && typeof S().getDefaultPreset === 'function') {
-        try {
-          _state.defaultUserPreset = await S().getDefaultPreset('user');
-        } catch (_) {}
-      }
     } catch (_) {
       presets = Array.isArray(_state.presets) ? _state.presets.slice() : [];
     }
@@ -3871,11 +3864,24 @@
         || presets[0];
       _dreamDraft.selectedPresetId = defaultMatch ? defaultMatch.id : presets[0].id;
     }
+    function resolveDreamLinkedUserPresetFromCache(charPreset) {
+      var linkedId = charPreset && charPreset.linkedUserPresetId ? String(charPreset.linkedUserPresetId).trim() : '';
+      if (!linkedId || !Array.isArray(_state.userPresets)) return null;
+      return _state.userPresets.find(function(up) {
+        return up && up.id === linkedId && (up.category === 'user' || up.isUser === true);
+      }) || null;
+    }
+
+    function formatDreamLinkedUserHintText(charPreset) {
+      var linkedUser = resolveDreamLinkedUserPresetFromCache(charPreset);
+      if (linkedUser) {
+        return '关联 USER：' + (linkedUser.name || linkedUser.charName || '未命名用户预设');
+      }
+      return '';
+    }
+
     var initialCharPreset = presets.find(function(p) { return p && p.id === _dreamDraft.selectedPresetId; }) || null;
-    var initialAutoUser = initialCharPreset
-      ? resolveAutoUserPresetForPreset(initialCharPreset, { ignoreExplicitNoUser: true })
-      : null;
-    _dreamDraft.selectedUserPresetId = initialAutoUser && initialAutoUser.id ? String(initialAutoUser.id).trim() : '';
+    var initialLinkedUserHint = formatDreamLinkedUserHintText(initialCharPreset);
 
     var presetListHtml = '';
     if (presets.length === 0) {
@@ -3924,6 +3930,7 @@
             '<span class="aiw-char-meta">' + (presets.length ? ('共 ' + presets.length + ' 个角色预设') : '暂无预设') + '</span>' +
           '</div>' +
           presetListHtml +
+          '<div class="aiw-char-meta" id="aiw-dream-linked-user-hint" style="margin-top:8px;' + (initialLinkedUserHint ? '' : 'display:none;') + '">' + escapeHtml(initialLinkedUserHint) + '</div>' +
         '</div>' +
 
         '<div class="aiw-st-group-title">2. IF 故事设定</div>' +
@@ -3954,15 +3961,17 @@
     }
 
     var roleButtons = layer.querySelectorAll('[data-dream-preset-id]');
+    var linkedUserHintEl = layer.querySelector('#aiw-dream-linked-user-hint');
     roleButtons.forEach(function(btn) {
       btn.addEventListener('click', function() {
         var pid = btn.getAttribute('data-dream-preset-id') || '';
         _dreamDraft.selectedPresetId = pid;
         var nextCharPreset = presets.find(function(p) { return p && p.id === pid; }) || null;
-        var nextAutoUser = nextCharPreset
-          ? resolveAutoUserPresetForPreset(nextCharPreset, { ignoreExplicitNoUser: true })
-          : null;
-        _dreamDraft.selectedUserPresetId = nextAutoUser && nextAutoUser.id ? String(nextAutoUser.id).trim() : '';
+        if (linkedUserHintEl) {
+          var nextHintText = formatDreamLinkedUserHintText(nextCharPreset);
+          linkedUserHintEl.textContent = nextHintText;
+          linkedUserHintEl.style.display = nextHintText ? '' : 'none';
+        }
         roleButtons.forEach(function(itemBtn) {
           var matched = itemBtn.getAttribute('data-dream-preset-id') === pid;
           itemBtn.classList.toggle('is-selected', matched);
@@ -3988,11 +3997,34 @@
           notifyToast('请先选择一个有效的角色预设');
           return;
         }
-        var info = resolveDreamPresetRoleInfo(chosenPreset);
-        var autoUserPreset = resolveAutoUserPresetForPreset(chosenPreset, { ignoreExplicitNoUser: true });
-        var resolvedUserPresetId = autoUserPreset && autoUserPreset.id ? String(autoUserPreset.id).trim() : '';
-        var resolvedUserPresetSnapshot = (autoUserPreset && S() && typeof S().buildUserPresetSnapshot === 'function')
-          ? S().buildUserPresetSnapshot(autoUserPreset)
+        var fullCharPreset = chosenPreset;
+        if (chosenPreset.id && S() && typeof S().getPreset === 'function') {
+          try {
+            var latestChar = await S().getPreset(chosenPreset.id);
+            if (latestChar) fullCharPreset = latestChar;
+          } catch (_) {}
+        }
+        var info = resolveDreamPresetRoleInfo(fullCharPreset);
+        var linkedUserId = fullCharPreset && fullCharPreset.linkedUserPresetId
+          ? String(fullCharPreset.linkedUserPresetId).trim()
+          : '';
+        var linkedUserPreset = null;
+        if (linkedUserId) {
+          if (S() && typeof S().getPreset === 'function') {
+            try {
+              var fetchedUser = await S().getPreset(linkedUserId);
+              if (fetchedUser && (fetchedUser.category === 'user' || fetchedUser.isUser === true)) {
+                linkedUserPreset = fetchedUser;
+              }
+            } catch (_) {}
+          }
+          if (!linkedUserPreset) {
+            linkedUserPreset = resolveDreamLinkedUserPresetFromCache(fullCharPreset);
+          }
+        }
+        var resolvedUserPresetId = linkedUserPreset && linkedUserPreset.id ? String(linkedUserPreset.id).trim() : '';
+        var resolvedUserPresetSnapshot = (linkedUserPreset && S() && typeof S().buildUserPresetSnapshot === 'function')
+          ? S().buildUserPresetSnapshot(linkedUserPreset)
           : null;
         if (!resolvedUserPresetId || !resolvedUserPresetSnapshot) {
           resolvedUserPresetId = '';
@@ -4032,7 +4064,6 @@
           abortController: null
         };
         await persistDreamStorySession(newSession);
-        _dreamDraft.selectedUserPresetId = '';
         _dreamDraft.ifStorySetting = '';
         openDreamStoryChatPage(page, newSession);
       });
