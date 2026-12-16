@@ -4083,41 +4083,46 @@
     storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
     storySession.longTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
     storySession.permanentMemories = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
-    if (!storySession.preset && storySession.presetSnapshot) {
-      storySession.preset = storySession.presetSnapshot;
-    }
-    if (!storySession.presetSnapshot && storySession.preset) {
-      storySession.presetSnapshot = storySession.preset;
-    }
+
     var pid = storySession.sourcePresetId || storySession.presetId || '';
-    if (!storySession.presetSnapshot && pid && S() && typeof S().getPreset === 'function') {
+    if (pid && S() && typeof S().getPreset === 'function') {
       try {
         var foundPreset = await S().getPreset(pid);
         if (foundPreset) {
           var info = resolveDreamPresetRoleInfo(foundPreset);
           storySession.presetSnapshot = info.presetSnapshot;
           storySession.preset = info.presetSnapshot;
-          if (!storySession.roleName) {
+          if (info.roleName) {
             storySession.roleName = info.roleName;
           }
         }
       } catch (_) {}
     }
+
+    if (!storySession.preset && storySession.presetSnapshot) {
+      storySession.preset = storySession.presetSnapshot;
+    }
+    if (!storySession.presetSnapshot && storySession.preset) {
+      storySession.presetSnapshot = storySession.preset;
+    }
+
     if (storySession.presetSnapshot && !storySession.roleName && storySession.presetSnapshot.name) {
       storySession.roleName = String(storySession.presetSnapshot.name).trim();
     }
     return storySession;
   }
 
-  function renderDreamPermanentMemoryCardHtml(storySession) {
+  function renderDreamPermanentMemoryCardHtml(storySession, expandedState) {
     var pmList = normalizeLocalDreamPermanentMemories(storySession && storySession.permanentMemories);
+    var stateObj = expandedState && typeof expandedState === 'object' ? expandedState : {};
+    var isCardOpen = stateObj.pmOpen === true;
     var listInnerHtml = '';
     if (pmList.length === 0) {
       listInnerHtml =
-        '<div style="font-size:12.5px;color:var(--aiw-hint);">暂无永久记忆，当长期记忆累计达到 10 卷时将自动整合并按第 1 组、第 2 组…保存（200～500 字）。</div>';
+        '<div class="aiw-dream-mem-empty">暂无永久记忆，当长期记忆累计达到 10 卷时将自动整合并按第 1 组、第 2 组…保存（200～500 字）。</div>';
     } else {
       listInnerHtml =
-        '<div style="display:flex;flex-direction:column;gap:8px;">' +
+        '<div style="display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--aiw-border);">' +
           pmList.map(function(entry, idx) {
             var grpLabel = entry.groupLabel || ('第' + (entry.groupIndex || (idx + 1)) + '组');
             return (
@@ -4130,12 +4135,21 @@
         '</div>';
     }
     return (
-      '<div class="aiw-st-card aiw-st-pad" id="aiw-dream-pm-card" style="margin-bottom:12px;">' +
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
+      '<div class="aiw-st-card aiw-dream-mem-card' + (isCardOpen ? ' is-open' : '') + '" id="aiw-dream-pm-card" style="margin-bottom:12px;">' +
+        '<button type="button" class="aiw-dream-mem-toggle" data-dream-mem-toggle="pm" aria-expanded="' + (isCardOpen ? 'true' : 'false') + '" aria-controls="aiw-dream-pm-body">' +
           '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-gem"></i> 故事永久记忆</span>' +
-          '<span class="aiw-char-meta">已生成 ' + pmList.length + ' 组</span>' +
+          '<span class="aiw-dream-mem-header-right">' +
+            '<span class="aiw-char-meta">已生成 ' + pmList.length + ' 组</span>' +
+            '<span class="aiw-dream-mem-arrow" aria-hidden="true"><i class="fa-solid fa-angle-down"></i></span>' +
+          '</span>' +
+        '</button>' +
+        '<div class="aiw-dream-mem-collapse" id="aiw-dream-pm-body" aria-hidden="' + (isCardOpen ? 'false' : 'true') + '">' +
+          '<div class="aiw-dream-mem-collapse-inner">' +
+            '<div class="aiw-dream-mem-body-pad">' +
+              listInnerHtml +
+            '</div>' +
+          '</div>' +
         '</div>' +
-        listInnerHtml +
       '</div>'
     );
   }
@@ -4248,7 +4262,9 @@
     var existingPmCard = layer.querySelector('#aiw-dream-pm-card');
     if (existingPmCard) {
       var tempPmWrap = document.createElement('div');
-      tempPmWrap.innerHTML = renderDreamPermanentMemoryCardHtml(storySession);
+      tempPmWrap.innerHTML = renderDreamPermanentMemoryCardHtml(storySession, {
+        pmOpen: existingPmCard.classList.contains('is-open')
+      });
       var nextPmCard = tempPmWrap.firstElementChild;
       if (nextPmCard) existingPmCard.replaceWith(nextPmCard);
     }
@@ -4277,6 +4293,59 @@
       var nextStmCard = tempStmWrap.firstElementChild;
       if (nextStmCard) existingStmCard.replaceWith(nextStmCard);
     }
+    var existingThreadsCard = layer.querySelector('#aiw-dream-threads-card');
+    if (existingThreadsCard) {
+      var tempThreadsWrap = document.createElement('div');
+      var threadsList = Array.isArray(storySession.plotThreads) ? storySession.plotThreads : [];
+      tempThreadsWrap.innerHTML = renderDreamPlotThreadsCardHtml(threadsList, {
+        threadsOpen: existingThreadsCard.classList.contains('is-open')
+      });
+      var nextThreadsCard = tempThreadsWrap.firstElementChild;
+      if (nextThreadsCard) existingThreadsCard.replaceWith(nextThreadsCard);
+    }
+  }
+
+  function renderDreamPlotThreadsCardHtml(plotThreads, expandedState) {
+    var threadsList = Array.isArray(plotThreads) ? plotThreads : [];
+    var stateObj = expandedState && typeof expandedState === 'object' ? expandedState : {};
+    var isCardOpen = stateObj.threadsOpen === true;
+    var listInnerHtml = '';
+    if (threadsList.length === 0) {
+      listInnerHtml =
+        '<div class="aiw-dream-mem-empty">后续将在此处集中管理当前故事中的角色约定、长期目标与未回收暗线。</div>';
+    } else {
+      listInnerHtml =
+        '<div style="display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--aiw-border);">' +
+          threadsList.map(function(entry, idx) {
+            var titleText = String(entry.title || entry.name || ('暗线 #' + (idx + 1)));
+            var descText = String(entry.description || entry.content || '').trim();
+            return (
+              '<div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.62);border:1px solid var(--aiw-border);font-size:12.5px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
+                '<div style="font-weight:600;color:var(--aiw-pink-deep);margin-bottom:3px;">' + escapeHtml(titleText) + '</div>' +
+                (descText ? ('<div>' + escapeHtml(descText) + '</div>') : '') +
+              '</div>'
+            );
+          }).join('') +
+        '</div>';
+    }
+    return (
+      '<div class="aiw-st-card aiw-dream-mem-card' + (isCardOpen ? ' is-open' : '') + '" id="aiw-dream-threads-card" style="margin-bottom:12px;">' +
+        '<button type="button" class="aiw-dream-mem-toggle" data-dream-mem-toggle="threads" aria-expanded="' + (isCardOpen ? 'true' : 'false') + '" aria-controls="aiw-dream-threads-body">' +
+          '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-compass-drafting"></i> 剧情约定与未完成暗线</span>' +
+          '<span class="aiw-dream-mem-header-right">' +
+            '<span class="aiw-char-meta">' + (threadsList.length ? (threadsList.length + ' 条暗线') : '待开放') + '</span>' +
+            '<span class="aiw-dream-mem-arrow" aria-hidden="true"><i class="fa-solid fa-angle-down"></i></span>' +
+          '</span>' +
+        '</button>' +
+        '<div class="aiw-dream-mem-collapse" id="aiw-dream-threads-body" aria-hidden="' + (isCardOpen ? 'false' : 'true') + '">' +
+          '<div class="aiw-dream-mem-collapse-inner">' +
+            '<div class="aiw-dream-mem-body-pad">' +
+              listInnerHtml +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
   }
 
   function openDreamStorySettingsPage(page, storySession) {
@@ -4720,18 +4789,13 @@
 
     if (subPageKey === 'memory-bank') {
       subTitle = '记忆库';
+      var plotThreadsList = Array.isArray(storySession.plotThreads) ? storySession.plotThreads : [];
       bodyContentHtml =
         '<div class="aiw-st-group-title">当前故事独立记忆库</div>' +
         renderDreamPermanentMemoryCardHtml(storySession) +
         renderDreamLongTermMemoryCardHtml(storySession) +
         renderDreamShortTermMemoryCardHtml(storySession) +
-        '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:12px;">' +
-          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">' +
-            '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-compass-drafting"></i> 剧情约定与未完成暗线</span>' +
-            '<span class="aiw-char-meta">待开放</span>' +
-          '</div>' +
-          '<div style="font-size:12.5px;line-height:1.55;color:var(--aiw-hint);">后续将在此处集中管理当前故事中的角色约定、长期目标与未回收暗线。</div>' +
-        '</div>';
+        renderDreamPlotThreadsCardHtml(plotThreadsList);
     } else if (subPageKey === 'appearance') {
       subTitle = '界面美化';
       var curApp = normalizeLocalDreamAppearanceConfig(storySession.appearanceConfig);

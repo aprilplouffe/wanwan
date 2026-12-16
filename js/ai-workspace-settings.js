@@ -2210,64 +2210,82 @@
 
   // ===== 视图 3：预设与提示词中心（列表） =====
   function renderPresetsListHtml() {
-    var list = _ctx.presets || [];
+    var activeTab = (_ctx.activePresetTab === 'user') ? 'user' : 'char';
+    var list = activeTab === 'user' ? [] : (_ctx.presets || []);
+    var charCount = (_ctx.presets || []).length;
+    var userCount = 0;
     var wbList = Array.isArray(_ctx.worldbooks) ? _ctx.worldbooks : [];
     var wbIdSet = {};
     for (var wi = 0; wi < wbList.length; wi++) {
       if (wbList[wi] && wbList[wi].id) wbIdSet[wbList[wi].id] = true;
     }
 
-    var cardsHtml = list.length
-      ? list.map(function(p) {
-          var promptLen = String(p.systemPrompt || '').length;
-          var boundIds = Array.isArray(p.worldBookIds) ? p.worldBookIds : [];
-          var validBoundCount = 0;
-          var seenWb = {};
-          for (var bi = 0; bi < boundIds.length; bi++) {
-            var bid = boundIds[bi];
-            if (bid && wbIdSet[bid] && !seenWb[bid]) {
-              seenWb[bid] = true;
-              validBoundCount++;
+    var cardsHtml = '';
+    if (activeTab === 'user') {
+      cardsHtml =
+        '<div class="aiw-pr-empty-state">' +
+          '<div class="aiw-pr-empty-icon"><i class="fa-solid fa-user-pen"></i></div>' +
+          '<div class="aiw-pr-empty-title">暂无 USER 预设</div>' +
+          '<div class="aiw-pr-empty-sub">创建与管理你在剧情对话中的自定义用户身份与视角设定</div>' +
+          '<button type="button" class="aiw-st-btn-primary" id="aiw-pr-user-empty-create"><i class="fa-solid fa-plus"></i> 新建 USER 预设</button>' +
+        '</div>';
+    } else {
+      cardsHtml = list.length
+        ? list.map(function(p) {
+            var promptLen = String(p.systemPrompt || '').length;
+            var boundIds = Array.isArray(p.worldBookIds) ? p.worldBookIds : [];
+            var validBoundCount = 0;
+            var seenWb = {};
+            for (var bi = 0; bi < boundIds.length; bi++) {
+              var bid = boundIds[bi];
+              if (bid && wbIdSet[bid] && !seenWb[bid]) {
+                seenWb[bid] = true;
+                validBoundCount++;
+              }
             }
-          }
-          return (
-            '<div class="aiw-preset-card' + (p.isDefault ? ' is-default' : '') + '" data-preset-card="' + escapeHtml(p.id) + '">' +
-              '<div class="aiw-preset-top">' +
-                formatPresetAvatarHtml(p, '') +
-                '<div class="aiw-preset-meta">' +
-                  '<div class="aiw-preset-title-row">' +
-                    '<span class="aiw-preset-name">' + escapeHtml(p.name) + '</span>' +
-                    (p.isDefault ? '<span class="aiw-preset-default-badge">默认</span>' : '') +
+            return (
+              '<div class="aiw-preset-card' + (p.isDefault ? ' is-default' : '') + '" data-preset-card="' + escapeHtml(p.id) + '">' +
+                '<div class="aiw-preset-top">' +
+                  formatPresetAvatarHtml(p, '') +
+                  '<div class="aiw-preset-meta">' +
+                    '<div class="aiw-preset-title-row">' +
+                      '<span class="aiw-preset-name">' + escapeHtml(p.name) + '</span>' +
+                      (p.isDefault ? '<span class="aiw-preset-default-badge">默认</span>' : '') +
+                    '</div>' +
+                    '<div class="aiw-preset-desc">' + escapeHtml(p.description || '暂无预设描述') + '</div>' +
                   '</div>' +
-                  '<div class="aiw-preset-desc">' + escapeHtml(p.description || '暂无预设描述') + '</div>' +
                 '</div>' +
-              '</div>' +
-              '<div class="aiw-preset-tags">' +
-                '<span class="aiw-preset-tag">风格：' + escapeHtml(p.replyStyle || '温和自然') + '</span>' +
-                '<span class="aiw-preset-tag">详略：' + escapeHtml(p.detailLevel || '适中') + '</span>' +
-                '<span class="aiw-preset-tag">提示词：' + promptLen + ' 字</span>' +
-                (validBoundCount > 0 ? '<span class="aiw-preset-tag is-wb-bound-tag"><i class="fa-solid fa-book-open"></i> 绑定世界书：' + validBoundCount + ' 本</span>' : '') +
-              '</div>' +
-              '<div class="aiw-preset-actions">' +
-                '<button type="button" class="aiw-preset-act" data-pr-act="edit" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-regular fa-pen-to-square"></i> 编辑</button>' +
-                '<button type="button" class="aiw-preset-act' + (p.isDefault ? ' is-active' : '') + '" data-pr-act="default" data-pr-id="' + escapeHtml(p.id) + '">' +
-                  '<i class="fa-solid fa-star"></i> ' + (p.isDefault ? '已设为默认' : '设为默认') +
-                '</button>' +
-                '<button type="button" class="aiw-preset-act" data-pr-act="duplicate" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-regular fa-copy"></i> 复制</button>' +
-                '<button type="button" class="aiw-preset-act" data-pr-act="export" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-solid fa-arrow-up-from-bracket"></i> 导出</button>' +
-                '<button type="button" class="aiw-preset-act is-danger" data-pr-act="delete" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-regular fa-trash-can"></i> 删除</button>' +
-              '</div>' +
-            '</div>'
-          );
-        }).join('')
-      : (
-        '<div class="aiw-preset-empty">' +
-          '<div class="aiw-preset-empty-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>' +
-          '<div class="aiw-preset-empty-title">还没有角色预设</div>' +
-          '<div class="aiw-preset-empty-sub">创建不同性格与分工的 AI 角色，或从文件/文本导入提示词</div>' +
-          '<button type="button" class="aiw-st-btn-primary" id="aiw-pr-empty-create">新建第一个角色预设</button>' +
-        '</div>'
-      );
+                '<div class="aiw-preset-tags">' +
+                  '<span class="aiw-preset-tag">风格：' + escapeHtml(p.replyStyle || '温和自然') + '</span>' +
+                  '<span class="aiw-preset-tag">详略：' + escapeHtml(p.detailLevel || '适中') + '</span>' +
+                  '<span class="aiw-preset-tag">提示词：' + promptLen + ' 字</span>' +
+                  (validBoundCount > 0 ? '<span class="aiw-preset-tag is-wb-bound-tag"><i class="fa-solid fa-book-open"></i> 绑定世界书：' + validBoundCount + ' 本</span>' : '') +
+                '</div>' +
+                '<div class="aiw-preset-actions">' +
+                  '<button type="button" class="aiw-preset-act" data-pr-act="edit" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-regular fa-pen-to-square"></i> 编辑</button>' +
+                  '<button type="button" class="aiw-preset-act' + (p.isDefault ? ' is-active' : '') + '" data-pr-act="default" data-pr-id="' + escapeHtml(p.id) + '">' +
+                    '<i class="fa-solid fa-star"></i> ' + (p.isDefault ? '已设为默认' : '设为默认') +
+                  '</button>' +
+                  '<button type="button" class="aiw-preset-act" data-pr-act="duplicate" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-regular fa-copy"></i> 复制</button>' +
+                  '<button type="button" class="aiw-preset-act" data-pr-act="export" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-solid fa-arrow-up-from-bracket"></i> 导出</button>' +
+                  '<button type="button" class="aiw-preset-act is-danger" data-pr-act="delete" data-pr-id="' + escapeHtml(p.id) + '"><i class="fa-regular fa-trash-can"></i> 删除</button>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join('')
+        : (
+          '<div class="aiw-preset-empty">' +
+            '<div class="aiw-preset-empty-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>' +
+            '<div class="aiw-preset-empty-title">还没有角色预设</div>' +
+            '<div class="aiw-preset-empty-sub">创建不同性格与分工的 AI 角色，或从文件/文本导入提示词</div>' +
+            '<button type="button" class="aiw-st-btn-primary" id="aiw-pr-empty-create">新建第一个角色预设</button>' +
+          '</div>'
+        );
+    }
+
+    var countText = activeTab === 'user' ? ('共 ' + userCount + ' 个 USER 预设') : ('共 ' + charCount + ' 个角色预设（独立持久化）');
+    var newButtonText = activeTab === 'user' ? '<i class="fa-solid fa-plus"></i> 新建 USER' : '<i class="fa-solid fa-plus"></i> 新建';
+    var importButtonText = activeTab === 'user' ? '<i class="fa-solid fa-file-import"></i> 导入 USER 预设' : '<i class="fa-solid fa-file-import"></i> 导入角色预设';
 
     return (
       '<div class="aiw-st-topbar">' +
@@ -2275,14 +2293,22 @@
           '<i class="fa-solid fa-arrow-left"></i>' +
         '</button>' +
         '<div class="aiw-st-topbar-title">角色预设</div>' +
-        '<button type="button" class="aiw-st-top-action" id="aiw-pr-new-btn"><i class="fa-solid fa-plus"></i> 新建</button>' +
+        '<button type="button" class="aiw-st-top-action" id="aiw-pr-new-btn">' + newButtonText + '</button>' +
       '</div>' +
 
       '<div class="aiw-st-scroll">' +
+        '<div class="aiw-pr-tabs" role="tablist" aria-label="预设分类切换">' +
+          '<button type="button" class="aiw-pr-tab' + (activeTab === 'char' ? ' is-active' : '') + '" data-pr-tab="char" role="tab" aria-selected="' + (activeTab === 'char' ? 'true' : 'false') + '">' +
+            '<i class="fa-solid fa-robot"></i> CHAR 预设 (' + charCount + ')' +
+          '</button>' +
+          '<button type="button" class="aiw-pr-tab' + (activeTab === 'user' ? ' is-active' : '') + '" data-pr-tab="user" role="tab" aria-selected="' + (activeTab === 'user' ? 'true' : 'false') + '">' +
+            '<i class="fa-solid fa-user"></i> USER 预设 (' + userCount + ')' +
+          '</button>' +
+        '</div>' +
         '<div class="aiw-pr-toolbar">' +
-          '<span class="aiw-pr-count">共 ' + list.length + ' 个角色预设（独立持久化）</span>' +
+          '<span class="aiw-pr-count">' + countText + '</span>' +
           '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-pr-import-btn">' +
-            '<i class="fa-solid fa-file-import"></i> 导入角色预设' +
+            importButtonText +
           '</button>' +
         '</div>' +
         '<div class="aiw-preset-list">' + cardsHtml + '</div>' +
@@ -2419,18 +2445,45 @@
   }
 
   function bindPresetsListEvents(layer) {
+    var tabBtns = layer.querySelectorAll('[data-pr-tab]');
+    tabBtns.forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        var tabKey = btn.getAttribute('data-pr-tab');
+        if (tabKey === 'user' || tabKey === 'char') {
+          _ctx.activePresetTab = tabKey;
+          renderCurrentView();
+        }
+      });
+    });
+
     var newBtn = layer.querySelector('#aiw-pr-new-btn');
     if (newBtn) {
-      newBtn.addEventListener('click', function() { openNewPresetEditor(); });
+      newBtn.addEventListener('click', function() {
+        if (_ctx.activePresetTab === 'user') {
+          notifyToast('USER 预设新建功能即将推出');
+        } else {
+          openNewPresetEditor();
+        }
+      });
     }
     var emptyCreateBtn = layer.querySelector('#aiw-pr-empty-create');
     if (emptyCreateBtn) {
       emptyCreateBtn.addEventListener('click', function() { openNewPresetEditor(); });
     }
+    var userEmptyCreateBtn = layer.querySelector('#aiw-pr-user-empty-create');
+    if (userEmptyCreateBtn) {
+      userEmptyCreateBtn.addEventListener('click', function() {
+        notifyToast('USER 预设新建功能即将推出');
+      });
+    }
 
     var importBtn = layer.querySelector('#aiw-pr-import-btn');
     if (importBtn) {
       importBtn.addEventListener('click', function() {
+        if (_ctx.activePresetTab === 'user') {
+          notifyToast('USER 预设导入功能即将推出');
+          return;
+        }
         openImportPromptModal('list', async function(parsed) {
           var payload = parsed.kind === 'preset'
             ? parsed.preset
@@ -2576,12 +2629,16 @@
       return '<button type="button" class="aiw-seg-btn' + active + '" data-pe-detail="' + escapeHtml(opt) + '">' + escapeHtml(opt) + '</button>';
     }).join('');
 
+    var isUserEditor = _ctx.activePresetTab === 'user';
+    var pageTitle = isUserEditor ? (isEdit ? '编辑用户预设' : '新建用户预设') : (isEdit ? '编辑角色预设' : '新建角色预设');
+    var saveButtonText = isUserEditor ? (isEdit ? '保存修改' : '创建并保存用户预设') : (isEdit ? '保存修改' : '创建并保存角色预设');
+
     return (
       '<div class="aiw-st-topbar">' +
         '<button type="button" class="aiw-circle-btn" id="aiw-st-sub-back" aria-label="返回角色预设列表">' +
           '<i class="fa-solid fa-arrow-left"></i>' +
         '</button>' +
-        '<div class="aiw-st-topbar-title">' + (isEdit ? '编辑角色预设' : '新建角色预设') + '</div>' +
+        '<div class="aiw-st-topbar-title">' + escapeHtml(pageTitle) + '</div>' +
         '<button type="button" class="aiw-st-top-action" id="aiw-pe-save-top">保存</button>' +
       '</div>' +
 
@@ -2659,7 +2716,7 @@
         '</div>' +
 
         '<div class="aiw-st-bottom-bar">' +
-          '<button type="button" class="aiw-st-btn-primary aiw-st-btn-block" id="aiw-pe-save-btn">' + (isEdit ? '保存修改' : '创建并保存角色预设') + '</button>' +
+          '<button type="button" class="aiw-st-btn-primary aiw-st-btn-block" id="aiw-pe-save-btn">' + escapeHtml(saveButtonText) + '</button>' +
         '</div>' +
       '</div>'
     );
