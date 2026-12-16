@@ -3017,7 +3017,7 @@
             '请将当前故事累计满 10 卷的长期记忆整合成 1 组永久记忆（' + nextGroupLabel + '）。\n' +
             '严格要求：\n' +
             '1. 永久记忆正文字数必须严格控制在 200～500 字之间（不少于 200 字，不超过 500 字）。\n' +
-            '2. 重点保留重要剧情经历、人物关系变化、重大事件、关键转折以及长期未解决的剧情伏笔。\n' +
+            '2. 重点保留重大剧情转折、确立的人物关系阶段（信任、冲突、和解、秘密、承诺）、尚未解决的核心矛盾与长期伏笔；已解决的普通事件高度摘要，避免重复。\n' +
             '3. 按照实际发生顺序凝练整合，严禁编造未发生的情节或设定。\n' +
             '4. 直接输出整理后的永久记忆正文，不要添加标题前缀或额外解释。'
         },
@@ -3169,8 +3169,8 @@
             '你是「织梦」平行世界故事的独立长期记忆归档整理器。\n' +
             '请将当前故事累计满 10 条的短期记忆整合为 1 卷长期记忆（' + nextVolumeLabel + '）。\n' +
             '严格要求：\n' +
-            '1. 必须忠实保留重要剧情事件、人物行为、关键对话、双方关系或情绪变化，以及尚未解决的剧情伏笔或悬念。\n' +
-            '2. 必须严格按照这 10 条短期记忆的实际发生顺序（1～10）连贯整理，严禁编造未发生的情节、台词或设定。\n' +
+            '1. 必须忠实保留重要剧情事件、人物关系演变（信任建立、冲突、和解、秘密、误会、承诺与关系转折），以及尚未解决的矛盾、约定或剧情伏笔；已解决的普通日常事件可简明摘要。\n' +
+            '2. 明确区分 CHAR 与 USER 各自的行为与立场，严禁混淆二人经历或编造未发生的情节、台词或设定，并按实际发生顺序（1～10）连贯整理。\n' +
             '3. 直接输出整理后的本卷长期记忆正文，不需要额外输出无关寒暄或解释。'
         },
         {
@@ -3293,24 +3293,26 @@
 
     if (AI() && typeof AI().requestChatCompletion === 'function' && effectiveApi && effectiveApi.configured) {
       try {
+        var userSnapForStm = (storySession.userPresetSnapshot && typeof storySession.userPresetSnapshot === 'object') ? storySession.userPresetSnapshot : null;
+        var userDisplayForStm = userSnapForStm ? String(userSnapForStm.charName || userSnapForStm.name || '').trim() : '';
         var stmPromptMessages = [
           {
             role: 'system',
             content:
               '你是「织梦」平行世界故事的独立短期记忆记录器。\n' +
-              '请根据用户与角色在本轮实际发生的剧情对话，提炼生成 1 条短期记忆。\n' +
+              '请根据本轮实际发生的剧情互动，提炼生成 1 条短期记忆。\n' +
               '严格要求：\n' +
-              '1. 不少于 20 个字（建议 25～90 字）。\n' +
-              '2. 重点记录本轮实际发生的人物行为、关键对话、具体事件以及双方关系或情绪的变化。\n' +
+              '1. 不少于 20 个字（建议 25～95 字），不编造未发生的情节。\n' +
+              '2. 明确区分 CHAR 与' + (userDisplayForStm ? (' USER（' + userDisplayForStm + '）') : '用户') + '各自的行为，重点记录：重要互动事件、信任建立/冲突/和解/秘密/误会/承诺/约定、关系状态变化及未解决伏笔；普通日常事件简明概括即可。\n' +
               '3. 只输出这一条记忆正文，不要添加序号前缀（如“1.”）、标题或额外解释。'
           },
           {
             role: 'user',
             content:
               '【故事标题】' + String(storySession.storyTitle || '织梦故事') + '\n' +
-              '【当前角色】' + String(roleDisplay) + '\n' +
-              '【本轮用户行动/对话】\n' + uText + '\n\n' +
-              '【本轮角色回应/剧情发展】\n' + aText + '\n\n' +
+              '【CHAR 角色】' + String(roleDisplay) + (userDisplayForStm ? ('\n【USER 角色】' + userDisplayForStm) : '') + '\n' +
+              '【本轮输入/行动】\n' + uText + '\n\n' +
+              '【本轮剧情回应】\n' + aText + '\n\n' +
               '请生成本轮剧情的短期记忆（不少于20字）：'
           }
         ];
@@ -3770,6 +3772,16 @@
         '5. 保持叙事与人设稳定：在融合文风的同时，必须始终保持角色性格与说话语气稳定、剧情推进连贯顺畅、人物对话真实自然。';
     }
     var userPersonaSection = buildDreamUserPersonaSection(storySession);
+    var hasBoundUserPersona = !!userPersonaSection;
+    var consistencySection =
+      '【织梦 · 人物性格与关系连续性准则】\n' +
+      '1. 性格一贯性：CHAR 的性格、身份、语言习惯、行为方式与核心价值观须持续贯穿全篇；不得为制造冲突而无故性格反转，任何转变都须有事件、心理过程或关系发展支撑。\n' +
+      (hasBoundUserPersona
+        ? '2. 双角色独立性：CHAR 与 USER 保持各自独立的经历、身份、性格与台词边界，不得混淆；USER 的性格、身份与背景应持续影响其在剧情中的表现。\n'
+        : '2. 独立叙事基线：沿用当前 CHAR 人设与故事背景自然推进互动，不强行虚构额外固定人物设定。\n') +
+      '3. 自然呈现：通过行动、对话、神态与细节自然体现人设与过往经历，严禁在正文中机械复述人物设定或记忆条目。\n' +
+      '4. 关系连续性：结合已发生的信任、冲突、和解、承诺、秘密、误会与未解伏笔判断当前关系状态，不可无故遗忘重大互动或无理由倒退/跳跃；实际关系由人设与剧情决定，不得强行套用恋爱关系。';
+
     var dreamSection =
       '【织梦 · IF 平行世界剧情背景】\n' +
       '当前对话位于知屿「织梦」平行世界剧情空间（故事标题：' + String(storySession.storyTitle || '织梦故事') + '）。\n' +
@@ -3778,6 +3790,7 @@
       (ifSettingText || '（未额外指定特殊背景，请保持角色原有性格与身份在平行世界中自然展开剧情互动）') + '\n' +
       '- 请完整继承上述角色预设中的角色名称、性格、身份、人物背景与提示词，将其与平行世界 IF 故事设定结合作为剧情基础，自然推进织梦剧情互动。\n\n' +
       (userPersonaSection ? (userPersonaSection + '\n\n') : '') +
+      consistencySection + '\n\n' +
       dreamNarrativeSection +
       customWritingStyleSection;
 
@@ -3801,10 +3814,18 @@
       memorySections.push(memoryDirective);
     }
 
+    var seenMemoryNormSet = {};
+    function normDreamMemLine(text) {
+      return String(text || '').replace(/\s+/g, '').replace(/[，。！？、；：""''（）()【】\[\]]/g, '').trim();
+    }
+
     if (pmList.length > 0) {
       var pmLines = pmList.map(function(grp, idx) {
         var gLabel = grp.groupLabel || ('第' + (grp.groupIndex || (idx + 1)) + '组');
-        return '【' + gLabel + '】\n' + String(grp.content || '').trim();
+        var pmText = String(grp.content || '').trim();
+        var pmKey = normDreamMemLine(pmText);
+        if (pmKey) seenMemoryNormSet[pmKey] = true;
+        return '【' + gLabel + '】\n' + pmText;
       });
       memorySections.push(
         '【一、永久记忆（按时间顺序：第1组 → 第' + pmList.length + '组，核心剧情脉络最高优先级）】\n' +
@@ -3813,25 +3834,43 @@
     }
 
     if (activeLtmList.length > 0) {
-      var boundedLtmLines = buildBoundedDreamLongTermMemoryLines(activeLtmList);
-      var firstVolLabel = activeLtmList[0].volumeLabel || ('第' + activeLtmList[0].volumeIndex + '卷');
-      var lastVolLabel = activeLtmList[activeLtmList.length - 1].volumeLabel || ('第' + activeLtmList[activeLtmList.length - 1].volumeIndex + '卷');
-      var volRangeText = activeLtmList.length === 1 ? firstVolLabel : (firstVolLabel + ' → ' + lastVolLabel);
-      memorySections.push(
-        '【二、未归档入永久记忆的长期记忆卷宗（按时间顺序：' + volRangeText + '）】\n' +
-        boundedLtmLines.join('\n\n')
-      );
+      var dedupedLtmList = activeLtmList.filter(function(vol) {
+        var k = normDreamMemLine(vol && vol.content);
+        if (!k) return false;
+        if (seenMemoryNormSet[k]) return false;
+        seenMemoryNormSet[k] = true;
+        return true;
+      });
+      if (dedupedLtmList.length > 0) {
+        var boundedLtmLines = buildBoundedDreamLongTermMemoryLines(dedupedLtmList);
+        var firstVolLabel = dedupedLtmList[0].volumeLabel || ('第' + dedupedLtmList[0].volumeIndex + '卷');
+        var lastVolLabel = dedupedLtmList[dedupedLtmList.length - 1].volumeLabel || ('第' + dedupedLtmList[dedupedLtmList.length - 1].volumeIndex + '卷');
+        var volRangeText = dedupedLtmList.length === 1 ? firstVolLabel : (firstVolLabel + ' → ' + lastVolLabel);
+        memorySections.push(
+          '【二、未归档入永久记忆的长期记忆卷宗（按时间顺序：' + volRangeText + '）】\n' +
+          boundedLtmLines.join('\n\n')
+        );
+      }
     }
 
     if (stmList.length > 0) {
-      var stmLines = stmList.map(function(item, idx) {
-        var num = item.index || (idx + 1);
-        return num + '. ' + String(item.content || '').trim();
+      var dedupedStmList = stmList.filter(function(item) {
+        var k = normDreamMemLine(item && item.content);
+        if (!k) return false;
+        if (seenMemoryNormSet[k]) return false;
+        seenMemoryNormSet[k] = true;
+        return true;
       });
-      memorySections.push(
-        '【三、近期短期记忆（按时间顺序：1～' + stmList.length + '）】\n' +
-        stmLines.join('\n')
-      );
+      if (dedupedStmList.length > 0) {
+        var stmLines = dedupedStmList.map(function(item, idx) {
+          var num = item.index || (idx + 1);
+          return num + '. ' + String(item.content || '').trim();
+        });
+        memorySections.push(
+          '【三、近期短期记忆（按时间顺序：1～' + dedupedStmList.length + '）】\n' +
+          stmLines.join('\n')
+        );
+      }
     }
 
     var fullSystemPrompt = baseSystemPrompt
@@ -20576,12 +20615,17 @@
         }
 
         if (_state.activeChat && S()) {
-          _state.activeChat = await S().saveChat({
+          var charPatch = {
             id: _state.activeChat.id,
             presetId: chosen ? chosen.id : '',
             presetSnapshot: chosen ? S().buildPresetSnapshot(chosen) : null,
             updatedAt: Date.now()
-          });
+          };
+          if (_state.messages.length === 0 && !_state._userPresetManuallyChosen) {
+            charPatch.userPresetId = _state.activeUserPreset ? String(_state.activeUserPreset.id || '').trim() : '';
+            charPatch.userPresetSnapshot = _state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null;
+          }
+          _state.activeChat = await S().saveChat(charPatch);
         }
 
         syncContextStrip(page);
