@@ -83,7 +83,7 @@
   var DEFAULT_BUILTIN_DREAM_PRESET_PROMPT =
     '1. 保持自然、沉浸的剧情叙事方式，严禁使用普通 AI 助手的简短问答、总结陈词或客服式回复。\n' +
     '2. 严格贴合角色设定的性格、身份、语气与人物背景，结合当前故事设定与历史记忆自然展开互动，避免人物行为突兀转变或违背既定事实。\n' +
-    '3. 根据用户的最新发言或行动顺势推进剧情，留下可供用户继续互动的自然落点，不要替用户做决定或抢夺用户的台词。\n' +
+    '3. 结合上下文与角色自身动机自然推进剧情，既可回应用户的行动，也可在合适时机推动新事件或场景变化；保持人物边界，不无故替用户做重大决定或抢夺用户台词。\n' +
     '4. 注重场景环境、人物动作、神态微表情、心理变化与人物对话的协调呈现，避免机械表达、空洞套话与重复描写。';
   var DREAM_WRITING_STYLE_NAME_MAX = 40;
   var DREAM_WRITING_STYLE_DESC_MAX = 200;
@@ -5900,6 +5900,10 @@
     DREAM_INTERACTION_STYLE_VALUES: DREAM_INTERACTION_STYLE_VALUES.slice(),
     getDreamPresetInteractionStyle: getDreamPresetInteractionStyle,
     updateDreamNarrativePresetInteractionStyle: updateDreamNarrativePresetInteractionStyle,
+    DEFAULT_DREAM_CHAR_ONLY_PLOT: DEFAULT_DREAM_CHAR_ONLY_PLOT,
+    normalizeDreamCharOnlyPlot: normalizeDreamCharOnlyPlot,
+    getDreamPresetCharOnlyPlot: getDreamPresetCharOnlyPlot,
+    updateDreamNarrativePresetCharOnlyPlot: updateDreamNarrativePresetCharOnlyPlot,
     updateDreamNarrativePresetSimpleSettings: updateDreamNarrativePresetSimpleSettings,
     getDreamNarrativePresetModules: getDreamNarrativePresetModules,
     ensureDreamNarrativePresetAdvancedModules: ensureDreamNarrativePresetAdvancedModules,
@@ -9354,6 +9358,28 @@
     return normalizeDreamInteractionStyle(rawStyle);
   }
 
+  var DEFAULT_DREAM_CHAR_ONLY_PLOT = true;
+
+  function normalizeDreamCharOnlyPlot(value) {
+    if (typeof value === 'boolean') return value;
+    if (value === 'false' || value === 0 || value === '0') return false;
+    if (value === 'true' || value === 1 || value === '1') return true;
+    return DEFAULT_DREAM_CHAR_ONLY_PLOT;
+  }
+
+  function getDreamPresetCharOnlyPlot(presetRecord) {
+    if (presetRecord && typeof presetRecord === 'object') {
+      if (presetRecord.simpleConfig && typeof presetRecord.simpleConfig === 'object' &&
+          Object.prototype.hasOwnProperty.call(presetRecord.simpleConfig, 'charOnlyPlot')) {
+        return normalizeDreamCharOnlyPlot(presetRecord.simpleConfig.charOnlyPlot);
+      }
+      if (Object.prototype.hasOwnProperty.call(presetRecord, 'charOnlyPlot')) {
+        return normalizeDreamCharOnlyPlot(presetRecord.charOnlyPlot);
+      }
+    }
+    return DEFAULT_DREAM_CHAR_ONLY_PLOT;
+  }
+
   function generateDreamPromptModuleId(templateKey) {
     var prefix = templateKey ? ('dream_mod_' + String(templateKey).replace(/[^a-zA-Z0-9_]/g, '') + '_') : 'dream_mod_';
     return prefix + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
@@ -9709,7 +9735,20 @@
       isActive: false,
       schemaVersion: Number(raw.schemaVersion) || 1,
       mode: mode,
-      simpleConfig: raw.simpleConfig && typeof raw.simpleConfig === 'object' ? deepClone(raw.simpleConfig) : null,
+      simpleConfig: (function() {
+        if (!raw.simpleConfig || typeof raw.simpleConfig !== 'object') {
+          return Object.prototype.hasOwnProperty.call(raw, 'charOnlyPlot')
+            ? { charOnlyPlot: normalizeDreamCharOnlyPlot(raw.charOnlyPlot) }
+            : null;
+        }
+        var sc = deepClone(raw.simpleConfig);
+        if (Object.prototype.hasOwnProperty.call(sc, 'charOnlyPlot')) {
+          sc.charOnlyPlot = normalizeDreamCharOnlyPlot(sc.charOnlyPlot);
+        } else if (Object.prototype.hasOwnProperty.call(raw, 'charOnlyPlot')) {
+          sc.charOnlyPlot = normalizeDreamCharOnlyPlot(raw.charOnlyPlot);
+        }
+        return sc;
+      })(),
       advancedConfig: raw.advancedConfig && typeof raw.advancedConfig === 'object' ? deepClone(raw.advancedConfig) : null,
       createdAt: createdAt,
       updatedAt: updatedAt
@@ -9940,8 +9979,18 @@
       isBuiltin: false,
       isActive: false,
       schemaVersion: 1,
-      mode: 'simple',
-      simpleConfig: null,
+      mode: src.mode === 'advanced' ? 'advanced' : 'simple',
+      simpleConfig: (function() {
+        var sc = (src.simpleConfig && typeof src.simpleConfig === 'object') ? deepClone(src.simpleConfig) : {};
+        if (Object.prototype.hasOwnProperty.call(sc, 'charOnlyPlot')) {
+          sc.charOnlyPlot = normalizeDreamCharOnlyPlot(sc.charOnlyPlot);
+        } else if (Object.prototype.hasOwnProperty.call(src, 'charOnlyPlot')) {
+          sc.charOnlyPlot = normalizeDreamCharOnlyPlot(src.charOnlyPlot);
+        } else {
+          sc.charOnlyPlot = DEFAULT_DREAM_CHAR_ONLY_PLOT;
+        }
+        return sc;
+      })(),
       advancedConfig: null,
       createdAt: now,
       updatedAt: now
@@ -10336,6 +10385,9 @@
     if (Object.prototype.hasOwnProperty.call(patchSrc, 'interactionStyle')) {
       validatedPatch.interactionStyle = validateDreamInteractionStyle(patchSrc.interactionStyle);
     }
+    if (Object.prototype.hasOwnProperty.call(patchSrc, 'charOnlyPlot')) {
+      validatedPatch.charOnlyPlot = normalizeDreamCharOnlyPlot(patchSrc.charOnlyPlot);
+    }
     var opts = options && typeof options === 'object' ? options : {};
     var uid = getCurrentUserId(opts.userId);
 
@@ -10393,6 +10445,10 @@
 
   async function updateDreamNarrativePresetInteractionStyle(presetId, interactionStyle, options) {
     return updateDreamNarrativePresetSimpleSettings(presetId, { interactionStyle: interactionStyle }, options);
+  }
+
+  async function updateDreamNarrativePresetCharOnlyPlot(presetId, charOnlyPlot, options) {
+    return updateDreamNarrativePresetSimpleSettings(presetId, { charOnlyPlot: charOnlyPlot }, options);
   }
 
   async function ensureDreamNarrativePresetAdvancedModules(presetId, options) {

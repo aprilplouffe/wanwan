@@ -4005,6 +4005,59 @@
     );
   }
 
+  function resolveLocalDreamCharOnlyPlot(presetRecord) {
+    if (S() && typeof S().getDreamPresetCharOnlyPlot === 'function') {
+      return S().getDreamPresetCharOnlyPlot(presetRecord);
+    }
+    if (presetRecord && typeof presetRecord === 'object') {
+      if (presetRecord.simpleConfig && typeof presetRecord.simpleConfig === 'object' &&
+          Object.prototype.hasOwnProperty.call(presetRecord.simpleConfig, 'charOnlyPlot')) {
+        var scVal = presetRecord.simpleConfig.charOnlyPlot;
+        if (scVal === false || scVal === 'false' || scVal === 0 || scVal === '0') return false;
+        return true;
+      }
+      if (Object.prototype.hasOwnProperty.call(presetRecord, 'charOnlyPlot')) {
+        var topVal = presetRecord.charOnlyPlot;
+        if (topVal === false || topVal === 'false' || topVal === 0 || topVal === '0') return false;
+        return true;
+      }
+    }
+    return true;
+  }
+
+  function buildDreamPlotModeAndPacingSection(resolvedDreamPreset, hasBoundUserPersona) {
+    var charOnlyPlot = resolveLocalDreamCharOnlyPlot(resolvedDreamPreset);
+    var isDualTrack = (charOnlyPlot === false) && !!hasBoundUserPersona;
+
+    var modeBlock = '';
+    if (isDualTrack) {
+      modeBlock =
+        '【织梦 · 双线剧情推进模式（CHAR + USER 共同发展）】\n' +
+        '1. 双线共进：CHAR 与 USER 均拥有符合各自性格、背景、记忆与目标的独立剧情线、行动动机与心理变化，可各自推动事件发展，也可自然交汇。\n' +
+        '2. 灵活视角与独立场景：根据当前剧情重心决定镜头跟随谁；允许出现 CHAR 不在场而 USER 正在经历事件的独立情节，严禁机械平均分配篇幅或生硬交替段落。\n' +
+        '3. 身份与边界隔离：USER 的行动与选择必须贴合其人设、记忆与当前处境，严禁混淆 CHAR 与 USER 的经历、立场与心理。';
+    } else {
+      modeBlock =
+        '【织梦 · 单线剧情推进模式（以 CHAR 为中心）】\n' +
+        '1. CHAR 主导推进：剧情以 CHAR 的行动、心理、经历、所见所闻与自身目标为中心展开。\n' +
+        '2. USER 定位边界：' +
+        (hasBoundUserPersona
+          ? 'USER 可作为故事人物自然出场并与 CHAR 互动，但不要主动展开脱离 CHAR 视角的 USER 独立剧情线，也不要在缺乏剧情依据时替 USER 做出重大独立决定或大幅心理转变；同时不得忽略 USER 已发生的重要事件与既定关系。'
+          : '当前故事未绑定 USER 人设，请保持 CHAR 主导剧情推进，严禁凭空捏造固定的 USER 人物。');
+    }
+
+    var pacingBlock =
+      '【织梦 · 剧情主动性与节奏平衡准则】\n' +
+      '1. 自然主动推进：人物应拥有符合自身性格与目标的行动动机，可主动观察、交流、调查、做决定或采取行动；日常剧情也可通过生活细节、互动与情绪变化自然推进；严禁每段结尾都停在等待用户回应的状态，也严禁反复询问“下一步该怎么办”。\n' +
+      '2. 克制冲突强度：场景中可由已有冲突、目标与伏笔自然引发新事件，严禁为了维持剧情而强行制造意外、误会或高强度危险。\n' +
+      '3. 节奏张弛平衡：在日常互动与生活细节、心理情绪变化、关系发展、事件冲突、伏笔与阶段性结果之间保持均衡；不要每段都发生重大事件，不要连续多段只有空洞对话而无实际进展，不要跳过必要的情绪铺垫，不要让人物关系突然升级或倒退；允许温柔平静的日常与自然收束，不强制每段都使用悬念式结尾。';
+
+    return {
+      isDualTrack: isDualTrack,
+      text: modeBlock + '\n\n' + pacingBlock
+    };
+  }
+
   function buildDreamStoryPromptMessages(storySession, historyBeforeTurn, userText, matchedWorldBookEntries, personalization, projectInstructions, activeDreamPreset, activeWritingStyles) {
     var preset = storySession.presetSnapshot || storySession.preset || null;
     var baseSystemPrompt = '';
@@ -4042,6 +4095,9 @@
     var replyLenCfg = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
     var builtinDreamPresetId = (S() && S().BUILTIN_DREAM_NARRATIVE_PRESET_ID) || 'builtin_default_dream_preset';
     var resolvedDreamPreset = activeDreamPreset || storySession._activeDreamPreset || null;
+    var userPersonaSection = buildDreamUserPersonaSection(storySession);
+    var hasBoundUserPersona = !!userPersonaSection;
+    var plotModeInfo = buildDreamPlotModeAndPacingSection(resolvedDreamPreset, hasBoundUserPersona);
     var isBuiltinDreamPresetActive = !!(
       resolvedDreamPreset &&
       (resolvedDreamPreset.isBuiltin === true || resolvedDreamPreset.type === 'builtin' || resolvedDreamPreset.id === builtinDreamPresetId)
@@ -4064,11 +4120,14 @@
       );
       dreamNarrativeSection = builtinPresetBlocks.join('\n\n');
     } else {
+      var customAdvancementRule = plotModeInfo.isDualTrack
+        ? '3. 剧情推进：结合剧情上下文、CHAR 与 USER 各自的动机以及已有伏笔自然推进故事，可在双线视角间合理切换并写出双方符合人设的行动、心理与互动；\n'
+        : '3. 剧情推进：结合剧情上下文与角色自身动机自然承接并向前推进故事，不因等待用户而停滞，也不无故替 USER 做出重大独立决定或抢夺用户台词；\n';
       dreamNarrativeSection =
         '【织梦 · 沉浸式剧情叙事与篇幅要求】\n' +
         '1. 叙事方式：你必须采用「沉浸式剧情叙事」，融入故事场景与角色视角展开自然连贯的剧情演绎，严禁使用普通 AI 助手的简短问答、总结陈词或客服式回复。\n' +
         '2. 描写细腻度：请丰富铺陈当前场景的环境氛围（光影、声响、气息、空间细节）、人物的肢体动作、眼神与微表情神态、细腻的心理活动以及贴合人设语气的自然人物对话。\n' +
-        '3. 剧情推进：根据剧情上下文与用户的最新发言/行动自然承接并向前推进故事，留下可供用户继续互动的剧情落点，不要替用户做决定或抢夺用户的台词。\n' +
+        customAdvancementRule +
         '4. 回复字数范围（严格执行）：本次回复的【实际中文字数】必须控制在 ' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 字之间（当前设置：' + replyLenCfg.label + ' · ' + replyLenCfg.rangeText + '）。\n' +
         '5. 完整性与质量约束：请在上述字数范围内完整收束本轮场景与对话，避免在句子中途截断；严禁为了凑字数而原地重复内容、堆砌空洞辞藻或添加无意义的流水账描写。';
     }
@@ -4126,8 +4185,6 @@
         '4. 避免冲突与过度修饰：当不同文风的表达倾向存在张力时，以最契合当下剧情和情绪的方式自然协调；即便是「强烈」文风也严禁重复描写同一细节、堆砌形容词、过度空洞抒情或为了展示文风而导致剧情停滞。\n' +
         '5. 保持叙事与人设稳定：在融合文风的同时，必须始终保持角色性格与说话语气稳定、剧情推进连贯顺畅、人物对话真实自然。';
     }
-    var userPersonaSection = buildDreamUserPersonaSection(storySession);
-    var hasBoundUserPersona = !!userPersonaSection;
     var consistencySection =
       '【织梦 · 人物性格与关系连续性准则】\n' +
       '1. 性格一贯性：CHAR 的性格、身份、语言习惯、行为方式与核心价值观须持续贯穿全篇；不得为制造冲突而无故性格反转，任何转变都须有事件、心理过程或关系发展支撑。\n' +
@@ -4147,6 +4204,7 @@
       '- 请完整继承上述角色预设中的角色名称、性格、身份、人物背景与提示词，将其与平行世界 IF 故事设定结合作为剧情基础，自然推进织梦剧情互动。\n\n' +
       (userPersonaSection ? (userPersonaSection + '\n\n') : '') +
       consistencySection + '\n\n' +
+      plotModeInfo.text + '\n\n' +
       dreamNarrativeSection +
       customWritingStyleSection;
 
@@ -7689,6 +7747,19 @@
           ],
           sceneLabel: '推荐设置',
           scene: '初次使用推荐『自然真实』，让角色保持独立人格和自然的互动表现。'
+        },
+        {
+          key: 'char-only-plot',
+          name: '仅推进 CHAR 剧情',
+          icon: 'fa-solid fa-route',
+          helpTitle: '什么是「仅推进 CHAR 剧情」？',
+          explain: '开启时主要推进 CHAR 的剧情；关闭时允许 CHAR 和 USER 双方的剧情线共同发展。',
+          exampleItems: [
+            { label: '开启（默认）', text: '故事镜头以 CHAR 为中心，USER 可自然互动但不会脱离 CHAR 视角展开独立支线。' },
+            { label: '关闭（双线）', text: 'CHAR 与 USER 都可拥有符合自身设定的独立行动、心理与场景切换（若故事未绑定 USER 则自动保持 CHAR 主导）。' }
+          ],
+          sceneLabel: '推荐建议',
+          scene: '单主角代入体验建议保持开启；希望双主角各自推动剧情时可关闭。'
         }
       ];
 
@@ -7775,6 +7846,10 @@
           if (interactionStyleOptions[i].value === raw) return raw;
         }
         return 'natural';
+      }
+
+      function resolveInitialCharOnlyPlot(presetRecord) {
+        return resolveLocalDreamCharOnlyPlot(presetRecord);
       }
 
       function getDetailLevelDynamicDesc(val) {
@@ -7904,10 +7979,12 @@
         var selectedStoryPacing = resolveInitialStoryPacing(activePresetRecord);
         var selectedDetailLevel = resolveInitialDetailLevel(activePresetRecord);
         var selectedInteractionStyle = resolveInitialInteractionStyle(activePresetRecord);
+        var selectedCharOnlyPlot = resolveInitialCharOnlyPlot(activePresetRecord);
         var savedNarrativeStyle = selectedNarrativeStyle;
         var savedStoryPacing = selectedStoryPacing;
         var savedDetailLevel = selectedDetailLevel;
         var savedInteractionStyle = selectedInteractionStyle;
+        var savedCharOnlyPlot = selectedCharOnlyPlot;
         var isSavingSimpleSettings = false;
         presetEditorBackTarget = activePresetRecord;
         presetEditorDirtyChecker = function() {
@@ -7915,7 +7992,8 @@
             selectedNarrativeStyle !== savedNarrativeStyle ||
             selectedStoryPacing !== savedStoryPacing ||
             selectedDetailLevel !== savedDetailLevel ||
-            selectedInteractionStyle !== savedInteractionStyle
+            selectedInteractionStyle !== savedInteractionStyle ||
+            selectedCharOnlyPlot !== savedCharOnlyPlot
           );
         };
         if (editorSubtitleEl) {
@@ -7973,6 +8051,20 @@
             groupBodyHtml = renderDetailLevelSliderHtml(selectedDetailLevel);
           } else if (item.key === 'character-interaction') {
             groupBodyHtml = renderSimpleRadioCardsHtml(interactionStyleOptions, selectedInteractionStyle, '角色互动方式', 'data-interaction-style');
+          } else if (item.key === 'char-only-plot') {
+            groupBodyHtml =
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 2px 2px;">' +
+                '<div style="flex:1;min-width:0;">' +
+                  '<div id="aiw-dream-preset-char-only-plot-status" style="font-size:13px;font-weight:600;color:var(--aiw-text);margin-bottom:4px;">' +
+                    (selectedCharOnlyPlot ? '已开启：仅推进 CHAR 剧情' : '已关闭：CHAR + USER 双线剧情') +
+                  '</div>' +
+                  '<div style="font-size:12px;line-height:1.55;color:var(--aiw-text-muted);">开启时主要推进 CHAR 的剧情；关闭时允许 CHAR 和 USER 双方的剧情线共同发展。</div>' +
+                '</div>' +
+                '<label class="aiw-switch" style="flex-shrink:0;" title="切换仅推进 CHAR 剧情开关">' +
+                  '<input type="checkbox" id="aiw-dream-preset-char-only-plot-toggle"' + (selectedCharOnlyPlot ? ' checked' : '') + ' aria-label="仅推进 CHAR 剧情">' +
+                  '<span class="aiw-switch-track"></span>' +
+                '</label>' +
+              '</div>';
           }
           return (
             '<div class="aiw-st-card aiw-dream-preset-editor-group-card">' +
@@ -8391,6 +8483,19 @@
           detailSliderEl.addEventListener('change', handleDetailSliderUpdate);
         }
 
+        var charOnlyPlotToggleEl = editorWrapEl.querySelector('#aiw-dream-preset-char-only-plot-toggle');
+        var charOnlyPlotStatusEl = editorWrapEl.querySelector('#aiw-dream-preset-char-only-plot-status');
+        if (charOnlyPlotToggleEl) {
+          charOnlyPlotToggleEl.addEventListener('change', function() {
+            selectedCharOnlyPlot = !!charOnlyPlotToggleEl.checked;
+            if (charOnlyPlotStatusEl) {
+              charOnlyPlotStatusEl.textContent = selectedCharOnlyPlot
+                ? '已开启：仅推进 CHAR 剧情'
+                : '已关闭：CHAR + USER 双线剧情';
+            }
+          });
+        }
+
         if (saveBtn) {
           saveBtn.addEventListener('click', async function() {
             if (isSavingSimpleSettings) return;
@@ -8410,7 +8515,8 @@
                 narrativeStyle: selectedNarrativeStyle,
                 storyPacing: selectedStoryPacing,
                 detailLevel: selectedDetailLevel,
-                interactionStyle: selectedInteractionStyle
+                interactionStyle: selectedInteractionStyle,
+                charOnlyPlot: selectedCharOnlyPlot
               });
               var updatedWithActive = Object.assign({}, updated, {
                 isActive: !!activePresetRecord.isActive || (storySession.dreamPresetId === updated.id)
@@ -8421,6 +8527,7 @@
               savedStoryPacing = selectedStoryPacing;
               savedDetailLevel = selectedDetailLevel;
               savedInteractionStyle = selectedInteractionStyle;
+              savedCharOnlyPlot = selectedCharOnlyPlot;
               if (updatedWithActive.isActive) {
                 storySession._activeDreamPreset = updatedWithActive;
               }
