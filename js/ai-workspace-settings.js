@@ -2412,12 +2412,18 @@
     return out;
   }
 
-  function openNewPresetEditor(initialData) {
+  function openNewPresetEditor(initialData, categoryOverride) {
     _ctx.editingPresetId = null;
+    var targetCategory = (categoryOverride === 'user' || (initialData && initialData.category === 'user') || _ctx.activePresetTab === 'user')
+      ? 'user'
+      : 'char';
+    _ctx.activePresetTab = targetCategory;
+    var isUserCat = targetCategory === 'user';
     var base = Object.assign({
+      category: targetCategory,
       name: '',
       avatarType: 'icon',
-      avatarValue: 'fa-solid fa-wand-magic-sparkles',
+      avatarValue: isUserCat ? 'fa-solid fa-user' : 'fa-solid fa-wand-magic-sparkles',
       description: '',
       systemPrompt: '',
       replyStyle: '温和自然',
@@ -2426,24 +2432,35 @@
       personality: '',
       identity: '',
       linkedUserPresetId: '',
-      isDefault: (_ctx.presets || []).length === 0,
+      isDefault: isUserCat ? ((_ctx.userPresets || []).length === 0) : ((_ctx.presets || []).length === 0),
       worldBookIds: []
     }, initialData || {});
-    base.worldBookIds = filterValidWorldBookIds(base.worldBookIds);
+    base.category = targetCategory;
+    if (isUserCat) {
+      base.worldBookIds = [];
+      base.linkedUserPresetId = '';
+    } else {
+      base.worldBookIds = filterValidWorldBookIds(base.worldBookIds);
+    }
     _ctx.editorDraft = base;
     pushView('preset-editor');
   }
 
   function openEditPresetEditor(preset) {
     if (!preset) return;
+    var isUserCat = preset.category === 'user' || preset.isUser === true;
+    _ctx.activePresetTab = isUserCat ? 'user' : 'char';
     _ctx.editingPresetId = preset.id;
     _ctx.editorDraft = Object.assign({
+      category: isUserCat ? 'user' : 'char',
       charName: '',
       personality: '',
       identity: '',
       linkedUserPresetId: ''
     }, preset, {
-      worldBookIds: filterValidWorldBookIds(preset.worldBookIds)
+      category: isUserCat ? 'user' : 'char',
+      linkedUserPresetId: isUserCat ? '' : String(preset.linkedUserPresetId || '').trim(),
+      worldBookIds: isUserCat ? [] : filterValidWorldBookIds(preset.worldBookIds)
     });
     pushView('preset-editor');
   }
@@ -2463,46 +2480,49 @@
     var newBtn = layer.querySelector('#aiw-pr-new-btn');
     if (newBtn) {
       newBtn.addEventListener('click', function() {
-        if (_ctx.activePresetTab === 'user') {
-          notifyToast('USER 预设新建功能即将推出');
-        } else {
-          openNewPresetEditor();
-        }
+        openNewPresetEditor(null, _ctx.activePresetTab === 'user' ? 'user' : 'char');
       });
     }
     var emptyCreateBtn = layer.querySelector('#aiw-pr-empty-create');
     if (emptyCreateBtn) {
-      emptyCreateBtn.addEventListener('click', function() { openNewPresetEditor(); });
+      emptyCreateBtn.addEventListener('click', function() { openNewPresetEditor(null, 'char'); });
     }
     var userEmptyCreateBtn = layer.querySelector('#aiw-pr-user-empty-create');
     if (userEmptyCreateBtn) {
       userEmptyCreateBtn.addEventListener('click', function() {
-        notifyToast('USER 预设新建功能即将推出');
+        openNewPresetEditor(null, 'user');
       });
     }
 
     var importBtn = layer.querySelector('#aiw-pr-import-btn');
     if (importBtn) {
       importBtn.addEventListener('click', function() {
-        if (_ctx.activePresetTab === 'user') {
-          notifyToast('USER 预设导入功能即将推出');
-          return;
-        }
+        var targetCat = _ctx.activePresetTab === 'user' ? 'user' : 'char';
         openImportPromptModal('list', async function(parsed) {
           var payload = parsed.kind === 'preset'
-            ? parsed.preset
+            ? Object.assign({}, parsed.preset, {
+                category: targetCat,
+                isUser: targetCat === 'user',
+                worldBookIds: targetCat === 'user' ? [] : parsed.preset.worldBookIds,
+                linkedUserPresetId: targetCat === 'user' ? '' : parsed.preset.linkedUserPresetId
+              })
             : {
-                name: parsed.name || '导入的提示词',
-                description: '从外部导入的提示词预设',
+                category: targetCat,
+                isUser: targetCat === 'user',
+                name: parsed.name || (targetCat === 'user' ? '导入的 USER 预设' : '导入的提示词'),
+                description: targetCat === 'user' ? '从外部导入的用户人物预设' : '从外部导入的提示词预设',
                 systemPrompt: parsed.systemPrompt,
                 replyStyle: '温和自然',
-                detailLevel: '适中'
+                detailLevel: '适中',
+                worldBookIds: [],
+                linkedUserPresetId: ''
               };
           await S().createPreset(payload);
-          _ctx.presets = await S().listPresets();
+          _ctx.presets = await S().listPresets('char');
+          _ctx.userPresets = await S().listPresets('user');
           notifyWorkspaceStateChanged();
           renderCurrentView();
-          notifyToast('已导入并创建预设「' + payload.name + '」');
+          notifyToast('已导入并创建' + (targetCat === 'user' ? ' USER ' : '') + '预设「' + payload.name + '」');
         });
       });
     }
@@ -2511,7 +2531,9 @@
       btn.addEventListener('click', async function() {
         var act = btn.getAttribute('data-pr-act');
         var id = btn.getAttribute('data-pr-id');
-        var preset = (_ctx.presets || []).find(function(p) { return p.id === id; });
+        var isUserTab = _ctx.activePresetTab === 'user';
+        var sourceList = isUserTab ? (_ctx.userPresets || []) : (_ctx.presets || []);
+        var preset = sourceList.find(function(p) { return p.id === id; });
         if (!preset) return;
 
         if (act === 'edit') {
@@ -2522,13 +2544,15 @@
             return;
           }
           await S().setDefaultPreset(id);
-          _ctx.presets = await S().listPresets();
+          _ctx.presets = await S().listPresets('char');
+          _ctx.userPresets = await S().listPresets('user');
           notifyWorkspaceStateChanged();
           renderCurrentView();
-          notifyToast('已将「' + preset.name + '」设为默认预设');
+          notifyToast('已将「' + preset.name + '」设为默认' + (isUserTab ? ' USER 预设' : '预设'));
         } else if (act === 'duplicate') {
           var copied = await S().duplicatePreset(id);
-          _ctx.presets = await S().listPresets();
+          _ctx.presets = await S().listPresets('char');
+          _ctx.userPresets = await S().listPresets('user');
           notifyWorkspaceStateChanged();
           renderCurrentView();
           if (copied) notifyToast('已复制创建「' + copied.name + '」');
@@ -2536,13 +2560,14 @@
           openExportPresetModal(preset);
         } else if (act === 'delete') {
           showConfirmModal(
-            '删除角色预设',
-            '确定要删除「' + preset.name + '」吗？此操作会从本地存储永久移除该角色预设。',
+            isUserTab ? '删除 USER 预设' : '删除角色预设',
+            '确定要删除「' + preset.name + '」吗？此操作会从本地存储永久移除该' + (isUserTab ? ' USER ' : '角色') + '预设。',
             '确认删除',
             true,
             async function() {
               await S().deletePreset(id);
-              _ctx.presets = await S().listPresets();
+              _ctx.presets = await S().listPresets('char');
+              _ctx.userPresets = await S().listPresets('user');
               notifyWorkspaceStateChanged();
               renderCurrentView();
               notifyToast('已删除预设「' + preset.name + '」');
@@ -2642,7 +2667,7 @@
       return '<option value="' + escapeHtml(up.id) + '"' + selected + '>' + escapeHtml(up.name) + '</option>';
     }).join('');
 
-    var isUserEditor = _ctx.activePresetTab === 'user';
+    var isUserEditor = (_ctx.activePresetTab === 'user') || (d && d.category === 'user');
     var pageTitle = isUserEditor ? (isEdit ? '编辑用户预设' : '新建用户预设') : (isEdit ? '编辑角色预设' : '新建角色预设');
     var saveButtonText = isUserEditor ? (isEdit ? '保存修改' : '创建并保存用户预设') : (isEdit ? '保存修改' : '创建并保存角色预设');
 
@@ -2710,20 +2735,22 @@
           '</div>' +
         '</div>' +
 
-        '<div class="aiw-st-group-title">绑定世界书</div>' +
-        '<div class="aiw-st-card aiw-st-pad">' +
-          '<div class="aiw-field-head">' +
-            '<span class="aiw-field-label" style="margin:0;">选择该预设关联的世界书（支持多选）</span>' +
-            '<span class="aiw-char-meta" id="aiw-pe-wb-count">已绑定 ' + boundIds.length + ' 本</span>' +
-          '</div>' +
-          '<div class="aiw-pe-wb-note" id="aiw-pe-wb-note">' +
-            (isEdit ? '勾选变化将自动保存；' : '随预设创建一并保存；') +
-            (globalWbCount > 0
-              ? ('当前另有 ' + globalWbCount + ' 本全局世界书同时生效，重复世界书仅计算一次。')
-              : '全局世界书与预设绑定可同时生效，重复世界书仅计算一次。') +
-          '</div>' +
-          wbChecklistHtml +
-        '</div>' +
+        (!isUserEditor ? (
+          '<div class="aiw-st-group-title">绑定世界书</div>' +
+          '<div class="aiw-st-card aiw-st-pad">' +
+            '<div class="aiw-field-head">' +
+              '<span class="aiw-field-label" style="margin:0;">选择该预设关联的世界书（支持多选）</span>' +
+              '<span class="aiw-char-meta" id="aiw-pe-wb-count">已绑定 ' + boundIds.length + ' 本</span>' +
+            '</div>' +
+            '<div class="aiw-pe-wb-note" id="aiw-pe-wb-note">' +
+              (isEdit ? '勾选变化将自动保存；' : '随预设创建一并保存；') +
+              (globalWbCount > 0
+                ? ('当前另有 ' + globalWbCount + ' 本全局世界书同时生效，重复世界书仅计算一次。')
+                : '全局世界书与预设绑定可同时生效，重复世界书仅计算一次。') +
+            '</div>' +
+            wbChecklistHtml +
+          '</div>'
+        ) : '') +
 
         '<div class="aiw-st-group-title">' + (isUserEditor ? '详细人物设定（User Persona）' : '系统提示词（System Prompt）') + '</div>' +
         '<div class="aiw-st-card aiw-st-pad">' +
@@ -2897,9 +2924,12 @@
           if (p.description && !descInput.value.trim()) descInput.value = p.description;
           if (p.replyStyle) {
             draft.replyStyle = p.replyStyle;
-            styleInput.value = p.replyStyle;
+            if (styleInput) styleInput.value = p.replyStyle;
           }
           if (p.detailLevel) draft.detailLevel = p.detailLevel;
+          if (charNameInput && p.charName && !charNameInput.value.trim()) charNameInput.value = p.charName;
+          if (personalityInput && p.personality && !personalityInput.value.trim()) personalityInput.value = p.personality;
+          if (identityInput && p.identity && !identityInput.value.trim()) identityInput.value = p.identity;
           promptTa.value = p.systemPrompt || '';
         } else {
           if (parsed.name && !nameInput.value.trim()) nameInput.value = parsed.name;
@@ -2950,12 +2980,18 @@
 
     // 导出
     layer.querySelector('#aiw-pe-export').addEventListener('click', function() {
+      var isUserExport = (_ctx.activePresetTab === 'user') || (draft && draft.category === 'user');
       var snapshot = Object.assign({}, draft, {
+        category: isUserExport ? 'user' : 'char',
         name: nameInput.value.trim() || '未命名预设',
         description: descInput.value.trim(),
-        replyStyle: styleInput.value.trim() || '温和自然',
+        charName: charNameInput ? charNameInput.value.trim() : (draft.charName || ''),
+        personality: personalityInput ? personalityInput.value.trim() : (draft.personality || ''),
+        identity: identityInput ? identityInput.value.trim() : (draft.identity || ''),
+        replyStyle: styleInput ? (styleInput.value.trim() || '温和自然') : (draft.replyStyle || '温和自然'),
         systemPrompt: promptTa.value,
-        worldBookIds: filterValidWorldBookIds(draft.worldBookIds)
+        linkedUserPresetId: isUserExport ? '' : (draft.linkedUserPresetId || ''),
+        worldBookIds: isUserExport ? [] : filterValidWorldBookIds(draft.worldBookIds)
       });
       openExportPresetModal(snapshot);
     });
@@ -2988,8 +3024,11 @@
         return;
       }
 
+      var isUserCategory = (_ctx.activePresetTab === 'user') || (draft && draft.category === 'user');
       var linkedUserSelect = layer.querySelector('#aiw-pe-linked-user');
       var payload = {
+        category: isUserCategory ? 'user' : 'char',
+        isUser: isUserCategory,
         name: nameVal,
         avatarType: draft.avatarType,
         avatarValue: draft.avatarValue,
@@ -2999,10 +3038,10 @@
         charName: charNameInput ? charNameInput.value.trim() : (draft.charName || ''),
         personality: personalityInput ? personalityInput.value.trim() : (draft.personality || ''),
         identity: identityInput ? identityInput.value.trim() : (draft.identity || ''),
-        linkedUserPresetId: linkedUserSelect ? linkedUserSelect.value.trim() : (draft.linkedUserPresetId || ''),
+        linkedUserPresetId: isUserCategory ? '' : (linkedUserSelect ? linkedUserSelect.value.trim() : (draft.linkedUserPresetId || '')),
         isDefault: !!(defaultToggle && defaultToggle.checked),
         systemPrompt: promptTa.value,
-        worldBookIds: filterValidWorldBookIds(draft.worldBookIds)
+        worldBookIds: isUserCategory ? [] : filterValidWorldBookIds(draft.worldBookIds)
       };
 
       if (_ctx.editingPresetId) {
@@ -3062,7 +3101,8 @@
         notifyToast('已创建预设「' + nameVal + '」');
       }
 
-      _ctx.presets = await S().listPresets();
+      _ctx.presets = await S().listPresets('char');
+      _ctx.userPresets = await S().listPresets('user');
       notifyWorkspaceStateChanged();
       popView();
     }

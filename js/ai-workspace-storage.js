@@ -589,8 +589,8 @@
       charName: raw && raw.charName != null ? String(raw.charName) : '',
       personality: raw && raw.personality != null ? String(raw.personality) : '',
       identity: raw && raw.identity != null ? String(raw.identity) : '',
-      worldBookIds: normalizeWorldBookIdList(raw && raw.worldBookIds),
-      linkedUserPresetId: String((raw && raw.linkedUserPresetId) || '').trim(),
+      worldBookIds: isUser ? [] : normalizeWorldBookIdList(raw && raw.worldBookIds),
+      linkedUserPresetId: isUser ? '' : String((raw && raw.linkedUserPresetId) || '').trim(),
       createdAt: Number(raw && raw.createdAt) || now,
       updatedAt: Number(raw && raw.updatedAt) || now
     };
@@ -725,8 +725,9 @@
       updatedAt: now
     }));
 
-    // 若目前没有任何预设，自动将新建的设为默认，或尊重显式指定
-    if (ids.length === 0 && data && data.isDefault !== false) {
+    // 若当前分类下没有任何预设，自动将新建的设为该分类默认，或尊重显式指定
+    var existingSameCat = await listPresets(preset.category === 'user' ? 'user' : 'char');
+    if (existingSameCat.length === 0 && (!data || data.isDefault !== false)) {
       preset.isDefault = true;
     }
 
@@ -757,9 +758,10 @@
       if (patch.isDefault) {
         await setDefaultPreset(id);
       } else {
-        var currentDef = await dbGetConfig(KEYS.DEFAULT_PRESET_ID);
+        var defKey = existing.category === 'user' ? 'aiw_default_user_preset_id' : KEYS.DEFAULT_PRESET_ID;
+        var currentDef = await dbGetConfig(defKey);
         if (currentDef === id) {
-          await dbPutConfig(KEYS.DEFAULT_PRESET_ID, '');
+          await dbPutConfig(defKey, '');
         }
       }
     }
@@ -831,15 +833,19 @@
       version: 1,
       exportedAt: new Date().toISOString(),
       preset: {
+        category: p.category,
         name: p.name,
         avatarType: p.avatarType,
         avatarValue: p.avatarValue,
         description: p.description,
         systemPrompt: p.systemPrompt,
+        charName: p.charName,
+        personality: p.personality,
+        identity: p.identity,
         replyStyle: p.replyStyle,
         detailLevel: p.detailLevel,
-        worldBookIds: p.worldBookIds,
-        linkedUserPresetId: p.linkedUserPresetId
+        worldBookIds: p.category === 'user' ? [] : p.worldBookIds,
+        linkedUserPresetId: p.category === 'user' ? '' : p.linkedUserPresetId
       }
     }, null, 2);
   }
@@ -857,15 +863,19 @@
           return {
             kind: 'preset',
             preset: {
+              category: (src.category === 'user' || src.isUser === true) ? 'user' : 'char',
               name: String(src.name || '').trim() || '导入的预设',
               avatarType: src.avatarType === 'image' ? 'image' : 'icon',
-              avatarValue: String(src.avatarValue || 'fa-solid fa-wand-magic-sparkles'),
+              avatarValue: String(src.avatarValue || ((src.category === 'user' || src.isUser === true) ? 'fa-solid fa-user' : 'fa-solid fa-wand-magic-sparkles')),
               description: String(src.description || ''),
               systemPrompt: String(src.systemPrompt != null ? src.systemPrompt : (src.prompt || '')),
+              charName: String(src.charName || ''),
+              personality: String(src.personality || ''),
+              identity: String(src.identity || ''),
               replyStyle: String(src.replyStyle || '温和自然'),
               detailLevel: ['精简', '适中', '详尽'].indexOf(src.detailLevel) !== -1 ? src.detailLevel : '适中',
-              worldBookIds: normalizeWorldBookIdList(src.worldBookIds),
-              linkedUserPresetId: String(src.linkedUserPresetId || '').trim()
+              worldBookIds: (src.category === 'user' || src.isUser === true) ? [] : normalizeWorldBookIdList(src.worldBookIds),
+              linkedUserPresetId: (src.category === 'user' || src.isUser === true) ? '' : String(src.linkedUserPresetId || '').trim()
             }
           };
         }
