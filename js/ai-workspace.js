@@ -2717,23 +2717,121 @@
         ? item.trim()
         : (item && typeof item === 'object' ? String(item.content || item.text || '').trim() : '');
       if (!text) continue;
-      valid.push({
+      var stmRow = {
         id: (item && item.id) ? String(item.id) : ('dream_stm_' + now + '_' + i),
         content: text,
         createdAt: (item && Number(item.createdAt)) || now
-      });
+      };
+      if (item && typeof item === 'object' && item.sourceMessageId) {
+        stmRow.sourceMessageId = String(item.sourceMessageId).trim();
+      }
+      valid.push(stmRow);
     }
     if (valid.length > 10) {
       valid = valid.slice(valid.length - 10);
     }
     return valid.map(function(entry, idx) {
-      return {
+      var mapped = {
         index: idx + 1,
         id: entry.id,
         content: entry.content,
         createdAt: entry.createdAt
       };
+      if (entry.sourceMessageId) {
+        mapped.sourceMessageId = entry.sourceMessageId;
+      }
+      return mapped;
     });
+  }
+
+  function normalizeLocalDreamPlotThreads(rawList) {
+    if (S() && typeof S().normalizeDreamPlotThreads === 'function') {
+      return S().normalizeDreamPlotThreads(rawList);
+    }
+    if (!Array.isArray(rawList)) return [];
+    var now = Date.now();
+    var valid = [];
+    for (var i = 0; i < rawList.length; i++) {
+      var item = rawList[i];
+      if (!item || typeof item !== 'object') continue;
+      var title = String(item.title || item.name || '').trim();
+      var description = String(item.description || item.content || '').trim();
+      if (!title && !description) continue;
+      var rawStatus = String(item.status || 'unresolved').trim().toLowerCase();
+      var status = (rawStatus === 'resolved' || rawStatus === 'in_progress' || rawStatus === 'unresolved')
+        ? rawStatus
+        : 'unresolved';
+      valid.push({
+        id: item.id ? String(item.id).trim() : ('dream_thread_' + now + '_' + i),
+        title: title || description.slice(0, 24),
+        description: description,
+        status: status,
+        kind: item.kind ? String(item.kind).trim() : 'foreshadowing',
+        sourceMessageId: item.sourceMessageId ? String(item.sourceMessageId).trim() : '',
+        resolvedByMessageId: item.resolvedByMessageId ? String(item.resolvedByMessageId).trim() : '',
+        createdAt: Number(item.createdAt) || now,
+        updatedAt: Number(item.updatedAt) || Number(item.createdAt) || now
+      });
+    }
+    return valid;
+  }
+
+  function cleanupDreamMemoriesForReplacedMessages(storySession, removedMessageIds) {
+    if (!storySession || !Array.isArray(removedMessageIds) || removedMessageIds.length === 0) return false;
+    var idSet = {};
+    var hasAnyId = false;
+    for (var i = 0; i < removedMessageIds.length; i++) {
+      var mid = String(removedMessageIds[i] || '').trim();
+      if (mid) {
+        idSet[mid] = true;
+        hasAnyId = true;
+      }
+    }
+    if (!hasAnyId) return false;
+    var changed = false;
+
+    if (Array.isArray(storySession.shortTermMemories) && storySession.shortTermMemories.length > 0) {
+      var origStm = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
+      var filteredStm = origStm.filter(function(entry) {
+        var sid = entry && entry.sourceMessageId ? String(entry.sourceMessageId).trim() : '';
+        if (sid && idSet[sid]) {
+          changed = true;
+          return false;
+        }
+        return true;
+      });
+      if (changed) {
+        storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(filteredStm);
+      }
+    }
+
+    if (Array.isArray(storySession.plotThreads) && storySession.plotThreads.length > 0) {
+      var origThreads = normalizeLocalDreamPlotThreads(storySession.plotThreads);
+      var nextThreads = [];
+      for (var t = 0; t < origThreads.length; t++) {
+        var th = origThreads[t];
+        var srcId = th.sourceMessageId ? String(th.sourceMessageId).trim() : '';
+        var resId = th.resolvedByMessageId ? String(th.resolvedByMessageId).trim() : '';
+        if (srcId && idSet[srcId]) {
+          changed = true;
+          continue;
+        }
+        if (resId && idSet[resId]) {
+          changed = true;
+          nextThreads.push(Object.assign({}, th, {
+            status: 'unresolved',
+            resolvedByMessageId: '',
+            updatedAt: Date.now()
+          }));
+          continue;
+        }
+        nextThreads.push(th);
+      }
+      if (changed) {
+        storySession.plotThreads = normalizeLocalDreamPlotThreads(nextThreads);
+      }
+    }
+    return changed;
   }
 
   function normalizeLocalDreamLongTermMemories(rawList) {
@@ -3272,7 +3370,7 @@
     }
   }
 
-  async function generateDreamTurnShortTermMemory(storySession, userText, assistantText, effectiveApi) {
+  async function generateDreamTurnShortTermMemory(storySession, userText, assistantText, effectiveApi, sourceMessageId) {
     if (!storySession) return null;
     var uText = String(userText || '').trim();
     var aText = String(assistantText || '').trim();
@@ -3340,15 +3438,187 @@
       memoryText = buildFallbackDreamTurnShortTermMemory(roleDisplay, uText, aText);
     }
 
+    var cleanSourceMsgId = sourceMessageId ? String(sourceMessageId).trim() : '';
     var currentList = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
-    currentList.push({
+    if (cleanSourceMsgId) {
+      currentList = currentList.filter(function(item) {
+        return !(item && item.sourceMessageId && String(item.sourceMessageId).trim() === cleanSourceMsgId);
+      });
+    }
+    var newStmEntry = {
       id: 'dream_stm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       content: memoryText,
       createdAt: Date.now()
-    });
+    };
+    if (cleanSourceMsgId) {
+      newStmEntry.sourceMessageId = cleanSourceMsgId;
+    }
+    currentList.push(newStmEntry);
     storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(currentList);
     await persistDreamStorySession(storySession);
     return storySession.shortTermMemories;
+  }
+
+  function normDreamThreadTitleKey(text) {
+    return String(text || '')
+      .replace(/\s+/g, '')
+      .replace(/[，。！？、；：""''（）()【】\[\]]/g, '')
+      .toLowerCase()
+      .trim();
+  }
+
+  function parseDreamPlotThreadJsonOutput(rawText) {
+    var clean = String(rawText || '').trim();
+    if (!clean) return null;
+    clean = clean.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    var firstBrace = clean.indexOf('{');
+    var lastBrace = clean.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      clean = clean.slice(firstBrace, lastBrace + 1);
+    }
+    try {
+      var parsed = JSON.parse(clean);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function updateDreamPlotThreadsFromTurn(storySession, userText, assistantText, assistantMsgId, effectiveApi) {
+    if (!storySession) return [];
+    var uText = String(userText || '').trim();
+    var aText = String(assistantText || '').trim();
+    if (!uText || !aText) return normalizeLocalDreamPlotThreads(storySession.plotThreads);
+    if (!AI() || typeof AI().requestChatCompletion !== 'function' || !effectiveApi || !effectiveApi.configured) {
+      return normalizeLocalDreamPlotThreads(storySession.plotThreads);
+    }
+
+    var existingThreads = normalizeLocalDreamPlotThreads(storySession.plotThreads);
+    var activeThreads = existingThreads.filter(function(t) {
+      return t.status === 'unresolved' || t.status === 'in_progress';
+    });
+
+    var activeListText = activeThreads.length > 0
+      ? activeThreads.map(function(t) {
+          return '- id: "' + t.id + '" | 状态: ' + t.status + ' | 标题: ' + t.title + (t.description ? (' | 说明: ' + t.description) : '');
+        }).join('\n')
+      : '（暂无活跃伏笔或约定）';
+
+    var threadPrompt = [
+      {
+        role: 'system',
+        content:
+          '你是「织梦」平行世界故事的剧情伏笔与约定追踪器。请仅根据本轮实际发生的文本，输出严格 JSON（不要输出额外说明）：\n' +
+          '{\n' +
+          '  "newThreads": [{ "title": "简短标题(<=18字)", "description": "具体事实或未解悬念(<=60字)", "kind": "foreshadowing|promise|goal|conflict" }],\n' +
+          '  "updates": [{ "id": "已有伏笔id", "status": "in_progress|resolved", "note": "本轮推进或完结的直接依据(<=40字)" }]\n' +
+          '}\n' +
+          '严格规则：\n' +
+          '1. 宁缺毋滥：仅记录明确影响后续剧情的关键约定、未解秘密、长期目标、隐患或核心冲突；普通日常琐事不要记录，每轮 newThreads 最多 2 条，没有则输出 []。\n' +
+          '2. 严禁臆测完结：只有当本轮文本中**明确写出了该约定已兑现、秘密已彻底揭晓、或冲突已明确化解**时，才可将该 id 标为 "resolved"；若只是被提及或有所调查/推进但尚未收束，标为 "in_progress"；毫无涉及则不要放进 updates。\n' +
+          '3. 不得重复记录已有活跃伏笔。'
+      },
+      {
+        role: 'user',
+        content:
+          '【当前活跃伏笔与约定】\n' + activeListText + '\n\n' +
+          '【本轮输入/行动】\n' + uText.slice(0, 1200) + '\n\n' +
+          '【本轮剧情回应】\n' + aText.slice(0, 2200)
+      }
+    ];
+
+    try {
+      var res = await AI().requestChatCompletion({
+        apiConfig: effectiveApi,
+        model: effectiveApi.model,
+        temperature: 0.1,
+        messages: threadPrompt
+      });
+      var parsed = parseDreamPlotThreadJsonOutput(res && res.content);
+      if (!parsed) return existingThreads;
+
+      var now = Date.now();
+      var cleanMsgId = assistantMsgId ? String(assistantMsgId).trim() : '';
+      var threadMap = {};
+      var nextList = existingThreads.map(function(t) {
+        var copy = Object.assign({}, t);
+        threadMap[copy.id] = copy;
+        return copy;
+      });
+
+      var updates = Array.isArray(parsed.updates) ? parsed.updates : [];
+      for (var u = 0; u < updates.length; u++) {
+        var upd = updates[u];
+        if (!upd || typeof upd !== 'object') continue;
+        var targetId = String(upd.id || '').trim();
+        var targetThread = threadMap[targetId];
+        if (!targetThread || targetThread.status === 'resolved') continue;
+        var nextStatus = String(upd.status || '').trim().toLowerCase();
+        var noteText = String(upd.note || '').trim();
+        if (nextStatus === 'resolved') {
+          targetThread.status = 'resolved';
+          if (cleanMsgId) targetThread.resolvedByMessageId = cleanMsgId;
+          targetThread.updatedAt = now;
+          if (noteText && targetThread.description.indexOf(noteText) === -1) {
+            targetThread.description = targetThread.description
+              ? (targetThread.description + '（已收束：' + noteText + '）')
+              : noteText;
+          }
+        } else if (nextStatus === 'in_progress') {
+          targetThread.status = 'in_progress';
+          targetThread.updatedAt = now;
+          if (noteText && targetThread.description.indexOf(noteText) === -1) {
+            targetThread.description = targetThread.description
+              ? (targetThread.description + '；进展：' + noteText)
+              : noteText;
+          }
+        }
+      }
+
+      var existingKeySet = {};
+      for (var ek = 0; ek < nextList.length; ek++) {
+        var k = normDreamThreadTitleKey(nextList[ek].title);
+        if (k) existingKeySet[k] = true;
+      }
+
+      var newThreads = Array.isArray(parsed.newThreads) ? parsed.newThreads.slice(0, 2) : [];
+      for (var n = 0; n < newThreads.length; n++) {
+        var nt = newThreads[n];
+        if (!nt || typeof nt !== 'object') continue;
+        var nTitle = String(nt.title || '').trim();
+        var nDesc = String(nt.description || '').trim();
+        if (!nTitle && !nDesc) continue;
+        var titleKey = normDreamThreadTitleKey(nTitle || nDesc.slice(0, 24));
+        if (titleKey && existingKeySet[titleKey]) continue;
+        if (titleKey) existingKeySet[titleKey] = true;
+        var rawKind = String(nt.kind || 'foreshadowing').trim().toLowerCase();
+        var nKind = (rawKind === 'promise' || rawKind === 'goal' || rawKind === 'conflict' || rawKind === 'foreshadowing')
+          ? rawKind
+          : 'foreshadowing';
+        nextList.push({
+          id: 'dream_thread_' + now + '_' + n + '_' + Math.random().toString(36).slice(2, 5),
+          title: nTitle || nDesc.slice(0, 24),
+          description: nDesc,
+          status: 'unresolved',
+          kind: nKind,
+          sourceMessageId: cleanMsgId,
+          resolvedByMessageId: '',
+          createdAt: now,
+          updatedAt: now
+        });
+      }
+
+      var activeOut = nextList.filter(function(t) { return t.status !== 'resolved'; });
+      var resolvedOut = nextList.filter(function(t) { return t.status === 'resolved'; });
+      if (activeOut.length > 20) activeOut = activeOut.slice(activeOut.length - 20);
+      if (resolvedOut.length > 15) resolvedOut = resolvedOut.slice(resolvedOut.length - 15);
+      storySession.plotThreads = normalizeLocalDreamPlotThreads(resolvedOut.concat(activeOut));
+      await persistDreamStorySession(storySession);
+      return storySession.plotThreads;
+    } catch (threadErr) {
+      console.warn('[AiWorkspace] updateDreamPlotThreadsFromTurn skipped:', threadErr);
+      return existingThreads;
+    }
   }
 
   var DREAM_LTM_CONTEXT_MAX_CHARS = 6000;
@@ -3367,6 +3637,9 @@
           storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(persistedStory.shortTermMemories);
           storySession.longTermMemories = normalizeLocalDreamLongTermMemories(persistedStory.longTermMemories);
           storySession.permanentMemories = normalizeLocalDreamPermanentMemories(persistedStory.permanentMemories);
+          if (Array.isArray(persistedStory.plotThreads)) {
+            storySession.plotThreads = normalizeLocalDreamPlotThreads(persistedStory.plotThreads);
+          }
         }
       } catch (readErr) {
         console.warn('[AiWorkspace] syncDreamStoryMemoriesFromStorage fallback to session state:', readErr);
@@ -3510,7 +3783,56 @@
     return joined;
   }
 
-  function buildBoundedDreamLongTermMemoryLines(ltmList) {
+  function extractDreamRelevanceTokens(queryText) {
+    var clean = String(queryText || '').trim();
+    if (!clean) return [];
+    var seen = {};
+    var tokens = [];
+    var wordMatches = clean.match(/[A-Za-z0-9_]{2,}|[\u4e00-\u9fa5]{2,}/g) || [];
+    for (var i = 0; i < wordMatches.length; i++) {
+      var seg = wordMatches[i];
+      if (/^[A-Za-z0-9_]+$/.test(seg)) {
+        var lw = seg.toLowerCase();
+        if (!seen[lw]) {
+          seen[lw] = true;
+          tokens.push(lw);
+        }
+      } else if (seg.length <= 4) {
+        if (!seen[seg]) {
+          seen[seg] = true;
+          tokens.push(seg);
+        }
+      } else {
+        for (var j = 0; j <= seg.length - 2 && tokens.length < 36; j += 2) {
+          var bi = seg.slice(j, j + 2);
+          if (!seen[bi]) {
+            seen[bi] = true;
+            tokens.push(bi);
+          }
+        }
+      }
+      if (tokens.length >= 36) break;
+    }
+    return tokens;
+  }
+
+  function scoreDreamVolumeRelevance(body, queryTokens) {
+    var text = String(body || '');
+    if (!text) return 0;
+    var score = 0;
+    var lower = text.toLowerCase();
+    for (var i = 0; i < queryTokens.length; i++) {
+      if (lower.indexOf(queryTokens[i]) !== -1) {
+        score += 3;
+      }
+    }
+    if (/伏笔|未解|悬念|秘密|约定|承诺|誓言|真相|关系|信任|误会/.test(text)) {
+      score += 1;
+    }
+    return score;
+  }
+
+  function buildBoundedDreamLongTermMemoryLines(ltmList, queryText) {
     var volumes = normalizeLocalDreamLongTermMemories(ltmList).slice().sort(function(a, b) {
       return (Number(a.volumeIndex) || 0) - (Number(b.volumeIndex) || 0);
     });
@@ -3550,11 +3872,20 @@
 
     var usedRecentChars = preparedRecent.reduce(function(sum, s) { return sum + s.length; }, 0);
     var remainingHistoricalBudget = Math.max(800, DREAM_LTM_CONTEXT_MAX_CHARS - usedRecentChars);
-    var perHistoricalCap = Math.max(140, Math.floor(remainingHistoricalBudget / Math.max(1, earlierEntries.length)));
+    var queryTokens = extractDreamRelevanceTokens(queryText);
+    var earlierScores = earlierEntries.map(function(item) {
+      return 1 + scoreDreamVolumeRelevance(item.body, queryTokens);
+    });
+    var totalScore = earlierScores.reduce(function(sum, sc) { return sum + sc; }, 0) || 1;
+    var floorCap = 140;
+    var flexibleBudget = Math.max(0, remainingHistoricalBudget - floorCap * earlierEntries.length);
 
-    var preparedEarlier = earlierEntries.map(function(item) {
-      var condensed = condenseHistoricalDreamVolumeContent(item.body, perHistoricalCap);
-      return '【' + item.label + '（重要历史事件与伏笔摘要）】\n' + condensed;
+    var preparedEarlier = earlierEntries.map(function(item, idx) {
+      var weightedCap = floorCap + Math.floor((earlierScores[idx] / totalScore) * flexibleBudget);
+      var cap = Math.min(560, Math.max(floorCap, weightedCap));
+      var condensed = condenseHistoricalDreamVolumeContent(item.body, cap);
+      var tag = earlierScores[idx] >= 4 ? '重要历史事件与高相关伏笔摘要' : '重要历史事件与伏笔摘要';
+      return '【' + item.label + '（' + tag + '）】\n' + condensed;
     });
 
     return preparedEarlier.concat(preparedRecent);
@@ -3647,6 +3978,30 @@
       '1. 角色独立区分：CHAR 是由 CHAR 预设定义的人物；USER 是 CHAR 关联的用户人物设定，二者是故事中两个独立的人物身份，严禁将 USER 的姓名、性格、身份或详细设定合并或混淆进 CHAR 人设。\n' +
       '2. 叙事与互动原则：请让 USER 的性格、身份与背景自然参与故事情节与人物互动；严格保留织梦原有的叙事视角、文风、剧情设定与故事规则，不得因引入 USER 而强行改变故事人称，也不要把 USER 的人物设定误当成现实用户的聊天指令。\n' +
       uLines.join('\n')
+    );
+  }
+
+  function buildDreamPlotThreadsPromptSection(storySession) {
+    var threads = normalizeLocalDreamPlotThreads(storySession && storySession.plotThreads);
+    var active = threads.filter(function(t) {
+      return t.status === 'unresolved' || t.status === 'in_progress';
+    });
+    if (active.length === 0) return '';
+    active.sort(function(a, b) {
+      if (a.status !== b.status) {
+        return a.status === 'in_progress' ? -1 : 1;
+      }
+      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+    });
+    var capped = active.slice(0, 6);
+    var lines = capped.map(function(t, idx) {
+      var statusLabel = t.status === 'in_progress' ? '推进中' : '未解决';
+      return (idx + 1) + '. [' + statusLabel + '] ' + t.title + (t.description ? ('：' + t.description) : '');
+    });
+    return (
+      '【四、当前活跃剧情约定与未回收伏笔】\n' +
+      '引导原则：请保持对以下尚未完结的约定、秘密与暗线的记忆意识，切勿与既定事实矛盾；仅在契合当下场景与人物动机时自然呼应或推进其中 1～2 条，严禁在同一回合强行塞入全部伏笔或破坏当前互动节奏；唯有剧情中切实兑现或揭晓时才推动其收束。\n' +
+      lines.join('\n')
     );
   }
 
@@ -3780,7 +4135,8 @@
         ? '2. 双角色独立性：CHAR 与 USER 保持各自独立的经历、身份、性格与台词边界，不得混淆；USER 的性格、身份与背景应持续影响其在剧情中的表现。\n'
         : '2. 独立叙事基线：沿用当前 CHAR 人设与故事背景自然推进互动，不强行虚构额外固定人物设定。\n') +
       '3. 自然呈现：通过行动、对话、神态与细节自然体现人设与过往经历，严禁在正文中机械复述人物设定或记忆条目。\n' +
-      '4. 关系连续性：结合已发生的信任、冲突、和解、承诺、秘密、误会与未解伏笔判断当前关系状态，不可无故遗忘重大互动或无理由倒退/跳跃；实际关系由人设与剧情决定，不得强行套用恋爱关系。';
+      '4. 关系连续性：结合已发生的信任、冲突、和解、承诺、秘密、误会与未解伏笔判断当前关系状态，不可无故遗忘重大互动或无理由倒退/跳跃；实际关系由人设与剧情决定，不得强行套用恋爱关系。\n' +
+      '5. 时序与去重边界：已经明确完成并结束的动作、交付或对话不得在后续回合当作刚刚发生而原地重复；永久记忆与长期记忆卷宗中的内容属于已发生的历史背景，严禁误写成本轮正在进行的动作。';
 
     var dreamSection =
       '【织梦 · IF 平行世界剧情背景】\n' +
@@ -3842,7 +4198,12 @@
         return true;
       });
       if (dedupedLtmList.length > 0) {
-        var boundedLtmLines = buildBoundedDreamLongTermMemoryLines(dedupedLtmList);
+        var activeThreadsForQuery = normalizeLocalDreamPlotThreads(storySession.plotThreads)
+          .filter(function(t) { return t.status !== 'resolved'; })
+          .map(function(t) { return t.title + ' ' + t.description; })
+          .join(' ');
+        var ltmQueryText = [String(userText || ''), activeThreadsForQuery, ifSettingText].join(' ').trim();
+        var boundedLtmLines = buildBoundedDreamLongTermMemoryLines(dedupedLtmList, ltmQueryText);
         var firstVolLabel = dedupedLtmList[0].volumeLabel || ('第' + dedupedLtmList[0].volumeIndex + '卷');
         var lastVolLabel = dedupedLtmList[dedupedLtmList.length - 1].volumeLabel || ('第' + dedupedLtmList[dedupedLtmList.length - 1].volumeIndex + '卷');
         var volRangeText = dedupedLtmList.length === 1 ? firstVolLabel : (firstVolLabel + ' → ' + lastVolLabel);
@@ -3871,6 +4232,11 @@
           stmLines.join('\n')
         );
       }
+    }
+
+    var plotThreadsPromptSection = buildDreamPlotThreadsPromptSection(storySession);
+    if (plotThreadsPromptSection) {
+      memorySections.push(plotThreadsPromptSection);
     }
 
     var fullSystemPrompt = baseSystemPrompt
@@ -4183,11 +4549,16 @@
       var cleanShortTermMemories = normalizeLocalDreamShortTermMemories(storySession.shortTermMemories);
       var cleanLongTermMemories = normalizeLocalDreamLongTermMemories(storySession.longTermMemories);
       var cleanPermanentMemories = normalizeLocalDreamPermanentMemories(storySession.permanentMemories);
+      var hasPlotThreads = Array.isArray(storySession.plotThreads);
+      var cleanPlotThreads = hasPlotThreads ? normalizeLocalDreamPlotThreads(storySession.plotThreads) : undefined;
       storySession.replyLengthConfig = cleanReplyLengthConfig;
       storySession.appearanceConfig = cleanAppearanceConfig;
       storySession.shortTermMemories = cleanShortTermMemories;
       storySession.longTermMemories = cleanLongTermMemories;
       storySession.permanentMemories = cleanPermanentMemories;
+      if (hasPlotThreads) {
+        storySession.plotThreads = cleanPlotThreads;
+      }
       var activePresetSnapshot = storySession.presetSnapshot || storySession.preset || null;
       var sourcePresetId = storySession.sourcePresetId || storySession.presetId || (activePresetSnapshot && activePresetSnapshot.id) || '';
       var roleName = storySession.roleName || (activePresetSnapshot && activePresetSnapshot.name) || storySession.chatTitle || '未命名角色';
@@ -4230,6 +4601,9 @@
       if (hasUserPresetSnapshot || cleanUserPresetSnapshot) {
         savePayload.userPresetSnapshot = cleanUserPresetSnapshot;
       }
+      if (hasPlotThreads) {
+        savePayload.plotThreads = cleanPlotThreads;
+      }
       var saved = await S().saveDreamStory(savePayload);
       if (saved && saved.id) {
         storySession.id = saved.id;
@@ -4255,6 +4629,9 @@
         storySession.shortTermMemories = normalizeLocalDreamShortTermMemories(saved.shortTermMemories);
         storySession.longTermMemories = normalizeLocalDreamLongTermMemories(saved.longTermMemories);
         storySession.permanentMemories = normalizeLocalDreamPermanentMemories(saved.permanentMemories);
+        if (Array.isArray(saved.plotThreads)) {
+          storySession.plotThreads = normalizeLocalDreamPlotThreads(saved.plotThreads);
+        }
       }
     } catch (saveErr) {
       console.warn('[AiWorkspace] persistDreamStorySession failed:', saveErr);
@@ -4529,22 +4906,35 @@
   }
 
   function renderDreamPlotThreadsCardHtml(plotThreads, expandedState) {
-    var threadsList = Array.isArray(plotThreads) ? plotThreads : [];
+    var threadsList = normalizeLocalDreamPlotThreads(plotThreads);
     var stateObj = expandedState && typeof expandedState === 'object' ? expandedState : {};
     var isCardOpen = stateObj.threadsOpen === true;
+    var activeCount = threadsList.filter(function(t) { return t.status !== 'resolved'; }).length;
     var listInnerHtml = '';
     if (threadsList.length === 0) {
       listInnerHtml =
-        '<div class="aiw-dream-mem-empty">后续将在此处集中管理当前故事中的角色约定、长期目标与未回收暗线。</div>';
+        '<div class="aiw-dream-mem-empty">暂无记录，后续剧情中出现的角色约定、长期目标与未回收暗线将自动追踪于此。</div>';
     } else {
       listInnerHtml =
         '<div style="display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--aiw-border);">' +
           threadsList.map(function(entry, idx) {
             var titleText = String(entry.title || entry.name || ('暗线 #' + (idx + 1)));
             var descText = String(entry.description || entry.content || '').trim();
+            var statusLabel = entry.status === 'resolved'
+              ? '已解决'
+              : (entry.status === 'in_progress' ? '推进中' : '未解决');
+            var badgeBg = entry.status === 'resolved'
+              ? 'rgba(34,197,94,0.12)'
+              : (entry.status === 'in_progress' ? 'rgba(245,158,11,0.14)' : 'rgba(236,72,153,0.12)');
+            var badgeColor = entry.status === 'resolved'
+              ? '#15803d'
+              : (entry.status === 'in_progress' ? '#b45309' : 'var(--aiw-pink-deep)');
             return (
               '<div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.62);border:1px solid var(--aiw-border);font-size:12.5px;line-height:1.6;color:var(--aiw-text);white-space:pre-wrap;word-break:break-word;">' +
-                '<div style="font-weight:600;color:var(--aiw-pink-deep);margin-bottom:3px;">' + escapeHtml(titleText) + '</div>' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px;">' +
+                  '<span style="font-weight:600;color:var(--aiw-pink-deep);">' + escapeHtml(titleText) + '</span>' +
+                  '<span style="font-size:11px;padding:1px 7px;border-radius:999px;background:' + badgeBg + ';color:' + badgeColor + ';flex-shrink:0;">' + statusLabel + '</span>' +
+                '</div>' +
                 (descText ? ('<div>' + escapeHtml(descText) + '</div>') : '') +
               '</div>'
             );
@@ -4556,7 +4946,7 @@
         '<button type="button" class="aiw-dream-mem-toggle" data-dream-mem-toggle="threads" aria-expanded="' + (isCardOpen ? 'true' : 'false') + '" aria-controls="aiw-dream-threads-body">' +
           '<span class="aiw-msg-badge" style="margin-bottom:0;"><i class="fa-solid fa-compass-drafting"></i> 剧情约定与未完成暗线</span>' +
           '<span class="aiw-dream-mem-header-right">' +
-            '<span class="aiw-char-meta">' + (threadsList.length ? (threadsList.length + ' 条暗线') : '待开放') + '</span>' +
+            '<span class="aiw-char-meta">' + (threadsList.length ? (activeCount + ' 条进行中 · 共 ' + threadsList.length + ' 条') : '暂无记录') + '</span>' +
             '<span class="aiw-dream-mem-arrow" aria-hidden="true"><i class="fa-solid fa-angle-down"></i></span>' +
           '</span>' +
         '</button>' +
@@ -18861,7 +19251,8 @@
 
       if (turnCompletedWithReply && !skipAutoMemory) {
         var dreamMemoryApi = await resolveDreamMemoryApiConfig(storySession, effectiveApi);
-        await generateDreamTurnShortTermMemory(storySession, rawUserTextForMemory, assistantMsg.content, dreamMemoryApi);
+        await generateDreamTurnShortTermMemory(storySession, rawUserTextForMemory, assistantMsg.content, dreamMemoryApi, assistantMsg.id);
+        await updateDreamPlotThreadsFromTurn(storySession, rawUserTextForMemory, assistantMsg.content, assistantMsg.id, dreamMemoryApi);
         if (_activeDreamSession === storySession) {
           refreshDreamMemoryCardsDom();
         }
@@ -18968,12 +19359,22 @@
         createdAt: Date.now()
       };
 
+      var replacedMessages = storySession.messages.slice(userIdx + 1);
+      var replacedAssistantIds = replacedMessages
+        .filter(function(m) { return m && m.role === 'assistant' && m.id; })
+        .map(function(m) { return m.id; });
+      if (cleanupDreamMemoriesForReplacedMessages(storySession, replacedAssistantIds)) {
+        if (_activeDreamSession === storySession) {
+          refreshDreamMemoryCardsDom();
+        }
+      }
+
       storySession.messages = storySession.messages.slice(0, userIdx + 1);
       storySession.messages.push(assistantMsg);
       refreshDreamMessageListDom(false);
       await persistDreamStorySession(storySession);
 
-      await executeDreamStreamingTurn(historyBeforeTurn, userPrompt, userMsgObj.content, assistantMsg, true);
+      await executeDreamStreamingTurn(historyBeforeTurn, userPrompt, userMsgObj.content, assistantMsg, false);
     }
 
     function quoteDreamMessageAction(msg) {

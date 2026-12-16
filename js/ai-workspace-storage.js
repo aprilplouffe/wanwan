@@ -5785,6 +5785,7 @@
     validateDreamStoryImportPayload: validateDreamStoryImportPayload,
     importDreamStoryData: importDreamStoryData,
     appendDreamStoryShortTermMemory: appendDreamStoryShortTermMemory,
+    normalizeDreamPlotThreads: normalizeDreamPlotThreads,
     normalizeDreamShortTermMemories: normalizeDreamShortTermMemories,
     normalizeDreamLongTermMemories: normalizeDreamLongTermMemories,
     normalizeDreamPermanentMemories: normalizeDreamPermanentMemories,
@@ -6021,6 +6022,38 @@
     return 'dream_story_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
   }
 
+  function normalizeDreamPlotThreads(list) {
+    if (!Array.isArray(list)) return [];
+    var out = [];
+    var seen = {};
+    var now = Date.now();
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (!item || typeof item !== 'object') continue;
+      var title = String(item.title || item.name || '').trim().slice(0, 60);
+      var description = String(item.description || item.content || '').trim().slice(0, 260);
+      if (!title && !description) continue;
+      if (!title) title = description.slice(0, 24);
+      var dedupKey = (title + '|' + description).replace(/\s+/g, '').toLowerCase();
+      if (seen[dedupKey]) continue;
+      seen[dedupKey] = true;
+      var status = String(item.status || 'unresolved').trim().toLowerCase();
+      if (status !== 'resolved' && status !== 'in_progress') status = 'unresolved';
+      out.push({
+        id: String(item.id || ('dream_thread_' + now + '_' + i)).trim(),
+        title: title,
+        description: description,
+        status: status,
+        kind: String(item.kind || 'foreshadowing').trim() || 'foreshadowing',
+        sourceMessageId: String(item.sourceMessageId || '').trim(),
+        resolvedByMessageId: String(item.resolvedByMessageId || '').trim(),
+        createdAt: Number(item.createdAt) || now,
+        updatedAt: Number(item.updatedAt) || now
+      });
+    }
+    return out;
+  }
+
   function normalizeDreamShortTermMemories(rawList) {
     if (!Array.isArray(rawList)) return [];
     var now = Date.now();
@@ -6030,30 +6063,40 @@
       var text = '';
       var id = '';
       var createdAt = now;
+      var sourceMessageId = '';
       if (typeof item === 'string') {
         text = item.trim();
       } else if (item && typeof item === 'object') {
         text = String(item.content || item.text || '').trim();
         id = String(item.id || '').trim();
         createdAt = Number(item.createdAt) || now;
+        sourceMessageId = String(item.sourceMessageId || '').trim();
       }
       if (!text) continue;
-      valid.push({
+      var validItem = {
         id: id || ('dream_stm_' + now + '_' + i),
         content: text,
         createdAt: createdAt
-      });
+      };
+      if (sourceMessageId) {
+        validItem.sourceMessageId = sourceMessageId;
+      }
+      valid.push(validItem);
     }
     if (valid.length > DREAM_SHORT_TERM_MEMORY_MAX) {
       valid = valid.slice(valid.length - DREAM_SHORT_TERM_MEMORY_MAX);
     }
     return valid.map(function(entry, idx) {
-      return {
+      var out = {
         index: idx + 1,
         id: entry.id,
         content: entry.content,
         createdAt: entry.createdAt
       };
+      if (entry.sourceMessageId) {
+        out.sourceMessageId = entry.sourceMessageId;
+      }
+      return out;
     });
   }
 
@@ -6346,6 +6389,9 @@
     }
     if (hasUserPresetSnapshotField || normalizedUserPresetSnapshot) {
       record.userPresetSnapshot = normalizedUserPresetSnapshot;
+    }
+    if (Array.isArray(src.plotThreads)) {
+      record.plotThreads = normalizeDreamPlotThreads(src.plotThreads);
     }
     return record;
   }
