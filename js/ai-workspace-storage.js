@@ -5717,7 +5717,320 @@
     }
   }
 
+  function validateScope(scope) {
+    var clean = String(scope || '').trim();
+    if (clean !== 'zhiyu' && clean !== 'dream') {
+      var err = new Error('非法的业务作用域: ' + scope);
+      err.code = 'INVALID_SCOPE';
+      throw err;
+    }
+    return clean;
+  }
+
+  function getRegexRuleIdsKey(scope) {
+    return 'aiw_regex_rule_ids_' + scope;
+  }
+
+  function getRegexRuleKey(id) {
+    return 'aiw_regex_rule_' + String(id || '').trim();
+  }
+
+  function normalizeRegexRuleRecord(raw, scope) {
+    if (!raw || typeof raw !== 'object') return null;
+    var cleanScope = String(scope || raw.scope || '').trim();
+    if (cleanScope !== 'zhiyu' && cleanScope !== 'dream') return null;
+    var now = Date.now();
+    var createdAtNum = Number(raw.createdAt);
+    var createdAtVal = Number.isFinite(createdAtNum) ? createdAtNum : now;
+    var updatedAtNum = Number(raw.updatedAt);
+    var updatedAtVal = Number.isFinite(updatedAtNum) ? updatedAtNum : createdAtVal;
+    var orderNum = Number(raw.order);
+    var orderVal = Number.isFinite(orderNum) ? orderNum : 0;
+    var modeVal = String(raw.mode || 'general').trim() === 'tool' ? 'tool' : 'general';
+    var categoryVal = raw.category != null ? String(raw.category).trim() : null;
+    if (categoryVal !== 'component' && categoryVal !== 'symbol' && categoryVal !== 'textStyle' && categoryVal !== 'filter') {
+      categoryVal = null;
+    }
+
+    return {
+      schemaVersion: Number(raw.schemaVersion) || 1,
+      id: String(raw.id || '').trim(),
+      name: String(raw.name || '').trim(),
+      description: String(raw.description || '').trim(),
+      scope: cleanScope,
+      mode: modeVal,
+      category: modeVal === 'tool' ? categoryVal : null,
+      target: String(raw.target || '').trim(),
+      pattern: String(raw.pattern || '').trim(),
+      flags: String(raw.flags || 'g').trim() || 'g',
+      replacement: String(raw.replacement || '').trim(),
+      enabled: raw.enabled !== false,
+      userVisible: raw.userVisible === true,
+      order: orderVal,
+      createdAt: typeof raw.createdAt === 'string' && raw.createdAt.length > 10 ? raw.createdAt : new Date(createdAtVal).toISOString(),
+      updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt.length > 10 ? raw.updatedAt : new Date(updatedAtVal).toISOString()
+    };
+  }
+
+  async function listRegexRules(scope) {
+    var cleanScope = validateScope(scope);
+    var idsKey = getRegexRuleIdsKey(cleanScope);
+    var ids = await dbGetConfig(idsKey);
+    var rules = [];
+    if (Array.isArray(ids) && ids.length > 0) {
+      var seen = {};
+      for (var i = 0; i < ids.length; i++) {
+        var rid = String(ids[i] || '').trim();
+        if (!rid || seen[rid]) continue;
+        seen[rid] = true;
+        var raw = await dbGetConfig(getRegexRuleKey(rid));
+        var norm = normalizeRegexRuleRecord(raw, cleanScope);
+        if (norm && norm.scope === cleanScope) {
+          rules.push(norm);
+        }
+      }
+    }
+    rules.sort(function(a, b) {
+      var ordDiff = (Number(a.order) || 0) - (Number(b.order) || 0);
+      if (ordDiff !== 0) return ordDiff;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+    return deepClone(rules);
+  }
+
+  async function getRegexRule(scope, id) {
+    var cleanScope = validateScope(scope);
+    var rid = String(id || '').trim();
+    if (!rid) return null;
+    var raw = await dbGetConfig(getRegexRuleKey(rid));
+    var norm = normalizeRegexRuleRecord(raw, cleanScope);
+    if (!norm || norm.scope !== cleanScope) return null;
+    return deepClone(norm);
+  }
+
+  async function createRegexRule(scope, data) {
+    var cleanScope = validateScope(scope);
+    var src = data && typeof data === 'object' ? data : {};
+    var name = String(src.name == null ? '' : src.name).trim();
+    if (!name) {
+      var emptyErr = new Error('请输入正则规则名称');
+      emptyErr.code = 'EMPTY_NAME';
+      throw emptyErr;
+    }
+    var idsKey = getRegexRuleIdsKey(cleanScope);
+    var existingIds = await dbGetConfig(idsKey);
+    var cleanExistingIds = Array.isArray(existingIds)
+      ? existingIds.filter(Boolean).map(String)
+      : [];
+
+    var id = 'regex_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    var attempts = 0;
+    while (
+      cleanExistingIds.indexOf(id) >= 0 ||
+      (await dbGetConfig(getRegexRuleKey(id)))
+    ) {
+      attempts += 1;
+      if (attempts > 12) {
+        var idErr = new Error('无法生成唯一正则规则 ID，请重试');
+        idErr.code = 'ID_COLLISION';
+        throw idErr;
+      }
+      id = 'regex_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    }
+
+    var now = Date.now();
+    var recordData = Object.assign({}, src, {
+      id: id,
+      scope: cleanScope,
+      name: name,
+      createdAt: now,
+      updatedAt: now,
+      order: cleanExistingIds.length
+    });
+    var record = normalizeRegexRuleRecord(recordData, cleanScope);
+    var ruleKey = getRegexRuleKey(id);
+    var nextIds = cleanExistingIds.concat([id]);
+
+    await dbPutConfig(ruleKey, record);
+    try {
+      await dbPutConfig(idsKey, nextIds);
+    } catch (indexErr) {
+      try {
+        await dbDeleteConfig(ruleKey);
+      } catch (_) {}
+      throw indexErr;
+    }
+    return deepClone(record);
+  }
+
+  async function updateRegexRule(scope, id, patch) {
+    var cleanScope = validateScope(scope);
+    var rid = String(id || '').trim();
+    if (!rid) {
+      var notFoundErr = new Error('未指定要更新的正则规则 ID');
+      notFoundErr.code = 'RULE_NOT_FOUND';
+      throw notFoundErr;
+    }
+    var existing = await getRegexRule(cleanScope, rid);
+    if (!existing || existing.scope !== cleanScope) {
+      var notFoundErr2 = new Error('正则规则不存在或无权访问');
+      notFoundErr2.code = 'RULE_NOT_FOUND';
+      throw notFoundErr2;
+    }
+    var srcPatch = patch && typeof patch === 'object' ? patch : {};
+    var mergedData = Object.assign({}, existing, srcPatch, {
+      id: existing.id,
+      scope: existing.scope,
+      createdAt: existing.createdAt,
+      updatedAt: Date.now()
+    });
+    if (srcPatch.name != null) {
+      var nameClean = String(srcPatch.name).trim();
+      if (!nameClean) {
+        var nameErr = new Error('正则规则名称不能为空');
+        nameErr.code = 'EMPTY_NAME';
+        throw nameErr;
+      }
+      mergedData.name = nameClean;
+    }
+    var updatedRecord = normalizeRegexRuleRecord(mergedData, cleanScope);
+    var ruleKey = getRegexRuleKey(rid);
+    await dbPutConfig(ruleKey, updatedRecord);
+    return deepClone(updatedRecord);
+  }
+
+  async function deleteRegexRule(scope, id) {
+    var cleanScope = validateScope(scope);
+    var rid = String(id || '').trim();
+    if (!rid) return false;
+    var existing = await getRegexRule(cleanScope, rid);
+    if (!existing || existing.scope !== cleanScope) {
+      return false;
+    }
+    var ruleKey = getRegexRuleKey(rid);
+    var idsKey = getRegexRuleIdsKey(cleanScope);
+    var existingIds = await dbGetConfig(idsKey);
+    var nextIds = Array.isArray(existingIds)
+      ? existingIds.filter(function(i) { return String(i).trim() !== rid; }).map(String)
+      : [];
+
+    await dbDeleteConfig(ruleKey);
+    try {
+      await dbPutConfig(idsKey, nextIds);
+    } catch (indexErr) {
+      console.warn('[AiWorkspaceStorage] deleteRegexRule index update failed:', indexErr);
+    }
+    return true;
+  }
+
+  async function setRegexRuleEnabled(scope, id, enabled) {
+    return await updateRegexRule(scope, id, { enabled: !!enabled });
+  }
+
+  async function setRegexRuleVisibility(scope, id, visible) {
+    return await updateRegexRule(scope, id, { userVisible: !!visible });
+  }
+
+  async function reorderRegexRules(scope, orderedIds) {
+    var cleanScope = validateScope(scope);
+    if (!Array.isArray(orderedIds)) {
+      var err = new Error('orderedIds 必须为数组');
+      err.code = 'INVALID_ORDER_IDS';
+      throw err;
+    }
+    var idsKey = getRegexRuleIdsKey(cleanScope);
+    var currentRules = await listRegexRules(cleanScope);
+    var currentMap = {};
+    currentRules.forEach(function(r) {
+      currentMap[r.id] = r;
+    });
+
+    var cleanOrdered = orderedIds.map(String).filter(Boolean);
+    if (cleanOrdered.length !== currentRules.length) {
+      var lenErr = new Error('排序 ID 数量与当前作用域规则数量不匹配');
+      lenErr.code = 'INVALID_ORDER_IDS';
+      throw lenErr;
+    }
+    for (var i = 0; i < cleanOrdered.length; i++) {
+      var rid = cleanOrdered[i];
+      if (!currentMap[rid]) {
+        var mixErr = new Error('排序 ID 包含不存在或不属于当前作用域的规则 ID: ' + rid);
+        mixErr.code = 'INVALID_ORDER_IDS';
+        throw mixErr;
+      }
+    }
+
+    var nextIds = [];
+    for (var j = 0; j < cleanOrdered.length; j++) {
+      var id = cleanOrdered[j];
+      var rule = currentMap[id];
+      rule.order = j;
+      rule.updatedAt = new Date().toISOString();
+      var norm = normalizeRegexRuleRecord(rule, cleanScope);
+      await dbPutConfig(getRegexRuleKey(id), norm);
+      nextIds.push(id);
+    }
+    await dbPutConfig(idsKey, nextIds);
+    return await listRegexRules(cleanScope);
+  }
+
+  function validateRegexPattern(pattern, flags) {
+    var pat = String(pattern != null ? pattern : '');
+    if (!pat) {
+      return { valid: false, error: '正则表达式不能为空' };
+    }
+    var flg = String(flags != null ? flags : 'g').trim();
+    var validFlagsChars = ['g', 'i', 'm', 's', 'u', 'y', 'd', 'v'];
+    var seenFlags = {};
+    var hasU = false;
+    var hasV = false;
+    for (var i = 0; i < flg.length; i++) {
+      var c = flg.charAt(i);
+      if (validFlagsChars.indexOf(c) === -1) {
+        return { valid: false, error: '包含未知的修饰符: ' + c };
+      }
+      if (seenFlags[c]) {
+        return { valid: false, error: '修饰符不能重复: ' + c };
+      }
+      seenFlags[c] = true;
+      if (c === 'u') hasU = true;
+      if (c === 'v') hasV = true;
+    }
+    if (hasU && hasV) {
+      return { valid: false, error: '修饰符 u 和 v 不能同时启用' };
+    }
+    try {
+      new RegExp(pat, flg);
+      return { valid: true, error: null };
+    } catch (err) {
+      return { valid: false, error: String((err && err.message) || '正则表达式语法错误') };
+    }
+  }
+
+  var regexApiService = {
+    listRegexRules: listRegexRules,
+    getRegexRule: getRegexRule,
+    createRegexRule: createRegexRule,
+    updateRegexRule: updateRegexRule,
+    deleteRegexRule: deleteRegexRule,
+    setRegexRuleEnabled: setRegexRuleEnabled,
+    setRegexRuleVisibility: setRegexRuleVisibility,
+    reorderRegexRules: reorderRegexRules,
+    validateRegexPattern: validateRegexPattern
+  };
+  global.AiWorkspaceRegex = regexApiService;
+  global.validateRegexPattern = validateRegexPattern;
+
   global.AiWorkspaceStorage = {
+    listRegexRules: listRegexRules,
+    getRegexRule: getRegexRule,
+    createRegexRule: createRegexRule,
+    updateRegexRule: updateRegexRule,
+    deleteRegexRule: deleteRegexRule,
+    setRegexRuleEnabled: setRegexRuleEnabled,
+    setRegexRuleVisibility: setRegexRuleVisibility,
+    reorderRegexRules: reorderRegexRules,
+    validateRegexPattern: validateRegexPattern,
     KEYS: KEYS,
     ACCENT_PRESETS: ACCENT_PRESETS,
     MEMORY_CATEGORIES: MEMORY_CATEGORIES,

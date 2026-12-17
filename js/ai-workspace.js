@@ -619,11 +619,6 @@
           '<span class="aiw-ctx-label" id="aiw-ctx-preset-label">CHAR 预设</span>' +
           '<i class="fa-solid fa-angle-down"></i>' +
         '</button>' +
-        '<button type="button" class="aiw-ctx-pill" id="aiw-ctx-user-preset-btn" title="切换 USER 角色预设">' +
-          '<i class="fa-solid fa-user"></i>' +
-          '<span class="aiw-ctx-label" id="aiw-ctx-user-preset-label">未选择</span>' +
-          '<i class="fa-solid fa-angle-down"></i>' +
-        '</button>' +
       '</div>' +
 
       '<div class="aiw-library-stage" id="aiw-library-stage" hidden></div>' +
@@ -5157,6 +5152,13 @@
         badge: '故事专属'
       },
       {
+        key: 'regex',
+        icon: 'fa-solid fa-regex',
+        title: '正则',
+        desc: '通过正则规则实现文本匹配、内容过滤与组件美化',
+        badge: '规则管理'
+      },
+      {
         key: 'writing-style',
         icon: 'fa-solid fa-feather-pointed',
         title: '文风设置',
@@ -5779,6 +5781,9 @@
         renderDreamLongTermMemoryCardHtml(storySession) +
         renderDreamShortTermMemoryCardHtml(storySession) +
         renderDreamPlotThreadsCardHtml(plotThreadsList);
+    } else if (subPageKey === 'regex') {
+      subTitle = '正则';
+      bodyContentHtml = '<div id="aiw-dream-regex-root"></div>';
     } else if (subPageKey === 'appearance') {
       subTitle = '界面美化';
       var curApp = normalizeLocalDreamAppearanceConfig(storySession.appearanceConfig);
@@ -6785,6 +6790,11 @@
       '<div class="aiw-st-scroll">' +
         bodyContentHtml +
       '</div>';
+
+    var dreamRegexRoot = layer.querySelector('#aiw-dream-regex-root');
+    if (dreamRegexRoot && global.mountRegexManagementPage) {
+      global.mountRegexManagementPage(dreamRegexRoot, 'dream');
+    }
 
     var presetEditDirtyChecker = null;
     var presetEditBackTarget = null;
@@ -21341,11 +21351,7 @@
       }
     }
 
-    var userPresetLabel = page.querySelector('#aiw-ctx-user-preset-label');
-    if (userPresetLabel) {
-      var uPreset = _state.activeUserPreset || null;
-      userPresetLabel.textContent = uPreset ? uPreset.name : '未选择';
-    }
+
   }
 
   // ===== 模型切换弹窗 =====
@@ -21537,7 +21543,9 @@
         var chosen = pid === '__none__' ? null : list.find(function(p) { return p.id === pid; }) || null;
         _state.activePreset = chosen;
         _state.explicitNoPreset = (pid === '__none__');
-        if ((!_state.activeChat || _state.messages.length === 0) && !_state._userPresetManuallyChosen) {
+        if (!_state.activeChat || _state.messages.length === 0) {
+          _state._userPresetManuallyChosen = false;
+          _state.explicitNoUserPreset = false;
           _state.activeUserPreset = resolveAutoUserPresetForPreset(chosen);
         }
 
@@ -25722,12 +25730,7 @@
       openPresetPickerModal(page);
     });
 
-    var userPresetBtn = page.querySelector('#aiw-ctx-user-preset-btn');
-    if (userPresetBtn) {
-      userPresetBtn.addEventListener('click', function() {
-        openUserPresetPickerModal(page);
-      });
-    }
+
 
     page.querySelector('#aiw-empty-api-cta').addEventListener('click', function() {
       openSettingsView(page, 'custom-api');
