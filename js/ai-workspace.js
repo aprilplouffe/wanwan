@@ -5159,6 +5159,13 @@
         title: '文风设置',
         desc: '设置当前故事的沉浸式叙事风格、剧情回复长度（字数范围）与描写细腻程度',
         badge: writingStyleBadgeText
+      },
+      {
+        key: 'injection-panel',
+        icon: 'fa-solid fa-list-check',
+        title: '注入面板',
+        desc: '查看当前故事的注入配置与实际请求详情',
+        badge: '诊断'
       }
     ];
 
@@ -5519,6 +5526,222 @@
     requestAnimationFrame(function() {
       layer.classList.add('open');
     });
+  }
+
+  async function buildZhiyuInjectionConfigSnapshot() {
+    var chat = _state.activeChat || null;
+    var charPreset = resolveEffectivePresetForState();
+    var charSource = 'latest';
+    if (charPreset && charPreset.id && S() && typeof S().getPreset === 'function') {
+      try {
+        var latestChar = await S().getPreset(charPreset.id);
+        if (latestChar) { charPreset = latestChar; charSource = 'latest'; }
+        else { charSource = 'snapshot'; }
+      } catch (_) { charSource = 'snapshot'; }
+    } else if (charPreset) {
+      charSource = 'snapshot';
+    }
+    var userPresetObj = null;
+    var userSource = 'latest';
+    if (_state.explicitNoUserPreset) {
+      userPresetObj = { explicitNone: true };
+    } else {
+      var uRaw = (_state._userPresetManuallyChosen && _state.activeUserPreset)
+        ? _state.activeUserPreset
+        : ((chat && chat.userPresetSnapshot) ? chat.userPresetSnapshot : _state.activeUserPreset);
+      if (uRaw && uRaw.id && S() && typeof S().getPreset === 'function') {
+        try {
+          var latestUser = await S().getPreset(uRaw.id);
+          if (latestUser) { uRaw = latestUser; userSource = 'latest'; }
+          else { userSource = 'snapshot'; }
+        } catch (_) { userSource = 'snapshot'; }
+      } else if (uRaw) {
+        userSource = 'snapshot';
+      }
+      if (uRaw) {
+        userPresetObj = {
+          id: uRaw.id || '',
+          name: uRaw.name || '',
+          charName: uRaw.charName || uRaw.name || '',
+          identity: uRaw.identity || '',
+          personality: uRaw.personality || '',
+          systemPrompt: uRaw.systemPrompt || '',
+          sourceType: userSource
+        };
+      }
+    }
+    var zPromptPreset = _state.activeZhiyuPromptPreset || null;
+    if (S() && typeof S().getZhiyuActivePromptPresetId === 'function' && typeof S().getZhiyuPromptPreset === 'function') {
+      try {
+        var zid = await S().getZhiyuActivePromptPresetId({ userId: 'local_user' });
+        zPromptPreset = zid ? await S().getZhiyuPromptPreset(zid, { userId: 'local_user' }) : null;
+      } catch (_) {}
+    }
+    var allBooks = (S() && typeof S().listWorldBooks === 'function')
+      ? (await S().listWorldBooks())
+      : (Array.isArray(_state.worldbooks) ? _state.worldbooks : []);
+    var effInfo = (S() && typeof S().resolveEffectiveWorldBooksFromData === 'function')
+      ? S().resolveEffectiveWorldBooksFromData(charPreset, allBooks)
+      : { books: [] };
+    var wbSummaries = (effInfo.books || []).map(function(wb) {
+      return {
+        id: wb.id,
+        name: wb.name || '未命名世界书',
+        enabled: wb.enabled !== false,
+        globalEnabled: wb.globalEnabled === true,
+        updatedAt: wb.updatedAt || 0,
+        entryCount: Array.isArray(wb.entries) ? wb.entries.length : 0
+      };
+    });
+    var projInst = '';
+    if (chat && chat.projectId && S() && typeof S().getProject === 'function') {
+      try {
+        var pj = await S().getProject(chat.projectId);
+        if (pj && pj.instructions) projInst = String(pj.instructions).trim();
+      } catch (_) {}
+    }
+    var persSummary = '';
+    if (_state.personalization && typeof _state.personalization === 'object') {
+      var pp = [];
+      if (_state.personalization.nickname) pp.push('昵称:' + _state.personalization.nickname);
+      if (_state.personalization.customInstructions) pp.push(String(_state.personalization.customInstructions).slice(0, 120));
+      persSummary = pp.join(' · ');
+    }
+    return {
+      scope: 'zhiyu',
+      sessionId: chat ? chat.id : '',
+      sessionTitle: chat ? (chat.title || '当前聊天') : '无当前聊天',
+      charPreset: charPreset ? {
+        id: charPreset.id || '',
+        name: charPreset.name || '',
+        charName: charPreset.charName || charPreset.name || '',
+        identity: charPreset.identity || '',
+        personality: charPreset.personality || '',
+        replyStyle: charPreset.replyStyle || '',
+        systemPrompt: charPreset.systemPrompt || '',
+        sourceType: charSource,
+        worldBookIds: Array.isArray(charPreset.worldBookIds) ? charPreset.worldBookIds.slice() : []
+      } : null,
+      userPreset: userPresetObj,
+      promptPreset: zPromptPreset ? {
+        id: zPromptPreset.id || '',
+        name: zPromptPreset.name || '未命名预设',
+        enabled: zPromptPreset.enabled !== false,
+        promptContent: zPromptPreset.promptContent || '',
+        updatedAt: zPromptPreset.updatedAt || 0
+      } : null,
+      worldBooks: wbSummaries,
+      memoryEnabled: !(_state.memorySettings && _state.memorySettings.enabled === false),
+      personalization: persSummary ? { summary: persSummary } : null,
+      projectInstructions: projInst
+    };
+  }
+
+  async function buildDreamInjectionConfigSnapshot(storySession) {
+    var s = storySession || null;
+    var charPreset = s ? (s.presetSnapshot || s.preset || null) : null;
+    var charSource = 'snapshot';
+    var charLookupId = s ? String(s.sourcePresetId || s.presetId || (charPreset && charPreset.id) || '').trim() : '';
+    if (charLookupId && S() && typeof S().getPreset === 'function') {
+      try {
+        var latestChar = await S().getPreset(charLookupId);
+        if (latestChar) { charPreset = latestChar; charSource = 'latest'; }
+      } catch (_) {}
+    }
+    var userPresetObj = null;
+    if (s && s.userPresetSnapshot) {
+      var uRaw = s.userPresetSnapshot;
+      var uSrc = 'snapshot';
+      if (s.userPresetId && S() && typeof S().getPreset === 'function') {
+        try {
+          var latestUser = await S().getPreset(String(s.userPresetId).trim());
+          if (latestUser) { uRaw = latestUser; uSrc = 'latest'; }
+        } catch (_) {}
+      }
+      userPresetObj = {
+        id: uRaw.id || '',
+        name: uRaw.name || '',
+        charName: uRaw.charName || uRaw.name || '',
+        identity: uRaw.identity || '',
+        personality: uRaw.personality || '',
+        systemPrompt: uRaw.systemPrompt || '',
+        sourceType: uSrc
+      };
+    }
+    var dreamPreset = null;
+    if (s && S() && typeof S().getDreamStoryActivePreset === 'function') {
+      try { dreamPreset = await S().getDreamStoryActivePreset(s.id || s); } catch (_) {}
+    } else if (s && s._activeDreamPreset) {
+      dreamPreset = s._activeDreamPreset;
+    }
+    var allBooks = (S() && typeof S().listWorldBooks === 'function')
+      ? (await S().listWorldBooks())
+      : (Array.isArray(_state.worldbooks) ? _state.worldbooks : []);
+    var effInfo = (S() && typeof S().resolveEffectiveWorldBooksFromData === 'function')
+      ? S().resolveEffectiveWorldBooksFromData(charPreset, allBooks)
+      : { books: [] };
+    var wbSummaries = (effInfo.books || []).map(function(wb) {
+      return {
+        id: wb.id,
+        name: wb.name || '未命名世界书',
+        enabled: wb.enabled !== false,
+        globalEnabled: wb.globalEnabled === true,
+        updatedAt: wb.updatedAt || 0,
+        entryCount: Array.isArray(wb.entries) ? wb.entries.length : 0
+      };
+    });
+    var lenCfg = s ? normalizeLocalDreamReplyLengthConfig(s.replyLengthConfig) : null;
+    var activeStyles = [];
+    if (s && S() && typeof S().listDreamWritingStyles === 'function') {
+      try {
+        var wsLib = await S().listDreamWritingStyles();
+        activeStyles = resolveStoryActiveCustomWritingStylesFromLibrary(s, wsLib);
+      } catch (_) {}
+    }
+    var memBank = (s && s.memoryBank && typeof s.memoryBank === 'object') ? s.memoryBank : {};
+    return {
+      scope: 'dream',
+      sessionId: s ? (s.id || '') : '',
+      sessionTitle: s ? (s.title || s.storyTitle || '当前故事') : '未打开故事',
+      charPreset: charPreset ? {
+        id: charPreset.id || charLookupId || '',
+        name: charPreset.name || '',
+        charName: charPreset.charName || charPreset.name || '',
+        identity: charPreset.identity || '',
+        personality: charPreset.personality || '',
+        replyStyle: charPreset.replyStyle || '',
+        systemPrompt: charPreset.systemPrompt || '',
+        sourceType: charSource,
+        worldBookIds: Array.isArray(charPreset.worldBookIds) ? charPreset.worldBookIds.slice() : []
+      } : null,
+      userPreset: userPresetObj,
+      promptPreset: dreamPreset ? {
+        id: dreamPreset.id || '',
+        name: dreamPreset.name || '故事预设',
+        enabled: dreamPreset.enabled !== false,
+        promptContent: dreamPreset.promptContent || '',
+        ifWorld: (dreamPreset.simpleConfig && dreamPreset.simpleConfig.ifWorld) || '',
+        plotRules: (dreamPreset.simpleConfig && dreamPreset.simpleConfig.plotRules) || '',
+        charOnly: !!(dreamPreset.simpleConfig && dreamPreset.simpleConfig.charOnlyOnlyChar),
+        updatedAt: dreamPreset.updatedAt || 0
+      } : null,
+      worldBooks: wbSummaries,
+      memorySummary: {
+        stmCount: Array.isArray(memBank.shortTerm) ? memBank.shortTerm.length : 0,
+        ltmCount: Array.isArray(memBank.longTerm) ? memBank.longTerm.length : 0,
+        pmCount: Array.isArray(memBank.permanent) ? memBank.permanent.length : 0,
+        openThreadsCount: Array.isArray(memBank.openThreads) ? memBank.openThreads.length : 0
+      },
+      dreamStyle: {
+        lenMode: lenCfg ? lenCfg.mode : '',
+        lenLabel: lenCfg ? lenCfg.label : '默认',
+        rangeText: lenCfg ? lenCfg.rangeText : '',
+        minChars: lenCfg ? lenCfg.minChars : 0,
+        maxChars: lenCfg ? lenCfg.maxChars : 0,
+        styleNames: activeStyles.map(function(st) { return st && (st.name || st.title || '自定义文风'); }),
+        mergedText: activeStyles.map(function(st) { return st && (st.prompt || st.content || ''); }).filter(Boolean).join('\n\n')
+      }
+    };
   }
 
   function openDreamSettingsSubPage(page, storySession, subPageKey, subPageOptions) {
@@ -6373,6 +6596,9 @@
       subTitle = '提示词预览';
       bodyContentHtml =
         '<div id="aiw-dream-preset-final-preview-wrap"></div>';
+    } else if (subPageKey === 'injection-panel') {
+      subTitle = '注入面板';
+      bodyContentHtml = '<div id="aiw-dream-injection-panel-mount" style="min-height:240px;"></div>';
     } else if (subPageKey === 'writing-style') {
       subTitle = '文风设置';
       var lengthOptions = [
@@ -13105,6 +13331,38 @@
       }
     }
 
+    if (subPageKey === 'injection-panel') {
+      var dreamInjMount = subLayer.querySelector('#aiw-dream-injection-panel-mount');
+      var dreamInjTab = 'config';
+      var renderDreamInj = async function() {
+        if (!dreamInjMount || !AI() || typeof AI().renderInjectionPanelHtml !== 'function') return;
+        var dCfg = await buildDreamInjectionConfigSnapshot(storySession);
+        dCfg.configSignature = AI().computeInjectionConfigSignature(dCfg);
+        var dLast = AI().getInjectionLastRequest('dream', storySession ? storySession.id : '');
+        dreamInjMount.innerHTML = AI().renderInjectionPanelHtml({
+          scope: 'dream',
+          currentConfig: dCfg,
+          lastRequest: dLast,
+          activeTab: dreamInjTab,
+          backBtnHtml: '<span style="width:32px;"></span>'
+        });
+        AI().mountInjectionPanelEvents(dreamInjMount, {
+          scope: 'dream',
+          currentConfig: dCfg,
+          lastRequest: dLast,
+          onTabChange: function(tab) {
+            dreamInjTab = tab;
+            renderDreamInj();
+          },
+          onRefresh: function() {
+            renderDreamInj();
+            notifyToast('已刷新当前配置（未触发请求或匹配）');
+          },
+          onToast: notifyToast
+        });
+      };
+      renderDreamInj();
+    }
     if (subPageKey === 'writing-style') {
       var modeBtns = layer.querySelectorAll('[data-dream-len-mode]');
       var customPanelEl = layer.querySelector('#aiw-dream-len-custom-panel');
@@ -19279,6 +19537,30 @@
       storySession.abortController = controller;
       if (sendBtn) sendBtn.disabled = true;
       var turnCompletedWithReply = false;
+      var dreamInjReqId = '';
+      if (AI() && typeof AI().recordInjectionLastRequest === 'function') {
+        try {
+          var dreamCfgForRec = await buildDreamInjectionConfigSnapshot(storySession);
+          var dreamSigForRec = AI().computeInjectionConfigSignature(dreamCfgForRec);
+          var dreamRec = AI().recordInjectionLastRequest('dream', storySession.id, {
+            requestType: '织梦剧情生成',
+            status: 'sending',
+            model: effectiveApi.model || '',
+            configSignature: dreamSigForRec,
+            charPreset: dreamCfgForRec.charPreset,
+            userPreset: dreamCfgForRec.userPreset,
+            promptPreset: dreamCfgForRec.promptPreset,
+            worldBookDiagnostics: Array.isArray(storySession._lastWorldBookDiagnostics) ? storySession._lastWorldBookDiagnostics : [],
+            memories: [],
+            writingStyleNames: Array.isArray(activeDreamWritingStyles) ? activeDreamWritingStyles.map(function(st) { return st && (st.name || st.title || '自定义文风'); }) : [],
+            writingStylePrompt: Array.isArray(activeDreamWritingStyles) ? activeDreamWritingStyles.map(function(st) { return st && (st.prompt || st.content || ''); }).filter(Boolean).join('\n\n') : '',
+            replyLengthLabel: replyLenCfg ? replyLenCfg.label : '',
+            replyLengthRange: replyLenCfg ? replyLenCfg.rangeText : '',
+            messages: promptMessages
+          });
+          dreamInjReqId = dreamRec ? dreamRec.requestId : '';
+        } catch (_) {}
+      }
 
       try {
         var res = await AI().streamChatCompletion({
@@ -19298,6 +19580,9 @@
         assistantMsg.content = (res && res.content) || assistantMsg.content || '';
         if (res && res.model) {
           assistantMsg.model = res.model;
+        }
+        if (dreamInjReqId && AI() && typeof AI().updateInjectionLastRequestStatus === 'function') {
+          AI().updateInjectionLastRequestStatus('dream', storySession.id, dreamInjReqId, String(assistantMsg.content || '').trim() ? 'success' : 'failed', String(assistantMsg.content || '').trim() ? '' : '模型未返回内容');
         }
 
         // 生成完成后统计实际中文字数，超出范围时进行补充或精简，并防止模型截断
@@ -20866,6 +21151,7 @@
       updateMainStage(page);
     }, {
       activeChatId: _state.activeChat ? _state.activeChat.id : '',
+      getInjectionPanelConfig: buildZhiyuInjectionConfigSnapshot,
       onNavigateToChatMessage: async function(target) {
         await navigateToChatMessage(page, target);
       }
@@ -24803,6 +25089,27 @@
       strategy: (memContext.settings && memContext.settings.strategy) || 'natural'
     });
 
+    var zhiyuInjReqId = '';
+    if (AI() && typeof AI().recordInjectionLastRequest === 'function') {
+      try {
+        var zCfgForRec = await buildZhiyuInjectionConfigSnapshot();
+        var zSigForRec = AI().computeInjectionConfigSignature(zCfgForRec);
+        var zRec = AI().recordInjectionLastRequest('zhiyu', turnChatId, {
+          requestType: (turnOpts && turnOpts.isRegenerate) ? '知屿重新生成' : '知屿对话请求',
+          status: 'sending',
+          model: effectiveApi.model || '',
+          configSignature: zSigForRec,
+          charPreset: zCfgForRec.charPreset,
+          userPreset: zCfgForRec.userPreset,
+          promptPreset: zCfgForRec.promptPreset,
+          worldBookDiagnostics: Array.isArray(_state._lastWorldBookDiagnostics) ? _state._lastWorldBookDiagnostics : [],
+          memories: Array.isArray(memContext.memories) ? memContext.memories : [],
+          messages: composed
+        });
+        zhiyuInjReqId = zRec ? zRec.requestId : '';
+      } catch (_) {}
+    }
+
     var currentChatIdAfterPrep = _state.activeChat ? _state.activeChat.id : '';
     var currentProjectIdAfterPrep = (_state.activeChat && _state.activeChat.projectId) ? String(_state.activeChat.projectId).trim() : '';
     if (currentChatIdAfterPrep !== turnChatId || currentProjectIdAfterPrep !== turnProjectId) {
@@ -24977,8 +25284,14 @@
       }
       if (!assistantMsg.content.trim()) {
         assistantMsg.error = '模型未返回任何文本内容，请检查模型名称或稍后重试。';
+        if (zhiyuInjReqId && AI() && typeof AI().updateInjectionLastRequestStatus === 'function') {
+          AI().updateInjectionLastRequestStatus('zhiyu', turnChatId, zhiyuInjReqId, 'failed', assistantMsg.error);
+        }
       } else {
         completedNormally = true;
+        if (zhiyuInjReqId && AI() && typeof AI().updateInjectionLastRequestStatus === 'function') {
+          AI().updateInjectionLastRequestStatus('zhiyu', turnChatId, zhiyuInjReqId, 'success', '');
+        }
       }
     } catch (err) {
       assistantMsg.streaming = false;
@@ -24989,6 +25302,9 @@
         }
       } else {
         assistantMsg.error = (err && err.message) ? sanitizeErrorText(err.message) : '请求失败，请检查网络连接与 API 配置';
+        if (zhiyuInjReqId && AI() && typeof AI().updateInjectionLastRequestStatus === 'function') {
+          AI().updateInjectionLastRequestStatus('zhiyu', turnChatId, zhiyuInjReqId, 'failed', assistantMsg.error);
+        }
       }
     } finally {
       if (Array.isArray(assistantMsg.toolCalls)) {

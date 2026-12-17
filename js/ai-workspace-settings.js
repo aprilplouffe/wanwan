@@ -360,8 +360,17 @@
     try {
       if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
         window.dispatchEvent(new CustomEvent('aiw:worldbook-updated', { detail: detail || {} }));
+        maybeRefreshZhiyuInjectionPanel();
       }
     } catch (_) {}
+  }
+
+  function maybeRefreshZhiyuInjectionPanel() {
+    var topView = _ctx.viewStack && _ctx.viewStack.length ? _ctx.viewStack[_ctx.viewStack.length - 1] : '';
+    if (topView === 'injection-panel') {
+      var lyr = getLayer();
+      if (lyr) renderZhiyuInjectionPanelView(lyr);
+    }
   }
 
   function notifyWorkspaceStateChanged() {
@@ -1950,6 +1959,11 @@
           '<button type="button" class="aiw-st-row" data-st-nav="general">' +
             '<span class="aiw-st-row-icon"><i class="fa-solid fa-gear"></i></span>' +
             '<span class="aiw-st-row-label">常规设置</span>' +
+            '<span class="aiw-st-row-arrow"><i class="fa-solid fa-angle-right"></i></span>' +
+          '</button>' +
+          '<button type="button" class="aiw-st-row" data-st-nav="injection-panel">' +
+            '<span class="aiw-st-row-icon"><i class="fa-solid fa-list-check"></i></span>' +
+            '<span class="aiw-st-row-label">注入面板</span>' +
             '<span class="aiw-st-row-arrow"><i class="fa-solid fa-angle-right"></i></span>' +
           '</button>' +
         '</div>' +
@@ -10983,6 +10997,63 @@
     );
   }
 
+  async function renderZhiyuInjectionPanelView(layer) {
+    if (!layer) return;
+    var ai = global.AiWorkspaceAI;
+    if (!ai || typeof ai.renderInjectionPanelHtml !== 'function') {
+      layer.innerHTML =
+        '<div class="aiw-st-topbar">' +
+          '<button type="button" class="aiw-icon-btn" id="aiw-st-sub-back" aria-label="返回"><i class="fa-solid fa-chevron-left"></i></button>' +
+          '<div class="aiw-st-topbar-title">注入面板</div>' +
+          '<span style="width:32px;"></span>' +
+        '</div>' +
+        '<div class="aiw-st-body"><div class="aiw-st-card" style="padding:16px;color:var(--aiw-hint);">诊断模块尚未就绪。</div></div>';
+      var b0 = layer.querySelector('#aiw-st-sub-back');
+      if (b0) b0.addEventListener('click', popView);
+      return;
+    }
+    var cfg = { scope: 'zhiyu', sessionTitle: _ctx.activeChatId ? '当前聊天' : '无当前聊天', worldBooks: [], memoryEnabled: true };
+    if (typeof _ctx.getInjectionPanelConfig === 'function') {
+      try {
+        var liveCfg = await _ctx.getInjectionPanelConfig();
+        if (liveCfg && typeof liveCfg === 'object') cfg = liveCfg;
+      } catch (_) {}
+    }
+    cfg.scope = 'zhiyu';
+    if (typeof ai.computeInjectionConfigSignature === 'function') {
+      cfg.configSignature = ai.computeInjectionConfigSignature(cfg);
+    }
+    var lastReq = typeof ai.getInjectionLastRequest === 'function'
+      ? ai.getInjectionLastRequest('zhiyu', _ctx.activeChatId || '')
+      : null;
+
+    layer.innerHTML = ai.renderInjectionPanelHtml({
+      scope: 'zhiyu',
+      currentConfig: cfg,
+      lastRequest: lastReq,
+      activeTab: _ctx.injectionPanelTab || 'config',
+      backBtnHtml: '<button type="button" class="aiw-icon-btn" id="aiw-st-sub-back" aria-label="返回"><i class="fa-solid fa-chevron-left"></i></button>'
+    });
+    var subBack = layer.querySelector('#aiw-st-sub-back');
+    if (subBack) subBack.addEventListener('click', popView);
+    if (typeof ai.mountInjectionPanelEvents === 'function') {
+      ai.mountInjectionPanelEvents(layer, {
+        scope: 'zhiyu',
+        currentConfig: cfg,
+        lastRequest: lastReq,
+        onTabChange: function(tab) {
+          _ctx.injectionPanelTab = tab;
+          renderZhiyuInjectionPanelView(layer);
+        },
+        onRefresh: function() {
+          renderZhiyuInjectionPanelView(layer);
+          notifyToast('已刷新当前配置（未触发请求或匹配）');
+        },
+        onToast: notifyToast
+      });
+    }
+  }
+
   function renderCurrentView() {
     var layer = getLayer();
     if (!layer) return;
@@ -11156,6 +11227,9 @@
     } else if (view === 'general') {
       layer.innerHTML = renderGeneralHtml();
       bindGeneralEvents(layer);
+    } else if (view === 'injection-panel') {
+      renderZhiyuInjectionPanelView(layer);
+      return;
     }
 
     var backHomeBtn = layer.querySelector('#aiw-st-back-home');
@@ -11218,6 +11292,10 @@
       ? options.onNavigateToChatMessage
       : null;
     _ctx.activeChatId = (options && options.activeChatId) || '';
+    _ctx.getInjectionPanelConfig = (options && typeof options.getInjectionPanelConfig === 'function')
+      ? options.getInjectionPanelConfig
+      : null;
+    _ctx.injectionPanelTab = 'config';
     _ctx.recentSelectedChatId = _ctx.activeChatId || '';
     _ctx.summarySelectedChatId = _ctx.activeChatId || '';
     _ctx.summaryTimelineExpandedIds = {};
