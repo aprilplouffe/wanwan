@@ -2265,10 +2265,10 @@
                 formatPresetAvatarHtml(p, '') +
                 '<div class="aiw-preset-meta">' +
                   '<div class="aiw-preset-title-row">' +
-                    '<span class="aiw-preset-name">' + escapeHtml(p.name) + '</span>' +
+                    '<span class="aiw-preset-name">' + escapeHtml(p.charName || p.name || '未命名角色') + '</span>' +
                     (p.isDefault ? '<span class="aiw-preset-default-badge">默认</span>' : '') +
                   '</div>' +
-                  '<div class="aiw-preset-desc">' + escapeHtml(p.description || '暂无预设描述') + '</div>' +
+                  '<div class="aiw-preset-desc">' + escapeHtml([p.identity ? ('身份：' + p.identity) : '', p.personality ? ('性格：' + p.personality) : ''].filter(Boolean).join(' · ') || '暂无身份/性格设定') + '</div>' +
                 '</div>' +
               '</div>' +
               '<div class="aiw-preset-tags">' +
@@ -2686,7 +2686,7 @@
     var effectiveLinkedId = linkedExists ? currentLinkedId : '';
     var userOptsHtml = '<option value="">不关联 USER 预设（默认）</option>' + userPresetsList.map(function(up) {
       var selected = up.id === effectiveLinkedId ? ' selected' : '';
-      return '<option value="' + escapeHtml(up.id) + '"' + selected + '>' + escapeHtml(up.name) + '</option>';
+      return '<option value="' + escapeHtml(up.id) + '"' + selected + '>' + escapeHtml(up.charName || up.name || '未命名用户') + '</option>';
     }).join('');
 
     var isUserEditor = (_ctx.activePresetTab === 'user') || (d && d.category === 'user');
@@ -2714,19 +2714,22 @@
           '<div class="aiw-icon-pick-grid">' + iconPicks + '</div>' +
           '<div class="aiw-avatar-pick-strip" style="margin-top:8px;">' + imgPicks + '</div>' +
 
-          '<label class="aiw-field-label" for="aiw-pe-name" style="margin-top:14px;">预设名称 *</label>' +
-          '<input type="text" class="aiw-field-input" id="aiw-pe-name" maxlength="40" value="' + escapeHtml(d.name || '') + '" placeholder="例如：温柔写作编辑、代码架构师">' +
-
-          '<label class="aiw-field-label" for="aiw-pe-desc" style="margin-top:12px;">预设描述</label>' +
-          '<input type="text" class="aiw-field-input" id="aiw-pe-desc" maxlength="100" value="' + escapeHtml(d.description || '') + '" placeholder="简短说明这个 AI 角色的定位与擅长领域">' +
         '</div>' +
 
-        '<div class="aiw-st-group-title">' + (isUserEditor ? '用户预设配置' : '回复行为配置') + '</div>' +
+        '<div class="aiw-st-group-title">' + (isUserEditor ? '用户预设配置' : '角色预设配置') + '</div>' +
         '<div class="aiw-st-card aiw-st-pad">' +
+          '<label class="aiw-field-label" for="aiw-pe-char-name">角色姓名 *</label>' +
+          '<input type="text" class="aiw-field-input" id="aiw-pe-char-name" maxlength="40" value="' + escapeHtml(d.charName || d.name || '') + '" placeholder="请输入人物姓名">' +
+
+          '<label class="aiw-field-label" for="aiw-pe-personality" style="margin-top:12px;">性格</label>' +
+          '<input type="text" class="aiw-field-input" id="aiw-pe-personality" maxlength="100" value="' + escapeHtml(d.personality || '') + '" placeholder="例如温柔、慢热、独立">' +
+
+          '<label class="aiw-field-label" for="aiw-pe-identity" style="margin-top:12px;">身份</label>' +
+          '<input type="text" class="aiw-field-input" id="aiw-pe-identity" maxlength="100" value="' + escapeHtml(d.identity || '') + '" placeholder="例如学生、设计师、豪门千金">' +
           (!isUserEditor ? (
-            '<label class="aiw-field-label">回复风格</label>' +
+            '<label class="aiw-field-label" style="margin-top:14px;">回复风格</label>' +
             '<div class="aiw-chip-grid" id="aiw-pe-style-group">' + styleChips + '</div>' +
-            '<input type="text" class="aiw-field-input" id="aiw-pe-style-input" style="margin-top:8px;" maxlength="20" value="' + escapeHtml(d.replyStyle || '温和自然') + '" placeholder="也可自定义输入回复风格">' +
+            '<input type="text" class="aiw-field-input" id="aiw-pe-style-input" style="margin-top:8px;" maxlength="20" value="' + escapeHtml(d.replyStyle != null ? d.replyStyle : '') + '" placeholder="也可自定义输入回复风格">' +
 
             '<label class="aiw-field-label" style="margin-top:14px;">回复详细程度</label>' +
             '<div class="aiw-seg-control" id="aiw-pe-detail-group">' + detailSegs + '</div>' +
@@ -2734,16 +2737,7 @@
             '<label class="aiw-field-label" style="margin-top:14px;" for="aiw-pe-linked-user">关联 USER 预设</label>' +
             '<div class="aiw-field-sub" style="font-size:12px; color:var(--aiw-text-muted); margin-bottom:6px;">选择与当前 CHAR 搭配的用户人物，创建聊天时可自动使用。</div>' +
             '<select class="aiw-field-input" id="aiw-pe-linked-user">' + userOptsHtml + '</select>'
-          ) : (
-            '<label class="aiw-field-label" for="aiw-pe-char-name">角色姓名</label>' +
-            '<input type="text" class="aiw-field-input" id="aiw-pe-char-name" maxlength="40" value="' + escapeHtml(d.charName || '') + '" placeholder="请输入人物姓名">' +
-
-            '<label class="aiw-field-label" for="aiw-pe-personality" style="margin-top:12px;">性格</label>' +
-            '<input type="text" class="aiw-field-input" id="aiw-pe-personality" maxlength="100" value="' + escapeHtml(d.personality || '') + '" placeholder="例如温柔、慢热、独立">' +
-
-            '<label class="aiw-field-label" for="aiw-pe-identity" style="margin-top:12px;">身份</label>' +
-            '<input type="text" class="aiw-field-input" id="aiw-pe-identity" maxlength="100" value="' + escapeHtml(d.identity || '') + '" placeholder="例如学生、设计师、豪门千金">'
-          )) +
+          ) : '') +
 
           '<div class="aiw-st-row aiw-st-row-static" style="padding:14px 0 2px; border-top:1px solid var(--aiw-border); margin-top:14px;">' +
             '<div class="aiw-st-row-col">' +
@@ -2821,8 +2815,8 @@
   function bindPresetEditorEvents(layer) {
     var draft = _ctx.editorDraft;
     var previewWrap = layer.querySelector('#aiw-pe-avatar-preview');
-    var nameInput = layer.querySelector('#aiw-pe-name');
-    var descInput = layer.querySelector('#aiw-pe-desc');
+    var nameInput = null;
+    var descInput = null;
     var styleInput = layer.querySelector('#aiw-pe-style-input');
     var defaultToggle = layer.querySelector('#aiw-pe-default');
     var promptTa = layer.querySelector('#aiw-pe-prompt');
@@ -2942,19 +2936,19 @@
       openImportPromptModal('editor', function(parsed) {
         if (parsed.kind === 'preset') {
           var p = parsed.preset;
-          if (p.name && !nameInput.value.trim()) nameInput.value = p.name;
-          if (p.description && !descInput.value.trim()) descInput.value = p.description;
+          if (p.description && !draft.description) draft.description = p.description;
           if (p.replyStyle) {
             draft.replyStyle = p.replyStyle;
             if (styleInput) styleInput.value = p.replyStyle;
           }
           if (p.detailLevel) draft.detailLevel = p.detailLevel;
-          if (charNameInput && p.charName && !charNameInput.value.trim()) charNameInput.value = p.charName;
+          var impCharName = p.charName || p.name || '';
+          if (charNameInput && impCharName && !charNameInput.value.trim()) charNameInput.value = impCharName;
           if (personalityInput && p.personality && !personalityInput.value.trim()) personalityInput.value = p.personality;
           if (identityInput && p.identity && !identityInput.value.trim()) identityInput.value = p.identity;
           promptTa.value = p.systemPrompt || '';
         } else {
-          if (parsed.name && !nameInput.value.trim()) nameInput.value = parsed.name;
+          if (charNameInput && parsed.name && !charNameInput.value.trim()) charNameInput.value = parsed.name;
           promptTa.value = parsed.systemPrompt || '';
         }
         updateCharCount();
@@ -3006,8 +3000,8 @@
       var isUserExport = (_ctx.activePresetTab === 'user') || (draft && draft.category === 'user');
       var snapshot = Object.assign({}, draft, {
         category: isUserExport ? 'user' : 'char',
-        name: nameInput.value.trim() || '未命名预设',
-        description: descInput.value.trim(),
+        name: (charNameInput ? charNameInput.value.trim() : '') || draft.charName || draft.name || '未命名角色',
+        description: draft.description || '',
         charName: charNameInput ? charNameInput.value.trim() : (draft.charName || ''),
         personality: personalityInput ? personalityInput.value.trim() : (draft.personality || ''),
         identity: identityInput ? identityInput.value.trim() : (draft.identity || ''),
@@ -3040,10 +3034,10 @@
 
     // 保存预设
     async function savePresetForm() {
-      var nameVal = nameInput.value.trim();
-      if (!nameVal) {
-        notifyToast('请填写预设名称');
-        nameInput.focus();
+      var charNameVal = charNameInput ? charNameInput.value.trim() : String(draft.charName || draft.name || '').trim();
+      if (!charNameVal) {
+        notifyToast('请填写角色姓名');
+        if (charNameInput) charNameInput.focus();
         return;
       }
 
@@ -3052,13 +3046,13 @@
       var payload = {
         category: isUserCategory ? 'user' : 'char',
         isUser: isUserCategory,
-        name: nameVal,
+        name: charNameVal,
         avatarType: draft.avatarType,
         avatarValue: draft.avatarValue,
-        description: descInput.value.trim(),
-        replyStyle: styleInput ? (styleInput.value.trim() || '温和自然') : (draft.replyStyle || '温和自然'),
+        description: draft.description || '',
+        replyStyle: styleInput ? styleInput.value.trim() : (draft.replyStyle != null ? String(draft.replyStyle).trim() : ''),
         detailLevel: draft.detailLevel || '适中',
-        charName: charNameInput ? charNameInput.value.trim() : (draft.charName || ''),
+        charName: charNameVal,
         personality: personalityInput ? personalityInput.value.trim() : (draft.personality || ''),
         identity: identityInput ? identityInput.value.trim() : (draft.identity || ''),
         linkedUserPresetId: isUserCategory ? '' : (linkedUserSelect ? linkedUserSelect.value.trim() : (draft.linkedUserPresetId || '')),

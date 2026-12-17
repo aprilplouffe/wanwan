@@ -951,8 +951,8 @@
     var presetPromptTrimmed = '';
     if (preset && typeof preset === 'object') {
       var prLines = [];
-      if (preset.name) prLines.push('- 当前角色预设：' + String(preset.name));
-      if (preset.charName) prLines.push('- 角色姓名：' + String(preset.charName).trim());
+      var cDisplayName = String(preset.charName || preset.name || '').trim();
+      if (cDisplayName) prLines.push('- 角色姓名：' + cDisplayName);
       if (preset.personality) prLines.push('- 角色性格：' + String(preset.personality).trim());
       if (preset.identity) prLines.push('- 角色身份：' + String(preset.identity).trim());
       if (preset.replyStyle) prLines.push('- 预设回复风格：' + String(preset.replyStyle));
@@ -2297,8 +2297,7 @@
     if (cfg.charPreset) {
       var cp = cfg.charPreset;
       charCfgHtml =
-        injKv('预设名称', cp.name) +
-        injKv('人物姓名', cp.charName || cp.name) +
+        injKv('角色姓名', cp.charName || cp.name) +
         injKv('预设 ID', cp.id || '无') +
         injKv('来源', cp.sourceType === 'snapshot' ? '历史快照' : '最新预设') +
         injKv('身份', cp.identity) +
@@ -2312,8 +2311,7 @@
     if (cfg.userPreset && !cfg.userPreset.explicitNone) {
       var up = cfg.userPreset;
       userCfgHtml =
-        injKv('预设名称', up.name) +
-        injKv('人物姓名', up.charName || up.name) +
+        injKv('角色姓名', up.charName || up.name) +
         injKv('预设 ID', up.id || '无') +
         injKv('来源', up.sourceType === 'snapshot' ? '历史快照' : '最新预设') +
         injKv('身份', up.identity) +

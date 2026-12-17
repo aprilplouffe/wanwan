@@ -4076,10 +4076,13 @@
     }
 
     var roleLines = [];
-    var roleDisplay = (preset && preset.name) || storySession.roleName || storySession.chatTitle || '当前角色';
-    roleLines.push('- 你的角色名称/身份：' + roleDisplay);
-    if (preset && preset.description) {
-      roleLines.push('- 角色简介、性格与人物背景：' + String(preset.description).trim());
+    var roleDisplay = (preset && (preset.charName || preset.name)) || storySession.roleName || storySession.chatTitle || '当前角色';
+    roleLines.push('- 角色姓名：' + roleDisplay);
+    if (preset && preset.personality) {
+      roleLines.push('- 角色性格：' + String(preset.personality).trim());
+    }
+    if (preset && preset.identity) {
+      roleLines.push('- 角色身份：' + String(preset.identity).trim());
     }
     if (preset && preset.replyStyle) {
       roleLines.push('- 角色说话风格：' + String(preset.replyStyle).trim());
@@ -4414,7 +4417,7 @@
     function formatDreamLinkedUserHintText(charPreset) {
       var linkedUser = resolveDreamLinkedUserPresetFromCache(charPreset);
       if (linkedUser) {
-        return '关联 USER：' + (linkedUser.name || linkedUser.charName || '未命名用户预设');
+        return '关联 USER：' + (linkedUser.charName || linkedUser.name || '未命名用户预设');
       }
       return '';
     }
@@ -21298,7 +21301,7 @@
     var preset = resolveEffectivePresetForState();
     var wbInfo = syncEffectiveWorldBooksForState();
     if (presetLabel) {
-      var baseLabel = preset ? preset.name : '自由对话（无预设）';
+      var baseLabel = preset ? (preset.charName || preset.name || '未命名角色') : '自由对话（无预设）';
       presetLabel.textContent = baseLabel;
       if (wbInfo && wbInfo.effectiveCount > 0) {
         presetLabel.title = baseLabel + '（当前生效世界书：' + wbInfo.effectiveCount + ' 本）';
@@ -23960,7 +23963,7 @@
           emptySub.textContent = '请先在弯弯机设置或「知屿专属 API」中配置接口与模型后开始对话。';
         } else {
           var subParts = [api.sourceLabel + ' · ' + api.model];
-          if (preset) subParts.push('预设：' + preset.name);
+          if (preset) subParts.push('角色：' + (preset.charName || preset.name || '未命名角色'));
           emptySub.textContent = subParts.join('  |  ');
         }
       }
