@@ -13335,34 +13335,65 @@
     }
 
     if (subPageKey === 'injection-panel') {
-      var dreamInjMount = subLayer.querySelector('#aiw-dream-injection-panel-mount');
+      var dreamInjMount = layer.querySelector('#aiw-dream-injection-panel-mount');
       var dreamInjTab = 'config';
       var renderDreamInj = async function() {
-        if (!dreamInjMount || !AI() || typeof AI().renderInjectionPanelHtml !== 'function') return;
-        var dCfg = await buildDreamInjectionConfigSnapshot(storySession);
-        dCfg.configSignature = AI().computeInjectionConfigSignature(dCfg);
-        var dLast = AI().getInjectionLastRequest('dream', storySession ? storySession.id : '');
-        dreamInjMount.innerHTML = AI().renderInjectionPanelHtml({
-          scope: 'dream',
-          currentConfig: dCfg,
-          lastRequest: dLast,
-          activeTab: dreamInjTab,
-          backBtnHtml: '<span style="width:32px;"></span>'
-        });
-        AI().mountInjectionPanelEvents(dreamInjMount, {
-          scope: 'dream',
-          currentConfig: dCfg,
-          lastRequest: dLast,
-          onTabChange: function(tab) {
-            dreamInjTab = tab;
-            renderDreamInj();
-          },
-          onRefresh: function() {
-            renderDreamInj();
-            notifyToast('已刷新当前配置（未触发请求或匹配）');
-          },
-          onToast: notifyToast
-        });
+        if (!dreamInjMount) return;
+        if (!AI() || typeof AI().renderInjectionPanelHtml !== 'function') {
+          dreamInjMount.innerHTML =
+            '<div class="aiw-st-card" style="padding:16px;color:var(--aiw-hint);font-size:13.5px;">' +
+              '诊断模块尚未就绪，请刷新页面后重试。' +
+            '</div>';
+          return;
+        }
+        try {
+          var dCfg = { scope: 'dream', sessionTitle: storySession ? (storySession.title || storySession.storyTitle || '当前故事') : '未打开故事', worldBooks: [], memorySummary: { stmCount: 0, ltmCount: 0, pmCount: 0, openThreadsCount: 0 }, dreamStyle: {} };
+          try {
+            var loadedDreamCfg = await buildDreamInjectionConfigSnapshot(storySession);
+            if (loadedDreamCfg && typeof loadedDreamCfg === 'object') dCfg = loadedDreamCfg;
+          } catch (cfgLoadErr) {
+            console.warn('[DreamInjectionPanel] load config failed:', cfgLoadErr);
+          }
+          dCfg.scope = 'dream';
+          if (typeof AI().computeInjectionConfigSignature === 'function') {
+            dCfg.configSignature = AI().computeInjectionConfigSignature(dCfg);
+          }
+          var dLast = typeof AI().getInjectionLastRequest === 'function'
+            ? AI().getInjectionLastRequest('dream', storySession ? storySession.id : '')
+            : null;
+          dreamInjMount.innerHTML = AI().renderInjectionPanelHtml({
+            scope: 'dream',
+            currentConfig: dCfg,
+            lastRequest: dLast,
+            activeTab: dreamInjTab,
+            backBtnHtml: '<span style="width:32px;"></span>'
+          });
+          if (typeof AI().mountInjectionPanelEvents === 'function') {
+            AI().mountInjectionPanelEvents(dreamInjMount, {
+              scope: 'dream',
+              currentConfig: dCfg,
+              lastRequest: dLast,
+              onTabChange: function(tab) {
+                dreamInjTab = tab;
+                renderDreamInj();
+              },
+              onRefresh: function() {
+                renderDreamInj();
+                notifyToast('已刷新当前配置（未触发请求或匹配）');
+              },
+              onToast: notifyToast
+            });
+          }
+        } catch (renderErr) {
+          console.error('[DreamInjectionPanel] render failed:', renderErr);
+          dreamInjMount.innerHTML =
+            '<div class="aiw-st-card" style="padding:16px;text-align:center;color:var(--aiw-hint);font-size:13.5px;">' +
+              '<div style="margin-bottom:10px;">注入面板加载失败，请重试。</div>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-dream-inj-retry>重新加载</button>' +
+            '</div>';
+          var retryBtn = dreamInjMount.querySelector('[data-dream-inj-retry]');
+          if (retryBtn) retryBtn.addEventListener('click', function() { renderDreamInj(); });
+        }
       };
       renderDreamInj();
     }
