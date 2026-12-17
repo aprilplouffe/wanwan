@@ -4679,8 +4679,24 @@
       if (pOpts.preserveLatestDreamPresetId && storySession.id && typeof S().getDreamStory === 'function') {
         try {
           var latestStoredStoryForPreset = await S().getDreamStory(storySession.id);
-          if (latestStoredStoryForPreset && latestStoredStoryForPreset.dreamPresetId) {
-            resolvedDreamPresetIdToSave = String(latestStoredStoryForPreset.dreamPresetId).trim();
+          if (latestStoredStoryForPreset) {
+            if (latestStoredStoryForPreset.dreamPresetId) {
+              resolvedDreamPresetIdToSave = String(latestStoredStoryForPreset.dreamPresetId).trim();
+            }
+            if (latestStoredStoryForPreset.presetSnapshot && typeof latestStoredStoryForPreset.presetSnapshot === 'object') {
+              activePresetSnapshot = latestStoredStoryForPreset.presetSnapshot;
+            }
+            if (latestStoredStoryForPreset.roleName) {
+              roleName = String(latestStoredStoryForPreset.roleName).trim();
+            }
+            if (Object.prototype.hasOwnProperty.call(latestStoredStoryForPreset, 'userPresetSnapshot')) {
+              cleanUserPresetSnapshot = latestStoredStoryForPreset.userPresetSnapshot || null;
+              hasUserPresetSnapshot = true;
+            }
+            if (Object.prototype.hasOwnProperty.call(latestStoredStoryForPreset, 'userPresetId')) {
+              cleanUserPresetId = String(latestStoredStoryForPreset.userPresetId || '').trim();
+              hasUserPresetId = true;
+            }
           }
         } catch (_) {}
       }
@@ -4791,6 +4807,23 @@
       ? storySession.userPresetSnapshot
       : null;
 
+    var uid = hasUserPresetId
+      ? String(storySession.userPresetId || '').trim()
+      : (rawUserSnapshot && rawUserSnapshot.id ? String(rawUserSnapshot.id).trim() : '');
+    if (uid && S() && typeof S().getPreset === 'function') {
+      try {
+        var latestUserPreset = await S().getPreset(uid);
+        if (latestUserPreset && (latestUserPreset.category === 'user' || latestUserPreset.isUser === true)) {
+          var freshUserSnap = (typeof S().buildUserPresetSnapshot === 'function')
+            ? S().buildUserPresetSnapshot(latestUserPreset)
+            : latestUserPreset;
+          storySession.userPresetId = uid;
+          storySession.userPresetSnapshot = freshUserSnap;
+          rawUserSnapshot = freshUserSnap;
+        }
+      } catch (_) {}
+    }
+
     if (rawUserSnapshot) {
       var normalizedUserSnap = (S() && typeof S().buildUserPresetSnapshot === 'function')
         ? S().buildUserPresetSnapshot(rawUserSnapshot)
@@ -4802,7 +4835,6 @@
         storySession.userPresetId = String(storySession.userPresetId || '').trim();
       }
     } else {
-      var uid = hasUserPresetId ? String(storySession.userPresetId || '').trim() : '';
       if (hasUserPresetId) {
         storySession.userPresetId = uid;
       }
@@ -21284,7 +21316,7 @@
               id: _state.activeChat.id,
               userPresetId: nextUserPresetId,
               userPresetSnapshot: nextUserPresetSnapshot,
-              updatedAt: Date.now()
+              updatedAt: _state.activeChat.updatedAt
             });
           } catch (_) {}
         }
@@ -23746,26 +23778,53 @@
       if (Array.isArray(m.toolCalls) && m.toolCalls.length > 0) item.toolCalls = m.toolCalls;
       return item;
     });
+    var nextSaveCharId = _state.activeChat.presetId;
+    var nextSaveCharSnapshot = _state.activeChat.presetSnapshot;
+    var nextSaveUserId = _state.explicitNoUserPreset
+      ? ''
+      : (_state._userPresetManuallyChosen
+        ? (_state.activeUserPreset ? _state.activeUserPreset.id : '')
+        : (Object.prototype.hasOwnProperty.call(_state.activeChat, 'userPresetId')
+          ? String(_state.activeChat.userPresetId || '').trim()
+          : (_state.activeUserPreset ? _state.activeUserPreset.id : '')));
+    var nextSaveUserSnapshot = _state.explicitNoUserPreset
+      ? null
+      : (_state._userPresetManuallyChosen
+        ? (_state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null)
+        : (Object.prototype.hasOwnProperty.call(_state.activeChat, 'userPresetSnapshot')
+          ? _state.activeChat.userPresetSnapshot
+          : (_state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null)));
+
+    if (_state.activeChat.id && typeof S().getChat === 'function') {
+      try {
+        var latestStoredChat = await S().getChat(_state.activeChat.id);
+        if (latestStoredChat) {
+          if (latestStoredChat.presetId && latestStoredChat.presetId === nextSaveCharId && latestStoredChat.presetSnapshot) {
+            var memCharTs = Number(nextSaveCharSnapshot && nextSaveCharSnapshot.capturedAt) || 0;
+            var dbCharTs = Number(latestStoredChat.presetSnapshot.capturedAt) || 0;
+            if (dbCharTs >= memCharTs) {
+              nextSaveCharSnapshot = latestStoredChat.presetSnapshot;
+            }
+          }
+          if (!_state.explicitNoUserPreset && nextSaveUserId && latestStoredChat.userPresetId === nextSaveUserId && latestStoredChat.userPresetSnapshot) {
+            var memUserTs = Number(nextSaveUserSnapshot && nextSaveUserSnapshot.capturedAt) || 0;
+            var dbUserTs = Number(latestStoredChat.userPresetSnapshot.capturedAt) || 0;
+            if (dbUserTs >= memUserTs) {
+              nextSaveUserSnapshot = latestStoredChat.userPresetSnapshot;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
     _state.activeChat = await S().saveChat({
       id: _state.activeChat.id,
       title: _state.activeChat.title,
       model: _state.activeChat.model,
-      presetId: _state.activeChat.presetId,
-      presetSnapshot: _state.activeChat.presetSnapshot,
-      userPresetId: _state.explicitNoUserPreset
-        ? ''
-        : (_state._userPresetManuallyChosen
-          ? (_state.activeUserPreset ? _state.activeUserPreset.id : '')
-          : (Object.prototype.hasOwnProperty.call(_state.activeChat, 'userPresetId')
-            ? String(_state.activeChat.userPresetId || '').trim()
-            : (_state.activeUserPreset ? _state.activeUserPreset.id : ''))),
-      userPresetSnapshot: _state.explicitNoUserPreset
-        ? null
-        : (_state._userPresetManuallyChosen
-          ? (_state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null)
-          : (Object.prototype.hasOwnProperty.call(_state.activeChat, 'userPresetSnapshot')
-            ? _state.activeChat.userPresetSnapshot
-            : (_state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null))),
+      presetId: nextSaveCharId,
+      presetSnapshot: nextSaveCharSnapshot,
+      userPresetId: nextSaveUserId,
+      userPresetSnapshot: nextSaveUserSnapshot,
       messages: cleanMessages,
       updatedAt: Date.now()
     });
@@ -23844,7 +23903,30 @@
       var detail = (ev && ev.detail) || {};
       var presetId = String(detail.presetId || '').trim();
       var presetType = String(detail.presetType || '').trim().toLowerCase();
+      var updatedPresetObj = (detail.preset && typeof detail.preset === 'object') ? detail.preset : null;
       if (!presetId || !S()) return;
+
+      try {
+        if (typeof S().listPresets === 'function') {
+          if (presetType === 'char') {
+            _state.presets = await S().listPresets('char');
+          } else if (presetType === 'user') {
+            _state.userPresets = await S().listPresets('user');
+          }
+        }
+      } catch (_) {}
+
+      if (!updatedPresetObj && typeof S().getPreset === 'function') {
+        try {
+          updatedPresetObj = await S().getPreset(presetId);
+        } catch (_) {}
+      }
+
+      if (presetType === 'char' && _state.activePreset && _state.activePreset.id === presetId && updatedPresetObj) {
+        _state.activePreset = updatedPresetObj;
+      } else if (presetType === 'user' && _state.activeUserPreset && _state.activeUserPreset.id === presetId && updatedPresetObj) {
+        _state.activeUserPreset = updatedPresetObj;
+      }
 
       if (_state.activeChat) {
         try {
@@ -23853,14 +23935,12 @@
             var page = document.getElementById(PAGE_ID);
             if (presetType === 'char' && freshChat.presetId === presetId) {
               _state.activeChat.presetSnapshot = freshChat.presetSnapshot;
-              if (_state.activePreset) {
-                _state.activePreset = (_state.presets || []).find(function(p) { return p && p.id === presetId; }) || freshChat.presetSnapshot;
-              }
+              _state.activePreset = updatedPresetObj || freshChat.presetSnapshot;
               if (page) syncContextStrip(page);
             } else if (presetType === 'user' && freshChat.userPresetId === presetId) {
               _state.activeChat.userPresetSnapshot = freshChat.userPresetSnapshot;
-              if (_state.activeUserPreset) {
-                _state.activeUserPreset = (_state.userPresets || []).find(function(p) { return p && p.id === presetId; }) || freshChat.userPresetSnapshot;
+              if (!_state.explicitNoUserPreset) {
+                _state.activeUserPreset = updatedPresetObj || freshChat.userPresetSnapshot;
               }
               if (page) syncContextStrip(page);
             }
@@ -24422,6 +24502,25 @@
     var turnChatId = _state.activeChat ? _state.activeChat.id : '';
     var turnProjectId = (_state.activeChat && _state.activeChat.projectId) ? String(_state.activeChat.projectId).trim() : '';
     var preset = resolveEffectivePresetForState();
+    if (S() && typeof S().getPreset === 'function') {
+      var boundCharId = (_state.activeChat && _state.activeChat.presetId)
+        ? String(_state.activeChat.presetId).trim()
+        : (preset && preset.id ? String(preset.id).trim() : '');
+      if (boundCharId) {
+        try {
+          var freshCharForTurn = await S().getPreset(boundCharId);
+          if (freshCharForTurn && freshCharForTurn.category !== 'user' && freshCharForTurn.isUser !== true) {
+            preset = (typeof S().buildPresetSnapshot === 'function')
+              ? S().buildPresetSnapshot(freshCharForTurn)
+              : freshCharForTurn;
+            if (!_state.isStreaming && _state.activeChat && _state.activeChat.presetId === boundCharId) {
+              _state.activeChat.presetSnapshot = preset;
+              _state.activePreset = freshCharForTurn;
+            }
+          }
+        } catch (_) {}
+      }
+    }
     var personalization = _state.personalization || (S() ? await S().getPersonalization() : null);
 
     var memContext = {
@@ -24632,6 +24731,27 @@
         : ((_state.activeChat && Object.prototype.hasOwnProperty.call(_state.activeChat, 'userPresetSnapshot'))
           ? _state.activeChat.userPresetSnapshot
           : (_state.activeUserPreset || null)));
+    if (!_state.explicitNoUserPreset && S() && typeof S().getPreset === 'function') {
+      var boundUserIdForTurn = (_state._userPresetManuallyChosen && _state.activeUserPreset && _state.activeUserPreset.id)
+        ? String(_state.activeUserPreset.id).trim()
+        : ((_state.activeChat && _state.activeChat.userPresetId)
+          ? String(_state.activeChat.userPresetId).trim()
+          : (resolvedZhiyuUserSnapshot && resolvedZhiyuUserSnapshot.id ? String(resolvedZhiyuUserSnapshot.id).trim() : ''));
+      if (boundUserIdForTurn) {
+        try {
+          var freshUserForTurn = await S().getPreset(boundUserIdForTurn);
+          if (freshUserForTurn && (freshUserForTurn.category === 'user' || freshUserForTurn.isUser === true)) {
+            resolvedZhiyuUserSnapshot = (typeof S().buildUserPresetSnapshot === 'function')
+              ? S().buildUserPresetSnapshot(freshUserForTurn)
+              : freshUserForTurn;
+            if (!_state.isStreaming && _state.activeChat && _state.activeChat.userPresetId === boundUserIdForTurn) {
+              _state.activeChat.userPresetSnapshot = resolvedZhiyuUserSnapshot;
+              _state.activeUserPreset = freshUserForTurn;
+            }
+          }
+        } catch (_) {}
+      }
+    }
     var zhiyuPromptVariableContext = {
       char: (preset && (preset.charName || preset.name)) ? String(preset.charName || preset.name).trim() : '',
       user: (resolvedZhiyuUserSnapshot && (resolvedZhiyuUserSnapshot.charName || resolvedZhiyuUserSnapshot.name))
@@ -24650,13 +24770,7 @@
       preset: preset,
       zhiyuPromptPreset: activeZhiyuPromptPreset,
       zhiyuPromptVariableContext: zhiyuPromptVariableContext,
-      userPresetSnapshot: _state.explicitNoUserPreset
-        ? null
-        : (_state._userPresetManuallyChosen
-          ? (_state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null)
-          : ((_state.activeChat && Object.prototype.hasOwnProperty.call(_state.activeChat, 'userPresetSnapshot'))
-            ? _state.activeChat.userPresetSnapshot
-            : (_state.activeUserPreset || null))),
+      userPresetSnapshot: resolvedZhiyuUserSnapshot,
       projectInstructions: activeProjectInstructions,
       projectDocsSnippet: activeProjectDocsSnippet,
       globalDocsSnippet: activeGlobalDocsSnippet,
@@ -25603,6 +25717,26 @@
     } else {
       _state.explicitNoPreset = true;
       _state.activePreset = null;
+    }
+    var hasChatUserId = Object.prototype.hasOwnProperty.call(chat, 'userPresetId') && chat.userPresetId !== undefined;
+    var hasChatUserSnap = Object.prototype.hasOwnProperty.call(chat, 'userPresetSnapshot') && chat.userPresetSnapshot !== undefined;
+    var chatUserId = hasChatUserId ? String(chat.userPresetId || '').trim() : '';
+    if (chatUserId) {
+      _state.explicitNoUserPreset = false;
+      _state._userPresetManuallyChosen = true;
+      _state.activeUserPreset = (_state.userPresets || []).find(function(p) { return p && p.id === chatUserId; }) || chat.userPresetSnapshot || null;
+    } else if (hasChatUserSnap && chat.userPresetSnapshot) {
+      _state.explicitNoUserPreset = false;
+      _state._userPresetManuallyChosen = true;
+      _state.activeUserPreset = chat.userPresetSnapshot;
+    } else if (hasChatUserId || hasChatUserSnap) {
+      _state.explicitNoUserPreset = true;
+      _state._userPresetManuallyChosen = true;
+      _state.activeUserPreset = null;
+    } else {
+      _state.explicitNoUserPreset = false;
+      _state._userPresetManuallyChosen = false;
+      _state.activeUserPreset = null;
     }
     await refreshEffectiveApi();
     syncQuoteBarUI(page);

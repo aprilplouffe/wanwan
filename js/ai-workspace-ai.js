@@ -657,7 +657,7 @@
 
   // ===== 动态普通提示词预设 / 织梦叙事预设 编译与旧注入识别（严格与 CHAR/USER 角色预设、世界书隔离） =====
   var DYNAMIC_PRESET_TAG_PREFIX = '[AIW_DYNAMIC_PRESET:';
-  var DYNAMIC_PRESET_MARKER_RE = /\[AIW_DYNAMIC_PRESET:(?:zhiyu|dream)(?::[^\]]*)?\]|\[\/AIW_DYNAMIC_PRESET:(?:zhiyu|dream)\]/;
+  var DYNAMIC_PRESET_MARKER_RE = /\[AIW_DYNAMIC_(?:PRESET|CHAR|USER)(?::[^\]]*)?\]|\[\/AIW_DYNAMIC_(?:PRESET|CHAR|USER)(?::[^\]]*)?\]/;
 
   function isDynamicPresetSystemMessage(msg) {
     if (!msg || typeof msg !== 'object') return false;
@@ -943,7 +943,12 @@
         }
       }
       if (prLines.length > 0) {
-        sections.push('【当前预设指令】\n' + prLines.join('\n'));
+        var safeCharId = String(preset.id || 'char').trim().replace(/[\]\s]+/g, '_') || 'char';
+        sections.push(
+          '[AIW_DYNAMIC_CHAR:id=' + safeCharId + ']\n' +
+          '【当前预设指令】\n' + prLines.join('\n') + '\n' +
+          '[/AIW_DYNAMIC_CHAR]'
+        );
       }
     }
 
@@ -958,12 +963,15 @@
       var uPrompt = String(userPreset.systemPrompt || '').trim();
       if (uPrompt) uLines.push('- 详细人物设定 (User Persona)：\n' + uPrompt);
       if (uLines.length > 0) {
+        var safeUserId = String(userPreset.id || 'user').trim().replace(/[\]\s]+/g, '_') || 'user';
         sections.push(
+          '[AIW_DYNAMIC_USER:id=' + safeUserId + ']\n' +
           '【当前对话用户设定（USER Persona）】\n' +
           '以下设定定义了当前对话中「用户 (USER)」所扮演的人物身份、性格与背景资料：\n' +
           '- 身份界定：CHAR 是 AI 自己扮演的角色与对话主体；USER 是当前与 AI 对话的用户所扮演的角色。\n' +
           '- AI 行为准则：请根据 USER 的上述身份、性格与设定来理解用户的言行、动机及互动关系；切勿将 USER 的设定误认为 AI 自身的人设，亦严禁擅自替 USER 决定行动、发言或心理活动。\n' +
-          uLines.join('\n')
+          uLines.join('\n') + '\n' +
+          '[/AIW_DYNAMIC_USER]'
         );
       }
     }

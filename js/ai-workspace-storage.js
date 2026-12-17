@@ -582,7 +582,7 @@
       avatarValue: String((raw && raw.avatarValue) || 'fa-solid fa-wand-magic-sparkles'),
       description: raw && raw.description != null ? String(raw.description) : '',
       systemPrompt: raw && raw.systemPrompt != null ? String(raw.systemPrompt) : '',
-      replyStyle: String((raw && raw.replyStyle) || '温和自然'),
+      replyStyle: (raw && Object.prototype.hasOwnProperty.call(raw, 'replyStyle')) ? String(raw.replyStyle == null ? '' : raw.replyStyle) : '温和自然',
       detailLevel: ['精简', '适中', '详尽'].indexOf(raw && raw.detailLevel) !== -1 ? raw.detailLevel : '适中',
       category: isUser ? 'user' : 'char',
       isDefault: !!(raw && raw.isDefault),
@@ -1238,6 +1238,8 @@
 
   function buildPresetSnapshot(preset) {
     if (!preset || typeof preset !== 'object') return null;
+    var hasReplyStyle = Object.prototype.hasOwnProperty.call(preset, 'replyStyle');
+    var replyStyleVal = hasReplyStyle ? String(preset.replyStyle == null ? '' : preset.replyStyle) : '温和自然';
     return {
       id: String(preset.id || ''),
       name: String(preset.name || '未命名预设'),
@@ -1245,10 +1247,10 @@
       avatarValue: String(preset.avatarValue || 'fa-solid fa-wand-magic-sparkles'),
       description: String(preset.description || ''),
       systemPrompt: String(preset.systemPrompt || ''),
-      replyStyle: String(preset.replyStyle || '温和自然'),
+      replyStyle: replyStyleVal,
       detailLevel: ['精简', '适中', '详尽'].indexOf(preset.detailLevel) !== -1 ? preset.detailLevel : '适中',
       worldBookIds: normalizeWorldBookIdList(preset.worldBookIds),
-      capturedAt: Number(preset.capturedAt) || Date.now()
+      capturedAt: Date.now()
     };
   }
 
@@ -1264,8 +1266,8 @@
       charName: String(preset.charName || ''),
       personality: String(preset.personality || ''),
       identity: String(preset.identity || ''),
-      worldBookIds: normalizeWorldBookIdList(preset.worldBookIds),
-      capturedAt: Number(preset.capturedAt) || Date.now()
+      worldBookIds: [],
+      capturedAt: Date.now()
     };
   }
 

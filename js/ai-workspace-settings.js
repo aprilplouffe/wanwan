@@ -2988,7 +2988,7 @@
         charName: charNameInput ? charNameInput.value.trim() : (draft.charName || ''),
         personality: personalityInput ? personalityInput.value.trim() : (draft.personality || ''),
         identity: identityInput ? identityInput.value.trim() : (draft.identity || ''),
-        replyStyle: styleInput ? (styleInput.value.trim() || '温和自然') : (draft.replyStyle || '温和自然'),
+        replyStyle: styleInput ? styleInput.value.trim() : (draft.replyStyle != null ? String(draft.replyStyle).trim() : ''),
         systemPrompt: promptTa.value,
         linkedUserPresetId: isUserExport ? '' : (draft.linkedUserPresetId || ''),
         worldBookIds: isUserExport ? [] : filterValidWorldBookIds(draft.worldBookIds)
@@ -3067,7 +3067,7 @@
           }
           if (global.dispatchEvent) {
             global.dispatchEvent(new CustomEvent('aiw:preset-updated', {
-              detail: { presetId: freshPreset.id, presetType: pType }
+              detail: { presetId: freshPreset.id, presetType: pType, preset: freshPreset }
             }));
           }
           var syncParts = [];
