@@ -595,11 +595,137 @@
     }
   }
 
+  // ===== 公共捕获组解析模块 (Capture Groups Parser) =====
+  function parseRegexCaptures(pattern, flags) {
+    var rawPat = String(pattern != null ? pattern : '');
+    var cleanFlags = String(flags != null ? flags : '');
+    if (!rawPat) {
+      return { ok: true, captures: [], count: 0, error: null };
+    }
+
+    try {
+      // Test regex validity first
+      new RegExp(rawPat, cleanFlags.replace(/g|y/g, ''));
+    } catch (err) {
+      return {
+        ok: false,
+        captures: [],
+        count: 0,
+        error: { code: 'INVALID_REGEX', message: String((err && err.message) || '正则表达式语法错误') }
+      };
+    }
+
+    var captures = [];
+    var groupIndex = 0;
+    var i = 0;
+    var len = rawPat.length;
+    var inCharClass = false;
+    var escaped = false;
+
+    while (i < len) {
+      var ch = rawPat.charAt(i);
+
+      if (escaped) {
+        escaped = false;
+        i++;
+        continue;
+      }
+
+      if (ch === '\\') {
+        escaped = true;
+        i++;
+        continue;
+      }
+
+      if (inCharClass) {
+        if (ch === ']') {
+          inCharClass = false;
+        }
+        i++;
+        continue;
+      }
+
+      if (ch === '[') {
+        inCharClass = true;
+        i++;
+        continue;
+      }
+
+      if (ch === '(') {
+        // Check group type
+        // Non-capturing or assertion: (?:...), (?=...), (?!...), (?<=...), (?<!...)
+        // Named capture: (?<name>...)
+        var isCapturing = true;
+        var groupName = null;
+
+        if (i + 1 < len && rawPat.charAt(i + 1) === '?') {
+          // Lookahead / Lookbehind / Non-capturing / Named
+          if (i + 2 < len) {
+            var next2 = rawPat.charAt(i + 2);
+            if (next2 === ':') {
+              // (?:...) non-capturing
+              isCapturing = false;
+              i += 3;
+              continue;
+            } else if (next2 === '=' || next2 === '!' || next2 === '<' && (rawPat.charAt(i + 3) === '=' || rawPat.charAt(i + 3) === '!')) {
+              // Lookaround assertions
+              isCapturing = false;
+              i += 3;
+              continue;
+            } else if (next2 === '<') {
+              // (?<name>...) named capture
+              var nameEnd = rawPat.indexOf('>', i + 3);
+              if (nameEnd !== -1) {
+                groupName = rawPat.substring(i + 3, nameEnd).trim();
+                isCapturing = true;
+                groupIndex++;
+                captures.push({
+                  index: groupIndex,
+                  token: '$' + groupIndex,
+                  name: groupName,
+                  namedToken: '$<' + groupName + '>',
+                  fieldName: groupName,
+                  label: '命名捕获组 (' + groupName + ')',
+                  source: 'parser'
+                });
+                i = nameEnd + 1;
+                continue;
+              }
+            }
+          }
+        }
+
+        if (isCapturing) {
+          groupIndex++;
+          captures.push({
+            index: groupIndex,
+            token: '$' + groupIndex,
+            name: null,
+            namedToken: null,
+            fieldName: null,
+            label: '捕获组 #' + groupIndex,
+            source: 'parser'
+          });
+        }
+      }
+
+      i++;
+    }
+
+    return {
+      ok: true,
+      captures: captures,
+      count: groupIndex,
+      error: null
+    };
+  }
+
   var regexToolsApi = {
     TOOL_CATEGORIES: TOOL_CATEGORIES,
     registerToolGenerator: registerToolGenerator,
     escapeRegexLiteral: escapeRegexLiteral,
     generateRegexFromTool: generateRegexFromTool,
+    parseRegexCaptures: parseRegexCaptures,
     toolGenerators: toolGenerators
   };
 
