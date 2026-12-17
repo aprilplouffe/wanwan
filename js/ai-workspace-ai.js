@@ -952,6 +952,9 @@
     if (preset && typeof preset === 'object') {
       var prLines = [];
       if (preset.name) prLines.push('- 当前角色预设：' + String(preset.name));
+      if (preset.charName) prLines.push('- 角色姓名：' + String(preset.charName).trim());
+      if (preset.personality) prLines.push('- 角色性格：' + String(preset.personality).trim());
+      if (preset.identity) prLines.push('- 角色身份：' + String(preset.identity).trim());
       if (preset.replyStyle) prLines.push('- 预设回复风格：' + String(preset.replyStyle));
       if (preset.detailLevel) prLines.push('- 预设回复详略：' + String(preset.detailLevel));
       presetPromptTrimmed = String(preset.systemPrompt || '').trim();

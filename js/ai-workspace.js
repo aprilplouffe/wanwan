@@ -5722,7 +5722,7 @@
         promptContent: dreamPreset.promptContent || '',
         ifWorld: (dreamPreset.simpleConfig && dreamPreset.simpleConfig.ifWorld) || '',
         plotRules: (dreamPreset.simpleConfig && dreamPreset.simpleConfig.plotRules) || '',
-        charOnly: !!(dreamPreset.simpleConfig && dreamPreset.simpleConfig.charOnlyOnlyChar),
+        charOnly: (typeof resolveLocalDreamCharOnlyPlot === 'function' ? resolveLocalDreamCharOnlyPlot(dreamPreset) : !!(dreamPreset.charOnlyPlot || (dreamPreset.simpleConfig && dreamPreset.simpleConfig.charOnlyPlot))),
         updatedAt: dreamPreset.updatedAt || 0
       } : null,
       worldBooks: wbSummaries,
@@ -19720,9 +19720,15 @@
           if (!String(assistantMsg.content || '').trim()) {
             assistantMsg.error = '已中断生成';
           }
+          if (dreamInjReqId && AI() && typeof AI().updateInjectionLastRequestStatus === 'function') {
+            AI().updateInjectionLastRequestStatus('dream', storySession.id, dreamInjReqId, 'aborted', '已中断生成');
+          }
         } else {
           var errText = (err && err.message) ? String(err.message) : '请求失败，请检查网络或 API 配置';
           assistantMsg.error = sanitizeErrorText(errText);
+          if (dreamInjReqId && AI() && typeof AI().updateInjectionLastRequestStatus === 'function') {
+            AI().updateInjectionLastRequestStatus('dream', storySession.id, dreamInjReqId, 'failed', assistantMsg.error);
+          }
         }
       } finally {
         storySession.isStreaming = false;
@@ -25299,6 +25305,9 @@
         assistantMsg.aborted = true;
         if (err.partialContent && !assistantMsg.content) {
           assistantMsg.content = err.partialContent;
+        }
+        if (zhiyuInjReqId && AI() && typeof AI().updateInjectionLastRequestStatus === 'function') {
+          AI().updateInjectionLastRequestStatus('zhiyu', turnChatId, zhiyuInjReqId, 'aborted', '已中断生成');
         }
       } else {
         assistantMsg.error = (err && err.message) ? sanitizeErrorText(err.message) : '请求失败，请检查网络连接与 API 配置';
