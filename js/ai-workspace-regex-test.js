@@ -5,36 +5,50 @@
   var activeWorkers = {};
   var requestCounter = 0;
 
-  function terminateWorkerInstance(reqId) {
-    if (activeWorkers[reqId]) {
-      try {
-        activeWorkers[reqId].worker.terminate();
-        if (activeWorkers[reqId].timer) {
-          clearTimeout(activeWorkers[reqId].timer);
-        }
-      } catch (_) {}
-      delete activeWorkers[reqId];
+  function terminateWorkerInstance(reqId, settleCancelled) {
+    var entry = activeWorkers[reqId];
+    if (!entry) return;
+    delete activeWorkers[reqId];
+    try {
+      entry.worker.terminate();
+      if (entry.timer) {
+        clearTimeout(entry.timer);
+      }
+    } catch (_) {}
+    if (settleCancelled && typeof entry.resolve === 'function' && !entry.settled) {
+      entry.settled = true;
+      entry.resolve({
+        requestId: reqId,
+        ok: false,
+        status: 'cancelled',
+        matched: false,
+        matchCount: 0,
+        matches: [],
+        output: entry.input || '',
+        durationMs: 0,
+        truncated: false,
+        error: { code: 'CANCELLED', message: '测试已取消' }
+      });
     }
   }
 
   function cancelRegexTest(requestId) {
     if (requestId && activeWorkers[requestId]) {
-      terminateWorkerInstance(requestId);
+      terminateWorkerInstance(requestId, true);
     }
   }
 
   function runRegexTest(params) {
     var p = params && typeof params === 'object' ? params : {};
     var pattern = String(p.pattern != null ? p.pattern : '');
-    var flags = String(p.flags != null ? p.flags : 'g');
+    var flags = String(p.flags != null ? p.flags : 'g').trim();
     var replacement = String(p.replacement != null ? p.replacement : '');
     var input = String(p.input != null ? p.input : '');
     var timeoutMs = Number(p.timeoutMs) || 1000;
-
-    var reqId = 'req_' + (++requestCounter) + '_' + Date.now();
+    var reqId = p.requestId ? String(p.requestId) : ('req_' + (++requestCounter) + '_' + Date.now());
 
     return new Promise(function(resolve) {
-      if (!pattern.trim()) {
+      if (!pattern) {
         resolve({
           requestId: reqId,
           ok: false,
@@ -50,7 +64,38 @@
         return;
       }
 
-      // Check regex syntax first via validator if available
+      if (pattern.length > 16384) {
+        resolve({
+          requestId: reqId,
+          ok: false,
+          status: 'error',
+          matched: false,
+          matchCount: 0,
+          matches: [],
+          output: input,
+          durationMs: 0,
+          truncated: false,
+          error: { code: 'PATTERN_TOO_LONG', message: '正则表达式长度超过 16 Ki 字符限制' }
+        });
+        return;
+      }
+
+      if (input.length > 102400) {
+        resolve({
+          requestId: reqId,
+          ok: false,
+          status: 'error',
+          matched: false,
+          matchCount: 0,
+          matches: [],
+          output: input,
+          durationMs: 0,
+          truncated: false,
+          error: { code: 'INPUT_TOO_LONG', message: '测试文本长度超过 100 Ki 字符限制' }
+        });
+        return;
+      }
+
       if (global.AiWorkspaceRegexTools && typeof global.AiWorkspaceRegexTools.parseRegexCaptures === 'function') {
         var parseRes = global.AiWorkspaceRegexTools.parseRegexCaptures(pattern, flags);
         if (!parseRes.ok) {
@@ -91,13 +136,6 @@
       try {
         worker = new Worker(workerUrl);
       } catch (err) {
-        // Fallback blob URL if direct file worker fails
-        try {
-          var workerCode = (function() {
-            /* Worker blob code placeholder or fallback */
-          }).toString();
-        } catch (_) {}
-
         resolve({
           requestId: reqId,
           ok: false,
@@ -113,8 +151,18 @@
         return;
       }
 
-      var timer = setTimeout(function() {
-        terminateWorkerInstance(reqId);
+      var entry = {
+        worker: worker,
+        timer: null,
+        input: input,
+        resolve: resolve,
+        settled: false
+      };
+
+      entry.timer = setTimeout(function() {
+        if (entry.settled) return;
+        entry.settled = true;
+        terminateWorkerInstance(reqId, false);
         resolve({
           requestId: reqId,
           ok: false,
@@ -129,13 +177,12 @@
         });
       }, timeoutMs);
 
-      activeWorkers[reqId] = {
-        worker: worker,
-        timer: timer
-      };
+      activeWorkers[reqId] = entry;
 
       worker.onmessage = function(e) {
-        terminateWorkerInstance(reqId);
+        if (entry.settled || !activeWorkers[reqId]) return;
+        entry.settled = true;
+        terminateWorkerInstance(reqId, false);
         var res = e.data && typeof e.data === 'object' ? e.data : {};
         resolve({
           requestId: reqId,
@@ -152,8 +199,10 @@
         });
       };
 
-      worker.onerror = function(err) {
-        terminateWorkerInstance(reqId);
+      worker.onerror = function() {
+        if (entry.settled || !activeWorkers[reqId]) return;
+        entry.settled = true;
+        terminateWorkerInstance(reqId, false);
         resolve({
           requestId: reqId,
           ok: false,
@@ -178,7 +227,12 @@
     });
   }
 
+  function createRequestId() {
+    return 'req_' + (++requestCounter) + '_' + Date.now();
+  }
+
   var regexTestApi = {
+    createRequestId: createRequestId,
     runRegexTest: runRegexTest,
     cancelRegexTest: cancelRegexTest
   };

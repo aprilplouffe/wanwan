@@ -5737,7 +5737,7 @@
 
   function normalizeRegexRuleRecord(raw, scope) {
     if (!raw || typeof raw !== 'object') return null;
-    var cleanScope = String(scope || raw.scope || '').trim();
+    var cleanScope = String(raw.scope || scope || '').trim();
     if (cleanScope !== 'zhiyu' && cleanScope !== 'dream') return null;
     var now = Date.now();
     var createdAtNum = Number(raw.createdAt);
@@ -5761,8 +5761,8 @@
         };
       } else if (categoryVal === 'symbol') {
         toolOpts = {
-          startSymbol: String(raw.toolOptions.startSymbol || '“').trim() || '“',
-          endSymbol: String(raw.toolOptions.endSymbol || '”').trim() || '”',
+          startSymbol: raw.toolOptions.startSymbol != null && String(raw.toolOptions.startSymbol) !== '' ? String(raw.toolOptions.startSymbol) : '“',
+          endSymbol: raw.toolOptions.endSymbol != null && String(raw.toolOptions.endSymbol) !== '' ? String(raw.toolOptions.endSymbol) : '”',
           allowMultiline: raw.toolOptions.allowMultiline === true
         };
       } else if (categoryVal === 'textStyle') {
@@ -5773,8 +5773,20 @@
           keywords: Array.isArray(raw.toolOptions.keywords) ? raw.toolOptions.keywords : [],
           caseSensitive: raw.toolOptions.caseSensitive !== false,
           textStyle: raw.toolOptions.textStyle && typeof raw.toolOptions.textStyle === 'object' ? raw.toolOptions.textStyle : {},
-          emojiContent: String(raw.toolOptions.emojiContent || '').trim(),
+          emojiContent: raw.toolOptions.emojiContent != null ? String(raw.toolOptions.emojiContent) : '',
           imageContent: raw.toolOptions.imageContent && typeof raw.toolOptions.imageContent === 'object' ? raw.toolOptions.imageContent : {}
+        };
+      } else if (categoryVal === 'filter') {
+        var fType = String(raw.toolOptions.filterType || 'literal').trim().toLowerCase();
+        if (fType !== 'literal' && fType !== 'symbol' && fType !== 'xml') fType = 'literal';
+        toolOpts = {
+          filterType: fType,
+          keywords: Array.isArray(raw.toolOptions.keywords) ? raw.toolOptions.keywords : [],
+          caseSensitive: raw.toolOptions.caseSensitive !== false,
+          startSymbol: raw.toolOptions.startSymbol != null && String(raw.toolOptions.startSymbol) !== '' ? String(raw.toolOptions.startSymbol) : '[隐藏]',
+          endSymbol: raw.toolOptions.endSymbol != null && String(raw.toolOptions.endSymbol) !== '' ? String(raw.toolOptions.endSymbol) : '[/隐藏]',
+          allowMultiline: raw.toolOptions.allowMultiline !== false,
+          tagName: String(raw.toolOptions.tagName || 'thoughts').trim()
         };
       }
     } else if (modeVal === 'tool' && categoryVal === 'component') {
@@ -5783,6 +5795,22 @@
       toolOpts = { startSymbol: '“', endSymbol: '”', allowMultiline: false };
     } else if (modeVal === 'tool' && categoryVal === 'textStyle') {
       toolOpts = { styleType: 'text', keywords: [], caseSensitive: true, textStyle: {}, emojiContent: '', imageContent: {} };
+    } else if (modeVal === 'tool' && categoryVal === 'filter') {
+      toolOpts = { filterType: 'literal', keywords: [], caseSensitive: true, startSymbol: '[隐藏]', endSymbol: '[/隐藏]', allowMultiline: true, tagName: 'thoughts' };
+    }
+
+    var normalizedCaptures = [];
+    if (Array.isArray(raw.captures)) {
+      normalizedCaptures = raw.captures
+        .filter(function(c) { return c && typeof c === 'object' && Number.isFinite(Number(c.index)); })
+        .map(function(c) {
+          return {
+            index: Number(c.index),
+            fieldName: c.fieldName != null ? String(c.fieldName) : null,
+            label: c.label != null ? String(c.label) : '',
+            name: c.name != null ? String(c.name) : null
+          };
+        });
     }
 
     return {
@@ -5794,10 +5822,11 @@
       mode: modeVal,
       category: modeVal === 'tool' ? categoryVal : null,
       toolOptions: toolOpts,
-      target: String(raw.target || '').trim(),
-      pattern: String(raw.pattern || '').trim(),
-      flags: String(raw.flags || 'g').trim() || 'g',
-      replacement: String(raw.replacement || '').trim(),
+      captures: normalizedCaptures,
+      target: String(raw.target != null ? raw.target : '').trim(),
+      pattern: raw.pattern != null ? String(raw.pattern) : '',
+      flags: String(raw.flags != null ? raw.flags : 'g').trim() || 'g',
+      replacement: raw.replacement != null ? String(raw.replacement) : '',
       enabled: raw.enabled !== false,
       userVisible: raw.userVisible === true,
       order: orderVal,

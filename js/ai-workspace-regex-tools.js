@@ -409,6 +409,10 @@
       .replace(/>/g, '&gt;');
   }
 
+  registerToolGenerator('textStyle', function(target, options) {
+    return generateTextStyle(target, options);
+  });
+
   // ===== 内容过滤自动生成器 (Content Filter Generator) =====
   function generateContentFilter(target, options) {
     var opts = options && typeof options === 'object' ? options : {};
@@ -598,14 +602,44 @@
   // ===== 公共捕获组解析模块 (Capture Groups Parser) =====
   function parseRegexCaptures(pattern, flags) {
     var rawPat = String(pattern != null ? pattern : '');
-    var cleanFlags = String(flags != null ? flags : '');
+    var cleanFlags = String(flags != null ? flags : '').trim();
     if (!rawPat) {
       return { ok: true, captures: [], count: 0, error: null };
     }
 
+    var validFlags = ['g', 'i', 'm', 's', 'u', 'y', 'd', 'v'];
+    var seen = {};
+    for (var fi = 0; fi < cleanFlags.length; fi++) {
+      var fc = cleanFlags.charAt(fi);
+      if (validFlags.indexOf(fc) === -1) {
+        return {
+          ok: false,
+          captures: [],
+          count: 0,
+          error: { code: 'INVALID_FLAGS', message: '包含未知的修饰符: ' + fc }
+        };
+      }
+      if (seen[fc]) {
+        return {
+          ok: false,
+          captures: [],
+          count: 0,
+          error: { code: 'INVALID_FLAGS', message: '修饰符不能重复: ' + fc }
+        };
+      }
+      seen[fc] = true;
+    }
+    if (seen.u && seen.v) {
+      return {
+        ok: false,
+        captures: [],
+        count: 0,
+        error: { code: 'INVALID_FLAGS', message: '修饰符 u 和 v 不能同时启用' }
+      };
+    }
+
     try {
-      // Test regex validity first
-      new RegExp(rawPat, cleanFlags.replace(/g|y/g, ''));
+      new RegExp(rawPat, cleanFlags);
     } catch (err) {
       return {
         ok: false,
@@ -652,61 +686,47 @@
       }
 
       if (ch === '(') {
-        // Check group type
-        // Non-capturing or assertion: (?:...), (?=...), (?!...), (?<=...), (?<!...)
-        // Named capture: (?<name>...)
-        var isCapturing = true;
-        var groupName = null;
-
         if (i + 1 < len && rawPat.charAt(i + 1) === '?') {
-          // Lookahead / Lookbehind / Non-capturing / Named
-          if (i + 2 < len) {
-            var next2 = rawPat.charAt(i + 2);
-            if (next2 === ':') {
-              // (?:...) non-capturing
-              isCapturing = false;
-              i += 3;
+          var next2 = i + 2 < len ? rawPat.charAt(i + 2) : '';
+          var next3 = i + 3 < len ? rawPat.charAt(i + 3) : '';
+          // (?<name>...) named capture (note: (?<= and (?<! are lookbehind assertions, not named captures)
+          if (next2 === '<' && next3 !== '=' && next3 !== '!') {
+            var nameEnd = rawPat.indexOf('>', i + 3);
+            if (nameEnd !== -1) {
+              var groupName = rawPat.substring(i + 3, nameEnd).trim();
+              groupIndex++;
+              captures.push({
+                index: groupIndex,
+                token: '$' + groupIndex,
+                name: groupName,
+                namedToken: '$<' + groupName + '>',
+                fieldName: groupName,
+                label: '命名捕获组 (' + groupName + ')',
+                source: 'parser'
+              });
+              i = nameEnd + 1;
               continue;
-            } else if (next2 === '=' || next2 === '!' || next2 === '<' && (rawPat.charAt(i + 3) === '=' || rawPat.charAt(i + 3) === '!')) {
-              // Lookaround assertions
-              isCapturing = false;
-              i += 3;
-              continue;
-            } else if (next2 === '<') {
-              // (?<name>...) named capture
-              var nameEnd = rawPat.indexOf('>', i + 3);
-              if (nameEnd !== -1) {
-                groupName = rawPat.substring(i + 3, nameEnd).trim();
-                isCapturing = true;
-                groupIndex++;
-                captures.push({
-                  index: groupIndex,
-                  token: '$' + groupIndex,
-                  name: groupName,
-                  namedToken: '$<' + groupName + '>',
-                  fieldName: groupName,
-                  label: '命名捕获组 (' + groupName + ')',
-                  source: 'parser'
-                });
-                i = nameEnd + 1;
-                continue;
-              }
             }
           }
+          // All other valid (?...) constructs ((?:...), (?=...), (?!...), (?<=...), (?<!...), (?ims:...) ) are non-capturing
+          if (next2 === '<' && (next3 === '=' || next3 === '!')) {
+            i += 4;
+          } else {
+            i += 3;
+          }
+          continue;
         }
 
-        if (isCapturing) {
-          groupIndex++;
-          captures.push({
-            index: groupIndex,
-            token: '$' + groupIndex,
-            name: null,
-            namedToken: null,
-            fieldName: null,
-            label: '捕获组 #' + groupIndex,
-            source: 'parser'
-          });
-        }
+        groupIndex++;
+        captures.push({
+          index: groupIndex,
+          token: '$' + groupIndex,
+          name: null,
+          namedToken: null,
+          fieldName: null,
+          label: '捕获组 #' + groupIndex,
+          source: 'parser'
+        });
       }
 
       i++;
