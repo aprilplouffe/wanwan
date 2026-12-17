@@ -542,7 +542,19 @@
       rawFullBlocks.push(bt0);
     }
 
+    var wbOpenTag = '[AIW_DYNAMIC_WORLDBOOK]\n';
+    var wbCloseTag = '\n[/AIW_DYNAMIC_WORLDBOOK]';
+    function wrapWbBlock(text) {
+      var clean = String(text || '');
+      if (!clean) return '';
+      return wbOpenTag + clean + wbCloseTag;
+    }
+
     if (fitsWithoutAnyTruncation && rawFullBlocks.length > 0) {
+      var fullWrapped = wrapWbBlock(preamble + rawFullBlocks.join('\n\n'));
+      if (fullWrapped.length <= maxTotal) {
+        return fullWrapped;
+      }
       return preamble + rawFullBlocks.join('\n\n');
     }
 
@@ -617,6 +629,14 @@
     }
 
     var result = preamble + blocks.join('\n\n') + footerNote;
+    var wrappedResult = wrapWbBlock(result);
+    if (wrappedResult.length <= maxTotal) {
+      return wrappedResult;
+    }
+    var innerBudget = Math.max(0, maxTotal - wbOpenTag.length - wbCloseTag.length);
+    if (innerBudget >= 40) {
+      return wrapWbBlock(safeSlicePromptText(result, innerBudget));
+    }
     if (result.length > maxTotal) {
       result = safeSlicePromptText(result, maxTotal);
     }
@@ -657,7 +677,7 @@
 
   // ===== 动态普通提示词预设 / 织梦叙事预设 编译与旧注入识别（严格与 CHAR/USER 角色预设、世界书隔离） =====
   var DYNAMIC_PRESET_TAG_PREFIX = '[AIW_DYNAMIC_PRESET:';
-  var DYNAMIC_PRESET_MARKER_RE = /\[AIW_DYNAMIC_(?:PRESET|CHAR|USER)(?::[^\]]*)?\]|\[\/AIW_DYNAMIC_(?:PRESET|CHAR|USER)(?::[^\]]*)?\]/;
+  var DYNAMIC_PRESET_MARKER_RE = /\[AIW_DYNAMIC_(?:PRESET|CHAR|USER|WORLDBOOK)(?::[^\]]*)?\]|\[\/AIW_DYNAMIC_(?:PRESET|CHAR|USER|WORLDBOOK)(?::[^\]]*)?\]/;
 
   function isDynamicPresetSystemMessage(msg) {
     if (!msg || typeof msg !== 'object') return false;

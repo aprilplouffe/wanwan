@@ -356,6 +356,14 @@
     }
   }
 
+  function dispatchWorldBookUpdated(detail) {
+    try {
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('aiw:worldbook-updated', { detail: detail || {} }));
+      }
+    } catch (_) {}
+  }
+
   function notifyWorkspaceStateChanged() {
     if (typeof _ctx.onStateChanged === 'function') {
       _ctx.onStateChanged({
@@ -2968,6 +2976,7 @@
             await S().updatePreset(_ctx.editingPresetId, { worldBookIds: nextIds });
             _ctx.presets = await S().listPresets();
             notifyWorkspaceStateChanged();
+            dispatchWorldBookUpdated({ action: 'binding', presetId: _ctx.editingPresetId, worldBookIds: nextIds.slice(), presetsUpdated: true });
             if (wbCountEl) {
               wbCountEl.textContent = '已绑定 ' + nextIds.length + ' 本 · 已自动保存';
             }
@@ -8545,6 +8554,7 @@
           _ctx.worldbooks = typeof store.listWorldBooks === 'function' ? await store.listWorldBooks() : [];
           closeModalOverlay();
           notifyWorkspaceStateChanged();
+          dispatchWorldBookUpdated({ action: isEdit ? 'update' : 'create', bookId: isEdit ? existingBook.id : '' });
           renderCurrentView();
           notifyToast(isEdit ? '已更新世界书信息' : '已创建世界书');
         } catch (_) {
@@ -8684,6 +8694,7 @@
           }
           _ctx.worldbooks = typeof store.listWorldBooks === 'function' ? await store.listWorldBooks() : [];
           notifyWorkspaceStateChanged();
+          dispatchWorldBookUpdated({ action: 'import', bookId: (res.book && res.book.id) || '' });
           renderCurrentView();
           notifyToast('已导入世界书「' + (res.book && res.book.name ? res.book.name : '未命名世界书') + '」（共 ' + (res.entryCount || 0) + ' 条词条）');
         } catch (_) {
@@ -8721,6 +8732,7 @@
           }
           _ctx.worldbooks = typeof store.listWorldBooks === 'function' ? await store.listWorldBooks() : [];
           notifyWorkspaceStateChanged();
+          dispatchWorldBookUpdated({ action: 'toggle_enabled', bookId: wbId, enabled: nextEnabled });
           renderCurrentView();
           var bookLabel = (targetBook && targetBook.name) ? ('「' + targetBook.name + '」') : '该世界书';
           notifyToast(nextEnabled ? ('已启用世界书 ' + bookLabel) : ('已停用世界书 ' + bookLabel));
@@ -8760,6 +8772,7 @@
           }
           _ctx.worldbooks = typeof store.listWorldBooks === 'function' ? await store.listWorldBooks() : [];
           notifyWorkspaceStateChanged();
+          dispatchWorldBookUpdated({ action: 'toggle_global', bookId: wbId, globalEnabled: nextGlobal });
           renderCurrentView();
           var bookLabel = (targetBook && targetBook.name) ? ('「' + targetBook.name + '」') : '该世界书';
           notifyToast(nextGlobal ? ('已全局启用 ' + bookLabel) : ('已关闭全局启用 ' + bookLabel));
@@ -8823,6 +8836,7 @@
                 _ctx.worldbooks = typeof store.listWorldBooks === 'function' ? await store.listWorldBooks() : [];
                 _ctx.presets = typeof store.listPresets === 'function' ? await store.listPresets() : _ctx.presets;
                 notifyWorkspaceStateChanged();
+                dispatchWorldBookUpdated({ action: 'delete', bookId: book.id, presetsUpdated: true });
                 renderCurrentView();
                 notifyToast('已删除世界书');
               } catch (_) {
@@ -9098,6 +9112,7 @@
           _ctx.worldbooks = typeof store.listWorldBooks === 'function' ? await store.listWorldBooks() : [];
           closeModalOverlay();
           notifyWorkspaceStateChanged();
+          dispatchWorldBookUpdated({ action: isEdit ? 'entry_update' : 'entry_create', bookId: book.id, entryId: isEdit ? existingEntry.id : '' });
           renderCurrentView();
           notifyToast(isEdit ? '已保存词条修改' : '已新建词条');
         } catch (_) {
@@ -9134,6 +9149,7 @@
           await store.updateWorldBookEntry(book.id, entryId, { disable: !nextEnabled });
           _ctx.worldbooks = typeof store.listWorldBooks === 'function' ? await store.listWorldBooks() : [];
           notifyWorkspaceStateChanged();
+          dispatchWorldBookUpdated({ action: 'entry_toggle', bookId: book.id, entryId: entryId, enabled: nextEnabled });
           renderCurrentView();
           notifyToast(nextEnabled ? '已启用词条' : '已停用词条');
         } catch (_) {
@@ -9166,6 +9182,7 @@
                 await store.deleteWorldBookEntry(book.id, entry.id);
                 _ctx.worldbooks = typeof store.listWorldBooks === 'function' ? await store.listWorldBooks() : [];
                 notifyWorkspaceStateChanged();
+                dispatchWorldBookUpdated({ action: 'entry_delete', bookId: book.id, entryId: entry.id });
                 renderCurrentView();
                 notifyToast('已删除词条');
               } catch (_) {

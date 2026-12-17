@@ -2840,7 +2840,8 @@
       }
     }
 
-    var boundIds = normalizeWorldBookIdList(preset && preset.worldBookIds);
+    var isUserPreset = !!(preset && preset.category === 'user');
+    var boundIds = isUserPreset ? [] : normalizeWorldBookIdList(preset && preset.worldBookIds);
     var presetBooks = [];
     for (var j = 0; j < boundIds.length; j++) {
       var matched = byId[boundIds[j]];
@@ -2935,7 +2936,9 @@
 
   function matchWorldBookEntriesFromData(options) {
     var opts = options && typeof options === 'object' ? options : {};
-    var preset = opts.preset && typeof opts.preset === 'object' ? opts.preset : null;
+    var rawPreset = opts.preset && typeof opts.preset === 'object' ? opts.preset : null;
+    var isUserPreset = !!(rawPreset && rawPreset.category === 'user');
+    var preset = isUserPreset ? null : rawPreset;
     var allWorldBooks = Array.isArray(opts.worldBooks) ? opts.worldBooks : [];
 
     var effectiveInfo = Array.isArray(opts.effectiveWorldBooks)
@@ -2979,7 +2982,33 @@
 
     var seenEntryKeys = {};
     var rawMatched = [];
+    var diagnostics = [];
     var seq = 0;
+
+    // 单次遍历记录已关闭或未生效的世界书诊断信息（供后续注入面板直接使用，不重复匹配）
+    for (var dbi = 0; dbi < allWorldBooks.length; dbi++) {
+      var dbgBook = allWorldBooks[dbi];
+      if (!dbgBook || typeof dbgBook !== 'object' || !dbgBook.id) continue;
+      if (seenBookIds[dbgBook.id]) continue;
+      var dbgSkip = dbgBook.enabled === false ? 'book_disabled' : 'book_not_effective';
+      diagnostics.push({
+        bookId: dbgBook.id,
+        bookName: dbgBook.name || '未命名世界书',
+        bookSource: dbgBook.globalEnabled === true ? 'global' : 'unbound',
+        bookEnabled: dbgBook.enabled !== false,
+        entryId: '',
+        uid: null,
+        comment: '',
+        enabled: false,
+        constant: false,
+        triggerType: 'none',
+        matchedKeywords: [],
+        injected: false,
+        skipReason: dbgSkip,
+        order: 100,
+        content: ''
+      });
+    }
 
     for (var i = 0; i < enabledBooks.length; i++) {
       var book = enabledBooks[i];
@@ -2992,25 +3021,66 @@
         var rawEntry = entries[ei];
         if (!rawEntry || typeof rawEntry !== 'object') continue;
         var entry = normalizeWorldBookEntry(rawEntry, ei);
+        var entryOrder = Number.isFinite(Number(entry.order)) ? Math.round(Number(entry.order)) : 100;
+        var entryBaseDiag = {
+          bookId: book.id,
+          bookName: book.name || '未命名世界书',
+          bookSource: bookSource,
+          bookEnabled: true,
+          entryId: entry.id,
+          uid: entry.uid,
+          comment: entry.comment || '',
+          enabled: entry.disable !== true,
+          constant: entry.constant === true,
+          triggerType: entry.constant === true ? 'constant' : 'keyword',
+          matchedKeywords: [],
+          injected: false,
+          skipReason: '',
+          order: entryOrder,
+          content: ''
+        };
 
         // 仅匹配已启用且正文非空的词条
-        if (entry.disable === true) continue;
+        if (entry.disable === true) {
+          entryBaseDiag.skipReason = 'entry_disabled';
+          diagnostics.push(entryBaseDiag);
+          continue;
+        }
         var trimmedContent = String(entry.content || '').trim();
-        if (!trimmedContent) continue;
+        if (!trimmedContent) {
+          entryBaseDiag.skipReason = 'empty_content';
+          diagnostics.push(entryBaseDiag);
+          continue;
+        }
 
         // 防止同一词条重复匹配
         var entryDedupKey = book.id + '::' + (entry.id || ('uid_' + entry.uid));
-        if (seenEntryKeys[entryDedupKey]) continue;
+        if (seenEntryKeys[entryDedupKey]) {
+          entryBaseDiag.skipReason = 'duplicate_entry';
+          diagnostics.push(entryBaseDiag);
+          continue;
+        }
 
         var matched = false;
         var triggerType = 'keyword';
         var matchedKeywords = [];
+        var keywords = [];
 
         if (entry.constant === true) {
           matched = true;
           triggerType = 'constant';
-        } else if (haystackLower) {
-          var keywords = normalizeWorldBookKeywords(entry.key);
+        } else {
+          keywords = normalizeWorldBookKeywords(entry.key);
+          if (!keywords.length) {
+            entryBaseDiag.skipReason = 'no_keywords';
+            diagnostics.push(entryBaseDiag);
+            continue;
+          }
+          if (!haystackLower) {
+            entryBaseDiag.skipReason = 'no_haystack';
+            diagnostics.push(entryBaseDiag);
+            continue;
+          }
           for (var ki = 0; ki < keywords.length; ki++) {
             var kw = keywords[ki];
             if (!kw) continue;
@@ -3024,9 +3094,20 @@
           }
         }
 
-        if (!matched) continue;
+        if (!matched) {
+          entryBaseDiag.skipReason = 'keyword_not_matched';
+          diagnostics.push(entryBaseDiag);
+          continue;
+        }
 
         seenEntryKeys[entryDedupKey] = true;
+        entryBaseDiag.triggerType = triggerType;
+        entryBaseDiag.matchedKeywords = matchedKeywords.slice();
+        entryBaseDiag.injected = true;
+        entryBaseDiag.skipReason = '';
+        entryBaseDiag.content = trimmedContent;
+        diagnostics.push(entryBaseDiag);
+
         rawMatched.push({
           id: entry.id,
           uid: entry.uid,
@@ -3035,7 +3116,7 @@
           bookSource: bookSource,
           comment: entry.comment || '',
           content: trimmedContent,
-          order: Number.isFinite(Number(entry.order)) ? Math.round(Number(entry.order)) : 100,
+          order: entryOrder,
           constant: entry.constant === true,
           triggerType: triggerType,
           matchedKeywords: matchedKeywords,
@@ -3083,21 +3164,29 @@
       matchedCount: matchedEntries.length,
       constantCount: constantCount,
       keywordCount: keywordCount,
-      formattedText: formatMatchedWorldBookEntries(matchedEntries)
+      formattedText: formatMatchedWorldBookEntries(matchedEntries),
+      diagnostics: diagnostics
     };
   }
 
   async function matchWorldBookEntries(options) {
     var opts = options && typeof options === 'object' ? options : {};
     var preset = null;
-    if (opts.preset && typeof opts.preset === 'object') {
-      preset = opts.preset;
-      if (preset.id && !Array.isArray(preset.worldBookIds)) {
-        var latestPreset = await getPreset(String(preset.id).trim());
-        if (latestPreset) preset = latestPreset;
+    var explicitPresetId = (typeof opts.presetId === 'string' && opts.presetId.trim()) ? opts.presetId.trim() : '';
+    var snapshotPreset = (opts.preset && typeof opts.preset === 'object') ? opts.preset : null;
+    var lookupId = explicitPresetId || (snapshotPreset && snapshotPreset.id ? String(snapshotPreset.id).trim() : '');
+    if (lookupId && opts.usePresetSnapshotOnly !== true) {
+      var latestPreset = await getPreset(lookupId);
+      if (latestPreset) {
+        preset = latestPreset;
+      } else if (snapshotPreset) {
+        preset = snapshotPreset;
       }
-    } else if (typeof opts.presetId === 'string' && opts.presetId.trim()) {
-      preset = await getPreset(opts.presetId.trim());
+    } else if (snapshotPreset) {
+      preset = snapshotPreset;
+    }
+    if (preset && preset.category === 'user') {
+      preset = null;
     }
     var worldBooks = Array.isArray(opts.worldBooks) ? opts.worldBooks : await listWorldBooks();
     return matchWorldBookEntriesFromData(Object.assign({}, opts, {

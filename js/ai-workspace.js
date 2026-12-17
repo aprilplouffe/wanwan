@@ -19216,16 +19216,19 @@
 
       var matchedWorldBookEntries = [];
       var activePreset = storySession.presetSnapshot || storySession.preset || null;
-      if (activePreset && typeof AI().matchWorldBooksForReply === 'function') {
+      var dreamCharPresetId = String(storySession.sourcePresetId || storySession.presetId || (activePreset && activePreset.id) || '').trim();
+      if ((activePreset || dreamCharPresetId) && typeof AI().matchWorldBooksForReply === 'function') {
         try {
           var wbRes = await AI().matchWorldBooksForReply({
             preset: activePreset,
+            presetId: dreamCharPresetId,
             messages: historyBeforeTurn,
             userInput: userPromptText
           });
           if (wbRes && Array.isArray(wbRes.matchedEntries)) {
             matchedWorldBookEntries = wbRes.matchedEntries;
           }
+          storySession._lastWorldBookDiagnostics = (wbRes && Array.isArray(wbRes.diagnostics)) ? wbRes.diagnostics : [];
         } catch (_) {}
       }
 
@@ -23990,6 +23993,22 @@
         console.warn('[AiWorkspace] aiw:zhiyu-prompt-preset-updated runtime sync failed:', zSyncErr);
       }
     });
+
+    global.addEventListener('aiw:worldbook-updated', async function(ev) {
+      if (!S()) return;
+      var detail = (ev && ev.detail) || {};
+      try {
+        if (typeof S().listWorldBooks === 'function') {
+          _state.worldbooks = await S().listWorldBooks();
+        }
+        if (detail.presetsUpdated && typeof S().listPresets === 'function') {
+          _state.presets = await S().listPresets();
+        }
+        syncEffectiveWorldBooksForState();
+      } catch (wbSyncErr) {
+        console.warn('[AiWorkspace] aiw:worldbook-updated runtime sync failed:', wbSyncErr);
+      }
+    });
   }
 
   function sanitizeErrorText(raw) {
@@ -24565,12 +24584,14 @@
         var presetForWorldBook = resolveLatestPresetForWorldBooks();
         var wbMatchRes = await AI().matchWorldBooksForReply({
           preset: presetForWorldBook,
+          presetId: (presetForWorldBook && presetForWorldBook.id) ? String(presetForWorldBook.id).trim() : '',
           messages: memContext.useShortTermHistory ? historyBeforeTurn : [],
           userInput: userText
         });
         if (wbMatchRes && Array.isArray(wbMatchRes.matchedEntries)) {
           matchedWorldBookEntries = wbMatchRes.matchedEntries;
         }
+        _state._lastWorldBookDiagnostics = (wbMatchRes && Array.isArray(wbMatchRes.diagnostics)) ? wbMatchRes.diagnostics : [];
       } catch (wbErr) {
         console.warn('[AiWorkspace] worldbook match skipped:', wbErr);
       }
