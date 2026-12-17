@@ -9851,6 +9851,7 @@
               _ctx.zhiyuPromptPresetsStatus = 'ready';
               _ctx.zhiyuPromptPresetsError = '';
             }
+            dispatchZhiyuPromptPresetUpdated('create', created && created.id, created || null);
             if (reqEpoch !== _ctx.zhiyuPresetCreateEpoch) return;
             notifyToast('已创建预设「' + (created && created.name ? created.name : check.name) + '」');
             if ((_ctx.viewStack[_ctx.viewStack.length - 1] || '') === 'zhiyu-preset-create') {
@@ -10105,6 +10106,7 @@
     }).then(function(result) {
       var activeId = (result && result.activePresetId) ? String(result.activePresetId) : targetId;
       syncZhiyuPromptPresetActiveStateInList(activeId);
+      dispatchZhiyuPromptPresetUpdated('activate', activeId, (result && result.preset) || null);
 
       var currentTopView = _ctx.viewStack[_ctx.viewStack.length - 1] || '';
       if (reqEpoch !== _ctx.zhiyuPresetDetailEpoch || currentTopView !== 'zhiyu-preset-detail' || _ctx.zhiyuSelectedPresetId !== targetId) {
@@ -10646,6 +10648,8 @@
             }
           }
 
+          dispatchZhiyuPromptPresetUpdated('update', targetId, freshDetail || updated || null);
+
           if (reqEpoch !== _ctx.zhiyuEditInfoEpoch) return;
           _ctx.zhiyuEditInfoSaving = false;
           _ctx.zhiyuEditInfoInitial = { name: check.name, description: check.description };
@@ -10680,6 +10684,21 @@
     syncSubmitButtonState();
   }
 
+  function dispatchZhiyuPromptPresetUpdated(action, presetId, preset) {
+    try {
+      if (global && typeof global.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        global.dispatchEvent(new CustomEvent('aiw:zhiyu-prompt-preset-updated', {
+          detail: {
+            action: String(action || 'update'),
+            presetId: String(presetId || (preset && preset.id) || '').trim(),
+            preset: preset || null,
+            timestamp: Date.now()
+          }
+        }));
+      }
+    } catch (_) {}
+  }
+
   function syncZhiyuPresetUpdatedFromEditor(updatedPreset) {
     if (!updatedPreset || typeof updatedPreset !== 'object' || !updatedPreset.id) return;
     var targetId = String(updatedPreset.id);
@@ -10696,6 +10715,7 @@
         });
       });
     }
+    dispatchZhiyuPromptPresetUpdated('update', targetId, updatedPreset);
   }
 
   function getZhiyuEditorSubtitleName() {

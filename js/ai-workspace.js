@@ -4098,19 +4098,47 @@
     var userPersonaSection = buildDreamUserPersonaSection(storySession);
     var hasBoundUserPersona = !!userPersonaSection;
     var plotModeInfo = buildDreamPlotModeAndPacingSection(resolvedDreamPreset, hasBoundUserPersona);
+    var dreamVarCtx = {
+      char: roleDisplay,
+      user: (storySession.userPresetSnapshot && (storySession.userPresetSnapshot.charName || storySession.userPresetSnapshot.name))
+        ? String(storySession.userPresetSnapshot.charName || storySession.userPresetSnapshot.name).trim()
+        : '',
+      story: String(storySession.storyTitle || '').trim()
+    };
+    var compiledDreamPreset = (AI() && typeof AI().buildPromptPresetDynamicSection === 'function' && resolvedDreamPreset)
+      ? AI().buildPromptPresetDynamicSection(resolvedDreamPreset, {
+          scope: 'dream',
+          variableContext: dreamVarCtx
+        })
+      : {
+          hasContent: false,
+          presetBlock: '',
+          afterStoryBlock: '',
+          afterRecentBlock: ''
+        };
     var isBuiltinDreamPresetActive = !!(
       resolvedDreamPreset &&
       (resolvedDreamPreset.isBuiltin === true || resolvedDreamPreset.type === 'builtin' || resolvedDreamPreset.id === builtinDreamPresetId)
     );
     var dreamNarrativeSection = '';
-    if (isBuiltinDreamPresetActive) {
+    if (compiledDreamPreset && compiledDreamPreset.presetBlock) {
+      var dynamicPresetBlocks = [compiledDreamPreset.presetBlock];
+      dynamicPresetBlocks.push(
+        '【织梦 · 回复篇幅与完整性要求】\n' +
+        '1. 回复字数范围（严格执行）：本次回复的【实际中文字数】必须控制在 ' + replyLenCfg.minChars + '～' + replyLenCfg.maxChars + ' 字之间（当前设置：' + replyLenCfg.label + ' · ' + replyLenCfg.rangeText + '）。\n' +
+        '2. 完整性与质量约束：请在上述字数范围内完整收束本轮场景与对话，避免在句子中途截断；严禁为了凑字数而原地重复内容、堆砌空洞辞藻或添加无意义的流水账描写。'
+      );
+      dreamNarrativeSection = dynamicPresetBlocks.join('\n\n');
+    } else if (isBuiltinDreamPresetActive) {
       var builtinPresetName = String(resolvedDreamPreset.name || '默认织梦预设').trim() || '默认织梦预设';
       var builtinPresetPrompt = String(resolvedDreamPreset.promptContent == null ? '' : resolvedDreamPreset.promptContent).trim();
       var builtinPresetBlocks = [];
       if (builtinPresetPrompt) {
         builtinPresetBlocks.push(
+          '[AIW_DYNAMIC_PRESET:dream:id=' + String(resolvedDreamPreset.id || builtinDreamPresetId) + ':pos=preset]\n' +
           '【织梦 · 叙事预设规则（' + builtinPresetName + '）】\n' +
-          builtinPresetPrompt
+          builtinPresetPrompt + '\n' +
+          '[/AIW_DYNAMIC_PRESET:dream]'
         );
       }
       builtinPresetBlocks.push(
@@ -4303,10 +4331,23 @@
     if (memorySections.length > 0) {
       fullSystemPrompt += '\n\n' + memorySections.join('\n\n');
     }
+    if (compiledDreamPreset && compiledDreamPreset.afterStoryBlock) {
+      fullSystemPrompt += '\n\n' + compiledDreamPreset.afterStoryBlock;
+    }
+
+    var cleanedDreamHistory = Array.isArray(historyBeforeTurn)
+      ? historyBeforeTurn.filter(function(hm) {
+          if (!hm) return false;
+          if (AI() && typeof AI().isDynamicPresetSystemMessage === 'function' && AI().isDynamicPresetSystemMessage(hm)) {
+            return false;
+          }
+          return true;
+        })
+      : [];
 
     var currentUserText = String(userText || '');
     var boundedHistory = selectBoundedDreamHistoryMessages(
-      historyBeforeTurn,
+      cleanedDreamHistory,
       fullSystemPrompt.length,
       currentUserText.length
     );
@@ -4314,6 +4355,9 @@
     var out = [{ role: 'system', content: fullSystemPrompt }];
     for (var i = 0; i < boundedHistory.length; i++) {
       out.push(boundedHistory[i]);
+    }
+    if (compiledDreamPreset && compiledDreamPreset.afterRecentBlock) {
+      out.push({ role: 'system', content: compiledDreamPreset.afterRecentBlock });
     }
     out.push({ role: 'user', content: currentUserText });
     return out;
@@ -4569,8 +4613,9 @@
     });
   }
 
-  async function persistDreamStorySession(storySession) {
+  async function persistDreamStorySession(storySession, persistOpts) {
     if (!storySession || !S() || typeof S().saveDreamStory !== 'function') return storySession;
+    var pOpts = persistOpts && typeof persistOpts === 'object' ? persistOpts : {};
     try {
       var rawMsgs = Array.isArray(storySession.messages) ? storySession.messages : [];
       var cleanMsgs = [];
@@ -4630,11 +4675,20 @@
       var cleanUserPresetId = hasUserPresetId
         ? String(storySession.userPresetId || '').trim()
         : (cleanUserPresetSnapshot && cleanUserPresetSnapshot.id ? String(cleanUserPresetSnapshot.id).trim() : '');
+      var resolvedDreamPresetIdToSave = String(storySession.dreamPresetId || '').trim() || ((S() && S().BUILTIN_DREAM_NARRATIVE_PRESET_ID) || 'builtin_default_dream_preset');
+      if (pOpts.preserveLatestDreamPresetId && storySession.id && typeof S().getDreamStory === 'function') {
+        try {
+          var latestStoredStoryForPreset = await S().getDreamStory(storySession.id);
+          if (latestStoredStoryForPreset && latestStoredStoryForPreset.dreamPresetId) {
+            resolvedDreamPresetIdToSave = String(latestStoredStoryForPreset.dreamPresetId).trim();
+          }
+        } catch (_) {}
+      }
       var savePayload = {
         id: storySession.id || '',
         sourcePresetId: sourcePresetId,
         presetId: sourcePresetId,
-        dreamPresetId: String(storySession.dreamPresetId || '').trim() || ((S() && S().BUILTIN_DREAM_NARRATIVE_PRESET_ID) || 'builtin_default_dream_preset'),
+        dreamPresetId: resolvedDreamPresetIdToSave,
         sourceChatId: storySession.sourceChatId || storySession.chatId || '',
         chatTitle: storySession.chatTitle || roleName,
         roleName: roleName,
@@ -19143,18 +19197,22 @@
         } catch (_) {}
       }
 
-      var activeDreamNarrativePreset = storySession._activeDreamPreset || null;
+      var activeDreamNarrativePreset = null;
       if (S() && typeof S().getDreamStoryActivePreset === 'function') {
         try {
           var latestDreamPreset = await S().getDreamStoryActivePreset(storySession.id || storySession);
           if (latestDreamPreset) {
             activeDreamNarrativePreset = latestDreamPreset;
-            storySession.dreamPresetId = latestDreamPreset.id;
-            storySession._activeDreamPreset = latestDreamPreset;
+            if (!storySession.isStreaming) {
+              storySession.dreamPresetId = latestDreamPreset.id;
+              storySession._activeDreamPreset = latestDreamPreset;
+            }
           }
         } catch (dreamPresetErr) {
           console.warn('[DreamPreset] load active preset before turn failed:', dreamPresetErr);
         }
+      } else if (storySession._activeDreamPreset) {
+        activeDreamNarrativePreset = storySession._activeDreamPreset;
       }
 
       var activeDreamWritingStyles = [];
@@ -19350,7 +19408,7 @@
         storySession.isStreaming = false;
         storySession.abortController = null;
         if (sendBtn) sendBtn.disabled = false;
-        await persistDreamStorySession(storySession);
+        await persistDreamStorySession(storySession, { preserveLatestDreamPresetId: true });
         if (_activeDreamSession === storySession) {
           updateStreamingDreamBubble(assistantMsg);
         }
@@ -23836,6 +23894,22 @@
         }
       }
     });
+
+    global.addEventListener('aiw:zhiyu-prompt-preset-updated', async function(ev) {
+      if (!S()) return;
+      try {
+        var nextActiveId = (typeof S().getZhiyuActivePromptPresetId === 'function')
+          ? await S().getZhiyuActivePromptPresetId({ userId: 'local_user' })
+          : '';
+        var nextActivePreset = (nextActiveId && typeof S().getZhiyuPromptPreset === 'function')
+          ? await S().getZhiyuPromptPreset(nextActiveId, { userId: 'local_user' })
+          : null;
+        _state.activeZhiyuPromptPresetId = nextActiveId || '';
+        _state.activeZhiyuPromptPreset = nextActivePreset || null;
+      } catch (zSyncErr) {
+        console.warn('[AiWorkspace] aiw:zhiyu-prompt-preset-updated runtime sync failed:', zSyncErr);
+      }
+    });
   }
 
   function sanitizeErrorText(raw) {
@@ -24536,6 +24610,36 @@
         : (activeGlobalDocsSnippet ? '已检索全局资料库' : '已检索当前项目来源');
     }
 
+    var activeZhiyuPromptPreset = null;
+    if (S() && typeof S().getZhiyuActivePromptPresetId === 'function' && typeof S().getZhiyuPromptPreset === 'function') {
+      try {
+        var latestZhiyuPromptPresetId = await S().getZhiyuActivePromptPresetId({ userId: 'local_user' });
+        if (latestZhiyuPromptPresetId) {
+          activeZhiyuPromptPreset = await S().getZhiyuPromptPreset(latestZhiyuPromptPresetId, { userId: 'local_user' });
+        }
+        if (!_state.isStreaming) {
+          _state.activeZhiyuPromptPresetId = latestZhiyuPromptPresetId || '';
+          _state.activeZhiyuPromptPreset = activeZhiyuPromptPreset || null;
+        }
+      } catch (zPresetErr) {
+        console.warn('[AiWorkspace] load active zhiyu prompt preset failed:', zPresetErr);
+      }
+    }
+    var resolvedZhiyuUserSnapshot = _state.explicitNoUserPreset
+      ? null
+      : (_state._userPresetManuallyChosen
+        ? (_state.activeUserPreset ? S().buildUserPresetSnapshot(_state.activeUserPreset) : null)
+        : ((_state.activeChat && Object.prototype.hasOwnProperty.call(_state.activeChat, 'userPresetSnapshot'))
+          ? _state.activeChat.userPresetSnapshot
+          : (_state.activeUserPreset || null)));
+    var zhiyuPromptVariableContext = {
+      char: (preset && (preset.charName || preset.name)) ? String(preset.charName || preset.name).trim() : '',
+      user: (resolvedZhiyuUserSnapshot && (resolvedZhiyuUserSnapshot.charName || resolvedZhiyuUserSnapshot.name))
+        ? String(resolvedZhiyuUserSnapshot.charName || resolvedZhiyuUserSnapshot.name).trim()
+        : '',
+      story: (_state.activeChat && _state.activeChat.title) ? String(_state.activeChat.title).trim() : ''
+    };
+
     var composed = AI().composeMessages({
       historyMessages: memContext.useShortTermHistory ? historyBeforeTurn : [],
       shortTermSummary: memContext.shortTermSummary || '',
@@ -24544,6 +24648,8 @@
       userContent: userText,
       personalization: personalization,
       preset: preset,
+      zhiyuPromptPreset: activeZhiyuPromptPreset,
+      zhiyuPromptVariableContext: zhiyuPromptVariableContext,
       userPresetSnapshot: _state.explicitNoUserPreset
         ? null
         : (_state._userPresetManuallyChosen

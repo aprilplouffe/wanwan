@@ -655,6 +655,232 @@
     };
   }
 
+  // ===== 动态普通提示词预设 / 织梦叙事预设 编译与旧注入识别（严格与 CHAR/USER 角色预设、世界书隔离） =====
+  var DYNAMIC_PRESET_TAG_PREFIX = '[AIW_DYNAMIC_PRESET:';
+  var DYNAMIC_PRESET_MARKER_RE = /\[AIW_DYNAMIC_PRESET:(?:zhiyu|dream)(?::[^\]]*)?\]|\[\/AIW_DYNAMIC_PRESET:(?:zhiyu|dream)\]/;
+
+  function isDynamicPresetSystemMessage(msg) {
+    if (!msg || typeof msg !== 'object') return false;
+    if (String(msg.role || '').toLowerCase() !== 'system') return false;
+    if (msg._aiwDynamicPreset === true) return true;
+    var text = String(msg.content || '');
+    if (!text) return false;
+    return DYNAMIC_PRESET_MARKER_RE.test(text);
+  }
+
+  function resolveDynamicPromptVariables(text, variableContext) {
+    var rawText = String(text == null ? '' : text);
+    if (!variableContext || typeof variableContext !== 'object') return rawText;
+    var values = {
+      char: variableContext.char != null ? String(variableContext.char).trim() : '',
+      user: variableContext.user != null ? String(variableContext.user).trim() : '',
+      story: variableContext.story != null ? String(variableContext.story).trim() : ''
+    };
+    return rawText.replace(/\{\{(char|user|story)\}\}/g, function(match, key) {
+      return values[key] ? values[key] : match;
+    });
+  }
+
+  var DYNAMIC_NARRATIVE_STYLE_LABELS = {
+    delicate: '细腻沉浸（注重人物情绪、动作细节与氛围描写）',
+    cinematic: '电影叙事（注重场景画面、动作调度与戏剧张力）',
+    daily: '自然日常（语言生活化，对话自然，减少过度修饰）',
+    dramatic: '戏剧张力（注重人物冲突、情绪变化与情节转折）'
+  };
+  var DYNAMIC_STORY_PACING_LABELS = {
+    slow: '慢热（注重情节铺垫、人物关系与情感积累，不急于推进重大事件）',
+    balanced: '适中（平衡日常互动、情感描写与剧情推进）',
+    fast: '紧凑（加快剧情推进，减少冗余铺垫，保留关键转折）'
+  };
+  var DYNAMIC_INTERACTION_STYLE_LABELS = {
+    gentle: '温柔细腻（注重情绪感知、细节回应与自然关怀）',
+    natural: '自然真实（按自身性格、处境与关系自然回应，不刻意迎合）',
+    proactive: '主动推进（更愿意主动发起话题、行动与剧情事件，但不替用户做决定）',
+    tension: '情感拉扯（注重试探、克制、矛盾与情绪张力）'
+  };
+  var DYNAMIC_PRIORITY_RANK = { critical: 0, high: 1, normal: 2 };
+
+  function buildSimpleConfigDirectiveLines(simpleConfig) {
+    if (!simpleConfig || typeof simpleConfig !== 'object' || Array.isArray(simpleConfig)) {
+      return [];
+    }
+    var lines = [];
+    var ns = String(simpleConfig.narrativeStyle || '').trim();
+    if (ns && DYNAMIC_NARRATIVE_STYLE_LABELS[ns]) {
+      lines.push('- 叙事风格：' + DYNAMIC_NARRATIVE_STYLE_LABELS[ns]);
+    }
+    var sp = String(simpleConfig.storyPacing || '').trim();
+    if (sp && DYNAMIC_STORY_PACING_LABELS[sp]) {
+      lines.push('- 剧情节奏：' + DYNAMIC_STORY_PACING_LABELS[sp]);
+    }
+    if (Object.prototype.hasOwnProperty.call(simpleConfig, 'detailLevel') &&
+        simpleConfig.detailLevel !== null &&
+        simpleConfig.detailLevel !== undefined &&
+        simpleConfig.detailLevel !== '') {
+      var dl = Number(simpleConfig.detailLevel);
+      if (Number.isFinite(dl)) {
+        var clamped = Math.max(0, Math.min(100, Math.round(dl)));
+        var dlDesc = clamped <= 25 ? '偏简洁克制' : (clamped <= 55 ? '适中自然' : (clamped <= 80 ? '细腻丰富' : '高度细致沉浸'));
+        lines.push('- 描写细腻程度：' + clamped + '%（' + dlDesc + '）');
+      }
+    }
+    var is = String(simpleConfig.interactionStyle || '').trim();
+    if (is && DYNAMIC_INTERACTION_STYLE_LABELS[is]) {
+      lines.push('- 角色互动方式：' + DYNAMIC_INTERACTION_STYLE_LABELS[is]);
+    }
+    return lines;
+  }
+
+  function wrapDynamicPresetBlock(scope, presetId, position, bodyText) {
+    var cleanBody = String(bodyText || '').trim();
+    if (!cleanBody) return '';
+    var safeScope = scope === 'dream' ? 'dream' : 'zhiyu';
+    var safeId = String(presetId || 'unknown').trim().replace(/[\]\s]+/g, '_') || 'unknown';
+    var safePos = String(position || 'preset').trim() || 'preset';
+    return (
+      DYNAMIC_PRESET_TAG_PREFIX + safeScope + ':id=' + safeId + ':pos=' + safePos + ']\n' +
+      cleanBody + '\n' +
+      '[/AIW_DYNAMIC_PRESET:' + safeScope + ']'
+    );
+  }
+
+  function buildPromptPresetDynamicSection(presetRecord, options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var scope = opts.scope === 'dream' ? 'dream' : 'zhiyu';
+    var varCtx = opts.variableContext && typeof opts.variableContext === 'object' ? opts.variableContext : null;
+
+    var emptyResult = {
+      hasContent: false,
+      presetId: '',
+      presetName: '',
+      scope: scope,
+      presetText: '',
+      afterStoryText: '',
+      afterRecentText: '',
+      presetBlock: '',
+      afterStoryBlock: '',
+      afterRecentBlock: '',
+      entryCount: 0
+    };
+    if (!presetRecord || typeof presetRecord !== 'object') {
+      return emptyResult;
+    }
+    if (presetRecord.enabled === false || presetRecord.isDisabled === true) {
+      return emptyResult;
+    }
+
+    var presetId = String(presetRecord.id || '').trim();
+    var presetName = String(presetRecord.name || (scope === 'dream' ? '织梦预设' : '知屿预设')).trim();
+    var isBuiltin = !!(presetRecord.isBuiltin === true || presetRecord.type === 'builtin');
+    var headerTitle = scope === 'dream'
+      ? ('【织梦 · 动态叙事预设（' + presetName + '）】')
+      : ('【知屿 · 当前启用普通预设（' + presetName + '）】');
+
+    var baseLines = [];
+    // 1. 预设主体提示词（内置与自定义均生效）
+    var rawPromptContent = typeof presetRecord.promptContent === 'string'
+      ? presetRecord.promptContent.trim()
+      : '';
+    if (rawPromptContent) {
+      baseLines.push(resolveDynamicPromptVariables(rawPromptContent, varCtx));
+    }
+
+    // 2. 简单模式配置项（仅当显式存在时注入，避免给未配置的内置预设凭空塞入默认值）
+    var simpleLines = buildSimpleConfigDirectiveLines(presetRecord.simpleConfig);
+    if (simpleLines.length > 0) {
+      baseLines.push(simpleLines.join('\n'));
+    }
+
+    // 3. 高级模式模块与条目（仅注入 enabled === true 的模块下 enabled !== false 的非空条目）
+    var buckets = { preset: [], after_story: [], after_recent: [] };
+    var entryCount = 0;
+    var adv = presetRecord.advancedConfig && typeof presetRecord.advancedConfig === 'object'
+      ? presetRecord.advancedConfig
+      : null;
+    var modules = (adv && Array.isArray(adv.modules)) ? adv.modules : [];
+    for (var mi = 0; mi < modules.length; mi++) {
+      var mod = modules[mi];
+      if (!mod || typeof mod !== 'object' || mod.enabled !== true) continue;
+      var modName = String(mod.name || '未命名模块').trim() || '未命名模块';
+      var entries = Array.isArray(mod.entries) ? mod.entries : [];
+      for (var ei = 0; ei < entries.length; ei++) {
+        var entry = entries[ei];
+        if (!entry || typeof entry !== 'object') continue;
+        if (entry.enabled === false) continue;
+        var rawEntryContent = typeof entry.content === 'string' ? entry.content.trim() : '';
+        if (!rawEntryContent) continue;
+        var resolvedContent = resolveDynamicPromptVariables(rawEntryContent, varCtx);
+        var pos = String(entry.injectionPosition || mod.injectionPosition || 'preset').trim();
+        if (!Object.prototype.hasOwnProperty.call(buckets, pos)) pos = 'preset';
+        var prio = String(entry.priority || mod.priority || 'normal').trim();
+        if (!Object.prototype.hasOwnProperty.call(DYNAMIC_PRIORITY_RANK, prio)) prio = 'normal';
+        var entryTitle = String(entry.title || '').trim();
+        buckets[pos].push({
+          priority: prio,
+          rank: DYNAMIC_PRIORITY_RANK[prio],
+          order: entryCount,
+          modName: modName,
+          entryTitle: entryTitle,
+          content: resolvedContent
+        });
+        entryCount += 1;
+      }
+    }
+
+    function formatBucket(items) {
+      if (!items || items.length === 0) return '';
+      var sorted = items.slice().sort(function(a, b) {
+        if (a.rank !== b.rank) return a.rank - b.rank;
+        return a.order - b.order;
+      });
+      return sorted.map(function(it) {
+        var prioLabel = it.priority === 'critical' ? '[最高] ' : (it.priority === 'high' ? '[高] ' : '');
+        var titlePart = it.entryTitle ? (' · ' + it.entryTitle) : '';
+        return prioLabel + '[' + it.modName + titlePart + ']\n' + it.content;
+      }).join('\n\n');
+    }
+
+    var presetBucketText = formatBucket(buckets.preset);
+    var afterStoryText = formatBucket(buckets.after_story);
+    var afterRecentText = formatBucket(buckets.after_recent);
+
+    var presetParts = [];
+    if (baseLines.length > 0) {
+      presetParts.push(headerTitle + '\n' + baseLines.join('\n\n'));
+    }
+    if (presetBucketText) {
+      presetParts.push((baseLines.length > 0 ? '【预设扩展模块规则】\n' : (headerTitle + '\n')) + presetBucketText);
+    }
+
+    // 对内置默认空预设（无 promptContent、无 simpleConfig、无启用条目）不产生多余空白注入
+    var presetText = presetParts.join('\n\n').trim();
+    var hasContent = !!(presetText || afterStoryText || afterRecentText);
+    if (!hasContent && isBuiltin) {
+      return emptyResult;
+    }
+
+    var afterStoryFormatted = afterStoryText
+      ? ('【' + (scope === 'dream' ? '织梦' : '知屿') + ' · 预设后置补充规则（' + presetName + '）】\n' + afterStoryText)
+      : '';
+    var afterRecentFormatted = afterRecentText
+      ? ('【' + (scope === 'dream' ? '织梦' : '知屿') + ' · 本轮最新预设强调（' + presetName + '）】\n' + afterRecentText)
+      : '';
+
+    return {
+      hasContent: hasContent,
+      presetId: presetId,
+      presetName: presetName,
+      scope: scope,
+      presetText: presetText,
+      afterStoryText: afterStoryFormatted,
+      afterRecentText: afterRecentFormatted,
+      presetBlock: wrapDynamicPresetBlock(scope, presetId, 'preset', presetText),
+      afterStoryBlock: wrapDynamicPresetBlock(scope, presetId, 'after_story', afterStoryFormatted),
+      afterRecentBlock: wrapDynamicPresetBlock(scope, presetId, 'after_recent', afterRecentFormatted),
+      entryCount: entryCount
+    };
+  }
+
   // ===== 提示词组装引擎（严格顺序：1.基础系统规则 -> 2.个性化设置 -> 3.当前预设 -> 3.5.世界书背景设定 -> 4.相关长期记忆 -> 5.跨窗口历史参考 -> 6.当前对话摘要 -> 7.近期原始消息 -> 8.当前用户输入） =====
   function composeSystemPrompt(options) {
     var opts = options && typeof options === 'object' ? options : {};
@@ -755,6 +981,27 @@
           projectInstructions
         );
       }
+    }
+
+    // 3.3. 当前启用的知屿普通提示词预设（动态注入，与 CHAR/USER 角色预设及世界书完全隔离）
+    var zhiyuPresetBlock = '';
+    var zhiyuAfterStoryBlock = '';
+    if (typeof opts.zhiyuPromptPresetSection === 'string' && opts.zhiyuPromptPresetSection.trim()) {
+      zhiyuPresetBlock = opts.zhiyuPromptPresetSection.trim();
+    } else if (opts.zhiyuPromptPreset && typeof opts.zhiyuPromptPreset === 'object') {
+      var compiledZhiyuPreset = buildPromptPresetDynamicSection(opts.zhiyuPromptPreset, {
+        scope: 'zhiyu',
+        variableContext: opts.zhiyuPromptVariableContext || null
+      });
+      if (compiledZhiyuPreset.presetBlock) {
+        zhiyuPresetBlock = compiledZhiyuPreset.presetBlock;
+      }
+      if (compiledZhiyuPreset.afterStoryBlock) {
+        zhiyuAfterStoryBlock = compiledZhiyuPreset.afterStoryBlock;
+      }
+    }
+    if (zhiyuPresetBlock) {
+      sections.push(zhiyuPresetBlock);
     }
 
     // 3.5. 当前生效的世界书背景设定（仅在命中词条时注入，作为静态背景设定，与真实聊天消息严格隔离）
@@ -880,6 +1127,13 @@
       );
     }
 
+    var effectiveAfterStory = (typeof opts.zhiyuPromptAfterStorySection === 'string' && opts.zhiyuPromptAfterStorySection.trim())
+      ? opts.zhiyuPromptAfterStorySection.trim()
+      : zhiyuAfterStoryBlock;
+    if (effectiveAfterStory) {
+      sections.push(effectiveAfterStory);
+    }
+
     return sections.join('\n\n');
   }
 
@@ -913,7 +1167,8 @@
     var cleanHistory = [];
     for (var hi = 0; hi < history.length; hi++) {
       var hm = history[hi];
-      if (!hm || (hm.role !== 'user' && hm.role !== 'assistant')) continue;
+      if (!hm || isDynamicPresetSystemMessage(hm)) continue;
+      if (hm.role !== 'user' && hm.role !== 'assistant') continue;
       if (!String(hm.content || '').trim()) continue;
       cleanHistory.push(hm);
     }
@@ -945,11 +1200,20 @@
     var workingSummary = shortTermSummary;
     var totalBudget = resolveTotalContextBudget(opts);
 
+    var compiledZhiyuForTurn = (opts.zhiyuPromptPreset && typeof opts.zhiyuPromptPreset === 'object')
+      ? buildPromptPresetDynamicSection(opts.zhiyuPromptPreset, {
+          scope: 'zhiyu',
+          variableContext: opts.zhiyuPromptVariableContext || null
+        })
+      : null;
+
     var buildSystemWithWorking = function() {
       return composeSystemPrompt(Object.assign({}, opts, {
         shortTermSummary: workingSummary,
         memories: workingMemories,
-        crossChatContexts: workingCross
+        crossChatContexts: workingCross,
+        zhiyuPromptPresetSection: compiledZhiyuForTurn ? compiledZhiyuForTurn.presetBlock : (opts.zhiyuPromptPresetSection || ''),
+        zhiyuPromptAfterStorySection: compiledZhiyuForTurn ? compiledZhiyuForTurn.afterStoryBlock : (opts.zhiyuPromptAfterStorySection || '')
       }));
     };
     var calcRecentChars = function(list) {
@@ -1030,6 +1294,14 @@
     }
     for (var j = 0; j < workingRecent.length; j++) {
       out.push(workingRecent[j]);
+    }
+
+    // 7.9. 当前启用普通预设的 after_recent 动态强调（仅当启用且非空时注入）
+    var afterRecentBlock = (compiledZhiyuForTurn && compiledZhiyuForTurn.afterRecentBlock)
+      ? compiledZhiyuForTurn.afterRecentBlock
+      : (typeof opts.zhiyuPromptAfterRecentSection === 'string' ? opts.zhiyuPromptAfterRecentSection.trim() : '');
+    if (afterRecentBlock) {
+      out.push({ role: 'system', content: afterRecentBlock });
     }
 
     // 8. 当前用户输入（最高优先级完整保留）
@@ -1729,6 +2001,8 @@
     matchWorldBooksForReply: matchWorldBooksForReply,
     buildWorldBookPromptSection: buildWorldBookPromptSection,
     detectPresetInstructionConflict: detectPresetInstructionConflict,
+    isDynamicPresetSystemMessage: isDynamicPresetSystemMessage,
+    buildPromptPresetDynamicSection: buildPromptPresetDynamicSection,
     composeSystemPrompt: composeSystemPrompt,
     composeMessages: composeMessages,
     streamChatCompletion: streamChatCompletion,
