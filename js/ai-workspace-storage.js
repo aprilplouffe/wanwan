@@ -5752,6 +5752,39 @@
       categoryVal = null;
     }
 
+    var toolOpts = null;
+    if (modeVal === 'tool' && raw.toolOptions && typeof raw.toolOptions === 'object') {
+      if (categoryVal === 'component') {
+        var cType = String(raw.toolOptions.componentType || 'static').trim().toLowerCase();
+        toolOpts = {
+          componentType: cType === 'dynamic' ? 'dynamic' : 'static'
+        };
+      } else if (categoryVal === 'symbol') {
+        toolOpts = {
+          startSymbol: String(raw.toolOptions.startSymbol || '“').trim() || '“',
+          endSymbol: String(raw.toolOptions.endSymbol || '”').trim() || '”',
+          allowMultiline: raw.toolOptions.allowMultiline === true
+        };
+      } else if (categoryVal === 'textStyle') {
+        var stType = String(raw.toolOptions.styleType || 'text').trim().toLowerCase();
+        if (stType !== 'text' && stType !== 'emoji' && stType !== 'image') stType = 'text';
+        toolOpts = {
+          styleType: stType,
+          keywords: Array.isArray(raw.toolOptions.keywords) ? raw.toolOptions.keywords : [],
+          caseSensitive: raw.toolOptions.caseSensitive !== false,
+          textStyle: raw.toolOptions.textStyle && typeof raw.toolOptions.textStyle === 'object' ? raw.toolOptions.textStyle : {},
+          emojiContent: String(raw.toolOptions.emojiContent || '').trim(),
+          imageContent: raw.toolOptions.imageContent && typeof raw.toolOptions.imageContent === 'object' ? raw.toolOptions.imageContent : {}
+        };
+      }
+    } else if (modeVal === 'tool' && categoryVal === 'component') {
+      toolOpts = { componentType: 'static' };
+    } else if (modeVal === 'tool' && categoryVal === 'symbol') {
+      toolOpts = { startSymbol: '“', endSymbol: '”', allowMultiline: false };
+    } else if (modeVal === 'tool' && categoryVal === 'textStyle') {
+      toolOpts = { styleType: 'text', keywords: [], caseSensitive: true, textStyle: {}, emojiContent: '', imageContent: {} };
+    }
+
     return {
       schemaVersion: Number(raw.schemaVersion) || 1,
       id: String(raw.id || '').trim(),
@@ -5760,6 +5793,7 @@
       scope: cleanScope,
       mode: modeVal,
       category: modeVal === 'tool' ? categoryVal : null,
+      toolOptions: toolOpts,
       target: String(raw.target || '').trim(),
       pattern: String(raw.pattern || '').trim(),
       flags: String(raw.flags || 'g').trim() || 'g',
