@@ -1432,7 +1432,9 @@
       '  word-break: break-word;',
       '  overflow-x: hidden;',
       '}',
-      'body { padding: 12px 14px; }',
+      'body { padding: 12px 14px; white-space: pre-wrap; }',
+      'body > div, body > section, body > article, body > table, body > ul, body > ol, body > details, body > blockquote, body > form, body > nav, body > header, body > footer { white-space: normal; }',
+      'pre, pre code { white-space: pre; }',
       'p { margin: 0 0 8px 0; }',
       'p:last-child { margin-bottom: 0; }',
       'details { border: 1px solid ' + border + '; border-radius: 8px; padding: 8px 12px; background: ' + surface + '; margin: 6px 0; }',
@@ -1574,9 +1576,7 @@
         userCssBlocks +
         interactionCssBlock + '\n' +
       '</head>\n' +
-      '<body>\n' +
-        projected.html + '\n' +
-      '</body>\n' +
+      '<body>' + projected.html + '</body>\n' +
       '</html>'
     );
   }
