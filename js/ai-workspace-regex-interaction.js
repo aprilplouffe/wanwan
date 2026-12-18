@@ -117,6 +117,18 @@
       status: 'implemented',
       requiresTarget: false,
       description: '重置当前组件临时展示状态'
+    }),
+    minimize: Object.freeze({
+      name: 'minimize',
+      status: 'implemented',
+      requiresTarget: false,
+      description: '最小化当前组件拥有的悬浮面板'
+    }),
+    restore: Object.freeze({
+      name: 'restore',
+      status: 'implemented',
+      requiresTarget: false,
+      description: '恢复当前组件拥有的悬浮面板'
     })
   });
 
@@ -1194,6 +1206,7 @@
     var nextTab = rec.state.activeTab;
     var nextSubTab = rec.state.activeSubTab != null ? rec.state.activeSubTab : null;
     var nextVisible = rec.state.visible;
+    var nextMinimized = !!rec.state.minimized;
 
     if (ev.action === 'toggle') {
       var tIdx = nextExpanded.indexOf(ev.target);
@@ -1226,6 +1239,11 @@
       nextTab = rec.initialState.activeTab;
       nextSubTab = rec.initialState.activeSubTab != null ? rec.initialState.activeSubTab : null;
       nextVisible = rec.initialState.visible;
+      nextMinimized = false;
+    } else if (ev.action === 'minimize') {
+      nextMinimized = true;
+    } else if (ev.action === 'restore') {
+      nextMinimized = false;
     }
 
     var projectedStateItems = nextExpanded.length + (nextTab !== null ? 1 : 0) + (nextSubTab !== null ? 1 : 0) + 1;
@@ -1248,6 +1266,7 @@
     rec.state.activeTab = nextTab;
     rec.state.activeSubTab = nextSubTab;
     rec.state.visible = nextVisible;
+    rec.state.minimized = nextMinimized;
     rec.updatedAt = now;
 
     return makeResult(true, null, null, {

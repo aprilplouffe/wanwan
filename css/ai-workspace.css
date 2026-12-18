@@ -15374,3 +15374,208 @@
 
 
 
+
+
+/* ===== 通用悬浮球与独立悬浮面板 (Phase 10.6.3) ===== */
+.aiw-float-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 26;
+}
+
+.aiw-float-layer.is-preview {
+  z-index: 6;
+}
+
+.aiw-float-ball {
+  position: absolute;
+  pointer-events: auto;
+  border: none;
+  border-radius: 50%;
+  color: #ffffff;
+  background: var(--aiw-pink-deep, #7c6fb0);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  z-index: 26;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+}
+
+.aiw-float-ball.is-size-sm {
+  width: 40px;
+  height: 40px;
+}
+
+.aiw-float-ball.is-size-md {
+  width: 48px;
+  height: 48px;
+}
+
+.aiw-float-ball.is-size-lg {
+  width: 56px;
+  height: 56px;
+}
+
+.aiw-float-ball:hover {
+  transform: scale(1.04);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.26);
+}
+
+.aiw-float-ball:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(124, 111, 176, 0.45);
+}
+
+.aiw-float-ball.is-dragging {
+  transition: none;
+  transform: scale(1.06);
+  opacity: 0.92;
+  cursor: grabbing;
+}
+
+.aiw-float-ball.is-open {
+  box-shadow: 0 0 0 3px rgba(124, 111, 176, 0.28), 0 6px 18px rgba(15, 23, 42, 0.24);
+}
+
+.aiw-float-ball.is-minimized {
+  opacity: 0.88;
+}
+
+.aiw-float-ball[hidden],
+.aiw-float-panel[hidden] {
+  display: none !important;
+}
+
+.aiw-float-panel {
+  position: absolute;
+  pointer-events: auto;
+  bottom: 12px;
+  right: 12px;
+  width: min(340px, calc(100% - 24px));
+  max-height: min(440px, calc(100% - 24px));
+  background: var(--aiw-card, #ffffff);
+  color: var(--aiw-text, #1f2328);
+  border: 1px solid var(--aiw-border, rgba(15, 23, 42, 0.1));
+  border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 28;
+}
+
+.aiw-float-panel[data-side="left"] {
+  left: 12px;
+  right: auto;
+}
+
+.aiw-float-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--aiw-border, rgba(15, 23, 42, 0.08));
+  background: var(--aiw-card, #ffffff);
+  flex-shrink: 0;
+}
+
+.aiw-float-panel-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.aiw-float-panel-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--aiw-surface-2, #f3f4f6);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.aiw-float-panel-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--aiw-text, #1f2328);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aiw-float-panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.aiw-float-panel-ctrl {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--aiw-sub, #6b7280);
+  font-size: 17px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.aiw-float-panel-ctrl:hover {
+  background: var(--aiw-surface-2, #f3f4f6);
+  color: var(--aiw-text, #1f2328);
+}
+
+.aiw-float-panel-body {
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--aiw-card, #ffffff);
+}
+
+.aiw-float-iframe {
+  width: 100%;
+  min-height: 180px;
+  height: 100%;
+  border: none;
+  display: block;
+  background: transparent;
+}
+
+@media (max-width: 640px) {
+  .aiw-float-panel {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: calc(100% - 20px);
+    max-height: min(62dvh, calc(100% - 20px));
+    border-radius: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aiw-float-ball,
+  .aiw-float-panel {
+    transition: none !important;
+  }
+}
