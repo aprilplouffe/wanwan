@@ -60,8 +60,25 @@
     'class', 'id', 'style', 'title', 'lang', 'dir', 'open', 'colspan', 'rowspan',
     'scope', 'headers', 'align', 'valign', 'alt', 'width', 'height', 'href', 'src',
     'datetime', 'cite', 'aria-label', 'aria-hidden', 'role', 'data-theme', 'data-type',
-    'data-variant', 'data-size', 'data-state'
+    'data-variant', 'data-size', 'data-state',
+    'data-aiw-action', 'data-aiw-target', 'data-aiw-component-id', 'data-aiw-tab'
   ];
+
+  var ALLOWED_AIW_DATA_ATTRS = {
+    'data-aiw-action': true,
+    'data-aiw-target': true,
+    'data-aiw-component-id': true,
+    'data-aiw-tab': true
+  };
+
+  var PROTOTYPE_KEY_WORDS = {
+    ['__proto__']: true,
+    constructor: true,
+    prototype: true,
+    toString: true,
+    valueOf: true,
+    hasOwnProperty: true
+  };
 
   var FORBIDDEN_HTML_TAGS = [
     'script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet',
@@ -348,18 +365,20 @@
   }
 
   // 解析值中的所有 CSS 函数名并检查危险关键字 / 资源引用 / 性能限制
-  function sanitizeCssPropertyAndValue(rawProp, rawVal, warnings) {
+  function sanitizeCssPropertyAndValue(rawProp, rawVal, warnings, stateMeta) {
     var prop = String(rawProp || '').trim();
     var propLower = prop.toLowerCase();
     var isCustomProp = prop.indexOf('--') === 0 && /^--[a-zA-Z0-9_-]{1,80}$/.test(prop);
 
     if (!isCustomProp && DANGEROUS_CSS_PROPERTIES[propLower]) {
       addUniqueWarning(warnings, '已拦截危险的 CSS 属性: ' + propLower);
+      if (stateMeta && stateMeta.securityWarnings) addUniqueWarning(stateMeta.securityWarnings, '已拦截危险的 CSS 属性: ' + propLower);
       return null;
     }
 
     if (!isCustomProp && !ALLOWED_CSS_PROPERTIES[propLower]) {
       addUniqueWarning(warnings, '已限制不受支持的 CSS 属性: ' + propLower);
+      if (stateMeta && stateMeta.unsupportedFeatures) addUniqueWarning(stateMeta.unsupportedFeatures, '已忽略不受支持的 CSS 属性: ' + propLower);
       return null;
     }
 
@@ -369,6 +388,7 @@
     // 检查控制字符或闭合标签注入（避免 </style> 逃出上下文）
     if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(val) || /<\/\s*style/i.test(val)) {
       addUniqueWarning(warnings, '已拦截包含非法字符或标签逃逸尝试的 CSS 属性值');
+      if (stateMeta && stateMeta.securityWarnings) addUniqueWarning(stateMeta.securityWarnings, '已拦截包含非法字符或 </style> 标签逃逸尝试的 CSS 属性值');
       return null;
     }
 
@@ -379,10 +399,12 @@
       var fnName = fnMatch[1].toLowerCase();
       if (BLOCKED_CSS_FUNCTIONS[fnName]) {
         addUniqueWarning(warnings, '已拦截 CSS 外部资源或脚本函数引用 (' + fnName + '())，预览不加载外部资源');
+        if (stateMeta && stateMeta.securityWarnings) addUniqueWarning(stateMeta.securityWarnings, '已拦截危险或外部资源 CSS 函数: ' + fnName + '()');
         return null;
       }
       if (!ALLOWED_CSS_FUNCTIONS[fnName]) {
         addUniqueWarning(warnings, '已限制非安全白名单 CSS 函数: ' + fnName + '()');
+        if (stateMeta && stateMeta.unsupportedFeatures) addUniqueWarning(stateMeta.unsupportedFeatures, '已忽略非白名单 CSS 函数: ' + fnName + '()');
         return null;
       }
     }
@@ -391,12 +413,14 @@
     var valLower = val.toLowerCase();
     if (/(javascript|vbscript|livescript)\s*:/i.test(valLower)) {
       addUniqueWarning(warnings, '已拦截 CSS 值中的危险协议关键字');
+      if (stateMeta && stateMeta.securityWarnings) addUniqueWarning(stateMeta.securityWarnings, '已拦截 CSS 值中的危险协议关键字');
       return null;
     }
 
     // 如果包含未声明的 @规则关键词
     if (/@import\b|@font-face\b/i.test(valLower)) {
       addUniqueWarning(warnings, '已拦截 CSS @import / @font-face 引用');
+      if (stateMeta && stateMeta.securityWarnings) addUniqueWarning(stateMeta.securityWarnings, '已拦截 CSS @import / @font-face 引用');
       return null;
     }
 
@@ -404,6 +428,7 @@
     if (propLower === 'position' && /^fixed\b/i.test(valLower)) {
       val = val.replace(/^fixed/i, 'sticky');
       addUniqueWarning(warnings, '预览已将 position:fixed 保守降级为 position:sticky，防止组件固定遮挡预览视图');
+      if (stateMeta && stateMeta.unsupportedFeatures) addUniqueWarning(stateMeta.unsupportedFeatures, '已将 position: fixed 保守降级为 position: sticky');
     }
 
     // 保守性能限制：超大 blur 滤镜限制
@@ -418,6 +443,7 @@
       });
       if (blurCapped) {
         addUniqueWarning(warnings, '高模糊半径滤镜已保守限制为不超过 ' + LIMITS.MAX_BLUR_PX + 'px');
+        if (stateMeta && stateMeta.unsupportedFeatures) addUniqueWarning(stateMeta.unsupportedFeatures, '高模糊半径滤镜已保守限制为不超过 ' + LIMITS.MAX_BLUR_PX + 'px');
       }
     }
 
@@ -431,16 +457,19 @@
       var pxM = val.match(/^([0-9.]+)px(\s*!important)?$/i);
       if (pxM && Number(pxM[1]) > LIMITS.MAX_ABS_DIMENSION_PX) {
         addUniqueWarning(warnings, '已限制过大的 CSS 像素尺寸（上限 ' + LIMITS.MAX_ABS_DIMENSION_PX + 'px），避免渲染内存异常');
+        if (stateMeta && stateMeta.unsupportedFeatures) addUniqueWarning(stateMeta.unsupportedFeatures, '已将过大像素尺寸限制为 ' + LIMITS.MAX_ABS_DIMENSION_PX + 'px');
         val = LIMITS.MAX_ABS_DIMENSION_PX + 'px' + (pxM[2] || '');
       }
       var vpM = val.match(/^([0-9.]+)(vw|vh|dvw|dvh|svw|svh)(\s*!important)?$/i);
       if (vpM && Number(vpM[1]) > 200) {
         addUniqueWarning(warnings, '已限制过大的视口相对尺寸单位（上限 200' + vpM[2] + '）');
+        if (stateMeta && stateMeta.unsupportedFeatures) addUniqueWarning(stateMeta.unsupportedFeatures, '已将过大视口单位限制为 200' + vpM[2]);
         val = '200' + vpM[2] + (vpM[3] || '');
       }
       var relM = val.match(/^([0-9.]+)(rem|em)(\s*!important)?$/i);
       if (relM && Number(relM[1]) > 100) {
         addUniqueWarning(warnings, '已限制过大的字体相对尺寸单位（上限 100' + relM[2] + '）');
+        if (stateMeta && stateMeta.unsupportedFeatures) addUniqueWarning(stateMeta.unsupportedFeatures, '已将过大相对尺寸单位限制为 100' + relM[2]);
         val = '100' + relM[2] + (relM[3] || '');
       }
     }
@@ -449,25 +478,32 @@
     if (propLower === 'animation-iteration-count' && /\binfinite\b/i.test(valLower)) {
       val = '3';
       addUniqueWarning(warnings, '无限循环 CSS 动画已在预览中保守限制为最多执行 3 次');
+      if (stateMeta && stateMeta.unsupportedFeatures) addUniqueWarning(stateMeta.unsupportedFeatures, '无限循环动画已保守限制为最多执行 3 次');
     } else if (propLower === 'animation' && /\binfinite\b/i.test(valLower)) {
       val = val.replace(/\binfinite\b/gi, '3');
       addUniqueWarning(warnings, '无限循环 CSS 动画已在预览中保守限制为最多执行 3 次');
+      if (stateMeta && stateMeta.unsupportedFeatures) addUniqueWarning(stateMeta.unsupportedFeatures, '无限循环动画已保守限制为最多执行 3 次');
     }
 
     return (isCustomProp ? prop : propLower) + ': ' + val;
   }
 
-  function sanitizeCssDeclarations(declBlock, warnings) {
+  function sanitizeCssDeclarations(declBlock, warnings, stateMeta) {
     var cleanParts = [];
     var items = splitCssTopLevel(declBlock, ';');
     for (var i = 0; i < items.length; i++) {
       var item = items[i].trim();
       if (!item) continue;
       var colonIdx = item.indexOf(':');
-      if (colonIdx <= 0) continue;
+      if (colonIdx <= 0) {
+        if (stateMeta && stateMeta.unsupportedFeatures) {
+          addUniqueWarning(stateMeta.unsupportedFeatures, '已忽略缺少冒号的声明片段: ' + item.slice(0, 60));
+        }
+        continue;
+      }
       var prop = item.slice(0, colonIdx).trim();
       var val = item.slice(colonIdx + 1).trim();
-      var sanitized = sanitizeCssPropertyAndValue(prop, val, warnings);
+      var sanitized = sanitizeCssPropertyAndValue(prop, val, warnings, stateMeta);
       if (sanitized) {
         cleanParts.push(sanitized);
       }
@@ -479,7 +515,7 @@
     var raw = String(styleStr || '');
     if (!raw.trim()) return '';
     var decoded = stripCommentsAndDecodeCssEscapes(raw);
-    return sanitizeCssDeclarations(decoded, warnings);
+    return sanitizeCssDeclarations(decoded, warnings, null);
   }
 
   function isSafeCssSelector(sel) {
@@ -494,6 +530,7 @@
   function parseCssStatements(cssStr, state, warnings, depth) {
     if (depth > 4) {
       addUniqueWarning(warnings, '已跳过嵌套层级过深的 CSS 规则块');
+      if (state.unsupportedFeatures) addUniqueWarning(state.unsupportedFeatures, '已跳过嵌套层级过深的 CSS 规则块（超过 4 层）');
       return '';
     }
     var out = [];
@@ -507,8 +544,9 @@
       }
       if (i >= len) break;
 
-      if (state.ruleCount >= LIMITS.MAX_CSS_RULES) {
+      if (!state.countWithoutTruncate && state.ruleCount >= LIMITS.MAX_CSS_RULES) {
         addUniqueWarning(warnings, 'CSS 规则数量超过上限 (' + LIMITS.MAX_CSS_RULES + ')，已截断多余样式规则');
+        state.overRuleLimit = true;
         break;
       }
 
@@ -549,8 +587,10 @@
           var atName = atNameMatch ? atNameMatch[1].toLowerCase() : 'unknown';
           if (BLOCKED_CSS_AT_RULES[atName] || atName === 'import') {
             addUniqueWarning(warnings, '已拦截可能触发外部请求或不支持的 CSS @' + atName + ' 规则');
+            if (state.securityWarnings) addUniqueWarning(state.securityWarnings, '已拦截 CSS @' + atName + ' 规则（禁止外部资源或字体导入）');
           } else {
             addUniqueWarning(warnings, '已忽略不支持的 CSS @' + atName + ' 语句');
+            if (state.unsupportedFeatures) addUniqueWarning(state.unsupportedFeatures, '已忽略不受支持的 CSS @' + atName + ' 语句');
           }
         }
         continue;
@@ -591,14 +631,17 @@
         var blkAtName = blkAtMatch ? blkAtMatch[1].toLowerCase() : 'unknown';
         if (BLOCKED_CSS_AT_RULES[blkAtName]) {
           addUniqueWarning(warnings, '已拦截危险或加载外部资源的 CSS @' + blkAtName + ' 规则块');
+          if (state.securityWarnings) addUniqueWarning(state.securityWarnings, '已拦截危险或加载外部资源的 CSS @' + blkAtName + ' 规则块');
           continue;
         }
         if (!ALLOWED_CSS_AT_RULES[blkAtName]) {
           addUniqueWarning(warnings, '已忽略不受支持的 CSS @' + blkAtName + ' 规则块');
+          if (state.unsupportedFeatures) addUniqueWarning(state.unsupportedFeatures, '已忽略不受支持的 CSS @' + blkAtName + ' 规则块');
           continue;
         }
         if (/[<>]/.test(prelude) || /(url|image-set|expression|javascript)\s*\(/i.test(prelude)) {
           addUniqueWarning(warnings, '已拦截包含非法字符、外部资源或脚本的 @规则条件');
+          if (state.securityWarnings) addUniqueWarning(state.securityWarnings, '已拦截包含非法字符、外部资源或脚本的 @规则条件');
           continue;
         }
         var innerCss = parseCssStatements(blockBody, state, warnings, depth + 1);
@@ -613,10 +656,11 @@
       var selectors = splitCssTopLevel(prelude, ',').filter(isSafeCssSelector);
       if (selectors.length === 0) {
         addUniqueWarning(warnings, '已忽略不合法或包含禁用字符的 CSS 选择器');
+        if (state.unsupportedFeatures) addUniqueWarning(state.unsupportedFeatures, '已忽略不合法或包含禁用字符的 CSS 选择器');
         continue;
       }
 
-      var cleanDecls = sanitizeCssDeclarations(blockBody, warnings);
+      var cleanDecls = sanitizeCssDeclarations(blockBody, warnings, state);
       if (cleanDecls) {
         state.ruleCount++;
         out.push(selectors.join(', ') + ' { ' + cleanDecls + ' }');
@@ -626,12 +670,199 @@
     return out.join('\n');
   }
 
-  function sanitizeCssStylesheet(rawCss, warnings) {
+  function sanitizeCssStylesheet(rawCss, warnings, outState) {
     var src = String(rawCss || '');
     if (!src.trim()) return '';
     var decoded = stripCommentsAndDecodeCssEscapes(src);
-    var state = { ruleCount: 0 };
-    return parseCssStatements(decoded, state, warnings, 0);
+    var state = outState && typeof outState === 'object' ? outState : { ruleCount: 0 };
+    if (typeof state.ruleCount !== 'number') state.ruleCount = 0;
+    return parseCssStatements(decoded, state, warnings || [], 0);
+  }
+
+  // ===== 第 10.4 阶段：全局 CSS 语法结构校验 + 安全清理 + 规则数检查 =====
+  function checkCssLexicalStructure(rawCss) {
+    var src = String(rawCss == null ? '' : rawCss);
+    var errors = [];
+    var i = 0;
+    var n = src.length;
+    var inSingle = false;
+    var inDouble = false;
+    var inComment = false;
+    var braceDepth = 0;
+    var parenDepth = 0;
+    var bracketDepth = 0;
+    var topLevelTokenBuf = [];
+
+    while (i < n) {
+      var ch = src.charAt(i);
+      if (inComment) {
+        if (ch === '*' && i + 1 < n && src.charAt(i + 1) === '/') {
+          inComment = false;
+          i += 2;
+          continue;
+        }
+        i++;
+        continue;
+      }
+
+      if (!inSingle && !inDouble && ch === '/' && i + 1 < n && src.charAt(i + 1) === '*') {
+        inComment = true;
+        i += 2;
+        continue;
+      }
+
+      if (ch === '\\') {
+        if (i + 1 < n) {
+          if (braceDepth === 0) topLevelTokenBuf.push(ch, src.charAt(i + 1));
+          i += 2;
+          continue;
+        }
+        i++;
+        continue;
+      }
+
+      if (!inDouble && ch === "'") {
+        inSingle = !inSingle;
+        if (braceDepth === 0) topLevelTokenBuf.push(ch);
+        i++;
+        continue;
+      }
+      if (!inSingle && ch === '"') {
+        inDouble = !inDouble;
+        if (braceDepth === 0) topLevelTokenBuf.push(ch);
+        i++;
+        continue;
+      }
+
+      if (!inSingle && !inDouble) {
+        if (ch === '(') {
+          parenDepth++;
+        } else if (ch === ')') {
+          parenDepth--;
+          if (parenDepth < 0) {
+            errors.push('存在多余的右圆括号 ")"');
+            parenDepth = 0;
+          }
+        } else if (ch === '[') {
+          bracketDepth++;
+        } else if (ch === ']') {
+          bracketDepth--;
+          if (bracketDepth < 0) {
+            errors.push('存在多余的右方括号 "]"');
+            bracketDepth = 0;
+          }
+        } else if (ch === '{') {
+          var selBeforeBrace = topLevelTokenBuf.join('').trim();
+          if (braceDepth === 0 && !selBeforeBrace) {
+            errors.push('存在缺少选择器的空规则块 "{"');
+          }
+          braceDepth++;
+          topLevelTokenBuf = [];
+          i++;
+          continue;
+        } else if (ch === '}') {
+          braceDepth--;
+          if (braceDepth < 0) {
+            errors.push('存在多余的闭合花括号 "}"');
+            braceDepth = 0;
+          }
+          topLevelTokenBuf = [];
+          i++;
+          continue;
+        } else if (braceDepth === 0 && ch === ';') {
+          var stmt = topLevelTokenBuf.join('').trim();
+          if (stmt && stmt.charAt(0) !== '@') {
+            errors.push('顶层样式声明缺少 "{ }" 选择器包裹：' + stmt.slice(0, 40));
+          }
+          topLevelTokenBuf = [];
+          i++;
+          continue;
+        }
+      }
+
+      if (braceDepth === 0) {
+        topLevelTokenBuf.push(ch);
+      }
+      i++;
+    }
+
+    if (inComment) errors.push('存在未闭合的 CSS 注释 /* ... */');
+    if (inSingle || inDouble) errors.push('存在未闭合的引号字符串');
+    if (braceDepth > 0) errors.push('存在未闭合的花括号 "{"（缺少 ' + braceDepth + ' 个 "}"）');
+    if (parenDepth > 0) errors.push('存在未闭合的圆括号 "("');
+    if (bracketDepth > 0) errors.push('存在未闭合的方括号 "["');
+
+    var trailing = topLevelTokenBuf.join('').trim();
+    if (trailing && !/^@/.test(trailing)) {
+      errors.push('存在未构成完整 CSS 规则的无效文本：' + trailing.slice(0, 48));
+    } else if (trailing && /^@/.test(trailing)) {
+      errors.push('存在未闭合或不完整的 CSS @规则：' + trailing.slice(0, 48));
+    }
+
+    return errors;
+  }
+
+  function inspectGlobalCss(rawCss) {
+    var src = typeof rawCss === 'string' ? rawCss : String(rawCss == null ? '' : rawCss);
+    var rawLength = src.length;
+    var blockingErrors = [];
+    var securityWarnings = [];
+    var unsupportedFeatures = [];
+    var warnings = [];
+
+    if (rawLength > LIMITS.MAX_CSS_TOTAL_LEN) {
+      blockingErrors.push('全局 CSS 长度 (' + rawLength + ' 字符) 超过安全上限 (' + LIMITS.MAX_CSS_TOTAL_LEN + ' 字符)');
+    }
+
+    var lexicalErrors = checkCssLexicalStructure(src);
+    for (var li = 0; li < lexicalErrors.length; li++) {
+      addUniqueWarning(blockingErrors, lexicalErrors[li]);
+    }
+
+    if (!src.trim()) {
+      return {
+        valid: blockingErrors.length === 0,
+        overLimit: rawLength > LIMITS.MAX_CSS_TOTAL_LEN,
+        empty: true,
+        rawLength: rawLength,
+        sanitizedLength: 0,
+        ruleCount: 0,
+        sanitizedCss: '',
+        blockingErrors: blockingErrors,
+        securityWarnings: securityWarnings,
+        unsupportedFeatures: unsupportedFeatures,
+        warnings: warnings
+      };
+    }
+
+    var state = {
+      ruleCount: 0,
+      countWithoutTruncate: true,
+      overRuleLimit: false,
+      securityWarnings: securityWarnings,
+      unsupportedFeatures: unsupportedFeatures
+    };
+
+    var sanitizedCss = sanitizeCssStylesheet(src, warnings, state);
+    var overRuleLimit = state.ruleCount > LIMITS.MAX_CSS_RULES;
+    if (overRuleLimit) {
+      blockingErrors.push('全局 CSS 规则数量 (' + state.ruleCount + ' 条) 超过安全上限 (' + LIMITS.MAX_CSS_RULES + ' 条)');
+    }
+
+    var overLimit = rawLength > LIMITS.MAX_CSS_TOTAL_LEN || overRuleLimit;
+    return {
+      valid: blockingErrors.length === 0 && !overLimit,
+      overLimit: overLimit,
+      empty: sanitizedCss.trim().length === 0,
+      rawLength: rawLength,
+      sanitizedLength: sanitizedCss.length,
+      ruleCount: state.ruleCount,
+      sanitizedCss: sanitizedCss,
+      blockingErrors: blockingErrors,
+      securityWarnings: securityWarnings,
+      unsupportedFeatures: unsupportedFeatures,
+      warnings: warnings
+    };
   }
 
   // ===== URL 与协议检测 =====
@@ -657,9 +888,78 @@
     return null;
   }
 
-  function sanitizeHtmlFragment(rawHtml) {
+  function sanitizeHtmlFragment(rawHtml, opts) {
+    var options = opts && typeof opts === 'object' ? opts : {};
     var warnings = [];
     var raw = String(rawHtml == null ? '' : rawHtml);
+
+    // 预校验并合并当前作用域传入的全局 CSS（严禁因为引入全局 CSS 就把整体 CSS 预算上限翻倍）
+    var sanitizedGlobalCss = '';
+    var globalCssRuleCount = 0;
+    var globalCssBudgetLen = 0;
+    if (options.applyGlobalCss && typeof options.globalCssText === 'string' && options.globalCssText.trim()) {
+      var globalCheck = inspectGlobalCss(options.globalCssText);
+      if (globalCheck.overLimit || !globalCheck.valid) {
+        return {
+          ok: false,
+          empty: false,
+          overLimit: !!globalCheck.overLimit,
+          limitType: globalCheck.overLimit ? (globalCheck.rawLength > LIMITS.MAX_CSS_TOTAL_LEN ? 'CSS_LENGTH' : 'CSS_RULES') : 'GLOBAL_CSS_INVALID',
+          limitMessage: (globalCheck.blockingErrors && globalCheck.blockingErrors[0]) || '当前全局 CSS 存在异常或超出限制',
+          sanitizedBodyHtml: '',
+          sanitizedGlobalCss: '',
+          sanitizedStyles: [],
+          domNodeCount: 0,
+          cssTotalLen: globalCheck.rawLength,
+          cssRuleCount: globalCheck.ruleCount || 0,
+          warnings: globalCheck.blockingErrors.concat(globalCheck.warnings || []),
+          hasMixedProse: false
+        };
+      }
+      sanitizedGlobalCss = globalCheck.sanitizedCss || '';
+      globalCssRuleCount = Number(globalCheck.ruleCount) || 0;
+      globalCssBudgetLen = options.globalCssText.length;
+    } else if (typeof options.sanitizedGlobalCss === 'string' && options.sanitizedGlobalCss) {
+      sanitizedGlobalCss = options.sanitizedGlobalCss;
+      globalCssRuleCount = Number(options.globalCssRuleCount) || 0;
+      globalCssBudgetLen = Math.max(Number(options.globalCssRawLen) || 0, sanitizedGlobalCss.length);
+    }
+
+    if (globalCssBudgetLen > LIMITS.MAX_CSS_TOTAL_LEN) {
+      return {
+        ok: false,
+        empty: false,
+        overLimit: true,
+        limitType: 'CSS_LENGTH',
+        limitMessage: '全局 CSS 长度 (' + globalCssBudgetLen + ' 字符) 超过预览安全上限 (' + LIMITS.MAX_CSS_TOTAL_LEN + ' 字符)',
+        sanitizedBodyHtml: '',
+        sanitizedGlobalCss: '',
+        sanitizedStyles: [],
+        domNodeCount: 0,
+        cssTotalLen: globalCssBudgetLen,
+        cssRuleCount: globalCssRuleCount,
+        warnings: ['合并 CSS 样式总长度超过安全上限'],
+        hasMixedProse: false
+      };
+    }
+
+    if (globalCssRuleCount > LIMITS.MAX_CSS_RULES) {
+      return {
+        ok: false,
+        empty: false,
+        overLimit: true,
+        limitType: 'CSS_RULES',
+        limitMessage: '全局 CSS 规则数量 (' + globalCssRuleCount + ') 超过安全上限 (' + LIMITS.MAX_CSS_RULES + ')',
+        sanitizedBodyHtml: '',
+        sanitizedGlobalCss: '',
+        sanitizedStyles: [],
+        domNodeCount: 0,
+        cssTotalLen: globalCssBudgetLen,
+        cssRuleCount: globalCssRuleCount,
+        warnings: ['CSS 规则总数超过安全上限'],
+        hasMixedProse: false
+      };
+    }
 
     if (!raw) {
       return {
@@ -667,9 +967,11 @@
         empty: true,
         overLimit: false,
         sanitizedBodyHtml: '',
+        sanitizedGlobalCss: sanitizedGlobalCss,
         sanitizedStyles: [],
         domNodeCount: 0,
-        cssTotalLen: 0,
+        cssTotalLen: globalCssBudgetLen,
+        cssRuleCount: globalCssRuleCount,
         warnings: warnings,
         hasMixedProse: false
       };
@@ -683,9 +985,11 @@
         limitType: 'HTML_LENGTH',
         limitMessage: '替换结果长度 (' + raw.length + ' 字符) 超过预览安全上限 (' + LIMITS.MAX_HTML_INPUT_LEN + ' 字符)',
         sanitizedBodyHtml: '',
+        sanitizedGlobalCss: '',
         sanitizedStyles: [],
         domNodeCount: 0,
-        cssTotalLen: 0,
+        cssTotalLen: globalCssBudgetLen,
+        cssRuleCount: globalCssRuleCount,
         warnings: ['HTML 预览内容长度超出安全上限，已阻止解析并保留原始输出代码'],
         hasMixedProse: false
       };
@@ -700,22 +1004,26 @@
         unavailableSanitizer: true,
         limitMessage: 'HTML 安全清理器 (DOMPurify) 未就绪，已安全降级处理',
         sanitizedBodyHtml: '',
+        sanitizedGlobalCss: '',
         sanitizedStyles: [],
         domNodeCount: 0,
-        cssTotalLen: 0,
+        cssTotalLen: globalCssBudgetLen,
+        cssRuleCount: globalCssRuleCount,
         warnings: ['HTML 安全清理器尚未就绪，仅允许纯文本展示'],
         hasMixedProse: false
       };
     }
 
-    // 检查是否包含原始危险结构提示（仅做用户友好提示；真正的清除完全交由 DOMPurify DOM 树和 CSP 保证）
-    var totalCssBudgetTracker = 0;
+    // 统一合并预算跟踪：全局 CSS + 组件自身 <style> + 内联 style 共用 MAX_CSS_TOTAL_LEN 与 MAX_CSS_RULES
+    var totalCssBudgetTracker = globalCssBudgetLen;
+    var combinedRuleState = {
+      ruleCount: globalCssRuleCount,
+      overRuleLimit: false
+    };
     var extractedStyles = [];
     var seenStyleCount = 0;
 
-    // 注册隔离实例级别的临时钩子（兼容无全局状态污染）
-    var instancePurify = typeof purify === 'function' ? purify : purify;
-    var useDedicated = typeof purify.sanitize === 'function' && purify.version;
+    var instancePurify = purify;
 
     // 为防止全局 hooks 串扰，使用 DOMPurify 支持的 removeAllHooks() 在 try/finally 中包裹
     if (typeof instancePurify.removeAllHooks === 'function') {
@@ -755,15 +1063,15 @@
           var styleRaw = node.textContent || '';
           totalCssBudgetTracker += styleRaw.length;
           if (totalCssBudgetTracker > LIMITS.MAX_CSS_TOTAL_LEN) {
-            addUniqueWarning(warnings, 'CSS 样式总长度超过安全上限 (' + LIMITS.MAX_CSS_TOTAL_LEN + ' 字符)');
+            addUniqueWarning(warnings, '合并 CSS 样式总长度超过安全上限 (' + LIMITS.MAX_CSS_TOTAL_LEN + ' 字符)');
             if (node.parentNode) node.parentNode.removeChild(node);
             return;
           }
-          var cleanStyleCss = sanitizeCssStylesheet(styleRaw, warnings);
+          var cleanStyleCss = sanitizeCssStylesheet(styleRaw, warnings, combinedRuleState);
           if (cleanStyleCss) {
             extractedStyles.push(cleanStyleCss);
           }
-          // 从 body 中移除原始 <style>，由受控 <head> 统一写入在 app CSP 之后、渲染之前
+          // 从 body 中移除原始 <style>，由受控 <head> 统一写入在 app CSP 与全局 CSS 之后、渲染之前
           if (node.parentNode) node.parentNode.removeChild(node);
         }
       });
@@ -793,10 +1101,40 @@
           }
         }
 
+        if (attrLower.indexOf('data-aiw-') === 0) {
+          if (!ALLOWED_AIW_DATA_ATTRS[attrLower]) {
+            addUniqueWarning(warnings, '已移除未允许的组件交互属性 (' + attrLower + ')');
+            data.keepAttr = false;
+            return;
+          }
+          var cleanDeclVal = attrVal.trim();
+          if (
+            !cleanDeclVal ||
+            cleanDeclVal.length > 128 ||
+            Object.prototype.hasOwnProperty.call(PROTOTYPE_KEY_WORDS, cleanDeclVal)
+          ) {
+            addUniqueWarning(warnings, '已移除非法的组件交互属性值 (' + attrLower + ')');
+            data.keepAttr = false;
+            return;
+          }
+          if (attrLower === 'data-aiw-action') {
+            if (!/^[a-z][a-z0-9-]{0,31}$/.test(cleanDeclVal)) {
+              addUniqueWarning(warnings, '已移除格式非法的交互动作声明 (' + attrLower + ')');
+              data.keepAttr = false;
+              return;
+            }
+          } else if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanDeclVal)) {
+            addUniqueWarning(warnings, '已移除格式非法的交互标识声明 (' + attrLower + ')');
+            data.keepAttr = false;
+            return;
+          }
+          data.attrValue = cleanDeclVal;
+        }
+
         if (attrLower === 'style') {
           totalCssBudgetTracker += attrVal.length;
           if (totalCssBudgetTracker > LIMITS.MAX_CSS_TOTAL_LEN) {
-            addUniqueWarning(warnings, 'CSS 样式总长度超过安全上限 (' + LIMITS.MAX_CSS_TOTAL_LEN + ' 字符)');
+            addUniqueWarning(warnings, '合并 CSS 样式总长度超过安全上限 (' + LIMITS.MAX_CSS_TOTAL_LEN + ' 字符)');
             data.keepAttr = false;
             return;
           }
@@ -835,11 +1173,31 @@
         empty: false,
         overLimit: true,
         limitType: 'CSS_LENGTH',
-        limitMessage: 'CSS 样式总长度 (' + totalCssBudgetTracker + ' 字符) 超过预览安全上限 (' + LIMITS.MAX_CSS_TOTAL_LEN + ' 字符)',
+        limitMessage: '合并 CSS 样式总长度 (' + totalCssBudgetTracker + ' 字符) 超过安全上限 (' + LIMITS.MAX_CSS_TOTAL_LEN + ' 字符)',
         sanitizedBodyHtml: '',
+        sanitizedGlobalCss: '',
         sanitizedStyles: [],
         domNodeCount: 0,
         cssTotalLen: totalCssBudgetTracker,
+        cssRuleCount: combinedRuleState.ruleCount,
+        warnings: warnings,
+        hasMixedProse: false
+      };
+    }
+
+    if (combinedRuleState.overRuleLimit || combinedRuleState.ruleCount > LIMITS.MAX_CSS_RULES) {
+      return {
+        ok: false,
+        empty: false,
+        overLimit: true,
+        limitType: 'CSS_RULES',
+        limitMessage: '合并 CSS 规则数量超过安全上限 (' + LIMITS.MAX_CSS_RULES + ' 条)',
+        sanitizedBodyHtml: '',
+        sanitizedGlobalCss: '',
+        sanitizedStyles: [],
+        domNodeCount: 0,
+        cssTotalLen: totalCssBudgetTracker,
+        cssRuleCount: combinedRuleState.ruleCount,
         warnings: warnings,
         hasMixedProse: false
       };
@@ -990,9 +1348,11 @@
       empty: isEffectivelyEmpty,
       overLimit: false,
       sanitizedBodyHtml: bodyHtml,
+      sanitizedGlobalCss: sanitizedGlobalCss,
       sanitizedStyles: extractedStyles,
       domNodeCount: nodeCount,
       cssTotalLen: totalCssBudgetTracker,
+      cssRuleCount: combinedRuleState.ruleCount,
       warnings: warnings,
       hasMixedProse: hasMixedProse
     };
@@ -1095,12 +1455,112 @@
     ].join('\n');
   }
 
-  function buildIsolatedPreviewSrcdoc(sanitizedResult, themeInfo) {
+  function projectBodyWithInteractionState(bodyHtml, interactionProjection) {
+    var html = typeof bodyHtml === 'string' ? bodyHtml : '';
+    var proj = interactionProjection && typeof interactionProjection === 'object' ? interactionProjection : null;
+    if (!html || !proj) {
+      return { html: html, active: false };
+    }
+    var controlledArr = Array.isArray(proj.controlledTargets) ? proj.controlledTargets : [];
+    var expandedArr = Array.isArray(proj.expandedTargets) ? proj.expandedTargets : [];
+    var activeTab = typeof proj.activeTab === 'string' && proj.activeTab ? proj.activeTab : null;
+    var declaredTabsArr = Array.isArray(proj.declaredTabs) ? proj.declaredTabs : [];
+
+    if (controlledArr.length === 0 && activeTab === null && declaredTabsArr.length === 0) {
+      return { html: html, active: false };
+    }
+
+    var pDoc = createInertDocument();
+    if (!pDoc || !pDoc.body) {
+      return { html: html, active: false };
+    }
+
+    pDoc.body.innerHTML = html;
+
+    var expandedSet = Object.create(null);
+    for (var ei = 0; ei < expandedArr.length; ei++) {
+      if (expandedArr[ei]) expandedSet[String(expandedArr[ei])] = true;
+    }
+    var controlledSet = Object.create(null);
+    for (var ci = 0; ci < controlledArr.length; ci++) {
+      if (controlledArr[ci]) controlledSet[String(controlledArr[ci])] = true;
+    }
+
+    var compNodes = pDoc.body.querySelectorAll ? pDoc.body.querySelectorAll('[data-aiw-component-id]') : [];
+    for (var i = 0; i < compNodes.length; i++) {
+      var node = compNodes[i];
+      var cid = String(node.getAttribute('data-aiw-component-id') || '').trim();
+      if (!cid || !controlledSet[cid]) continue;
+      if (expandedSet[cid]) {
+        node.classList.add('aiw-rt-open');
+        node.classList.remove('aiw-rt-collapsed');
+        node.setAttribute('data-state', 'open');
+      } else {
+        node.classList.add('aiw-rt-collapsed');
+        node.classList.remove('aiw-rt-open');
+        node.setAttribute('data-state', 'closed');
+      }
+    }
+
+    if (activeTab !== null) {
+      var tabNodes = pDoc.body.querySelectorAll ? pDoc.body.querySelectorAll('[data-aiw-tab]') : [];
+      for (var t = 0; t < tabNodes.length; t++) {
+        var tNode = tabNodes[t];
+        var tVal = String(tNode.getAttribute('data-aiw-tab') || '').trim();
+        var actAttr = String(tNode.getAttribute('data-aiw-action') || '').trim();
+        if (!tVal) continue;
+        if (actAttr === 'select-tab') {
+          if (tVal === activeTab) {
+            tNode.classList.add('aiw-rt-tab-trigger-active');
+            tNode.classList.remove('aiw-rt-tab-trigger-inactive');
+            tNode.setAttribute('data-state', 'active');
+          } else {
+            tNode.classList.add('aiw-rt-tab-trigger-inactive');
+            tNode.classList.remove('aiw-rt-tab-trigger-active');
+            tNode.setAttribute('data-state', 'inactive');
+          }
+        } else {
+          if (tVal === activeTab) {
+            tNode.classList.add('aiw-rt-tab-active');
+            tNode.classList.remove('aiw-rt-tab-inactive');
+            tNode.setAttribute('data-state', 'active');
+          } else {
+            tNode.classList.add('aiw-rt-tab-inactive');
+            tNode.classList.remove('aiw-rt-tab-active');
+            tNode.setAttribute('data-state', 'inactive');
+          }
+        }
+      }
+    }
+
+    return {
+      html: pDoc.body.innerHTML || html,
+      active: true
+    };
+  }
+
+  function buildIsolatedPreviewSrcdoc(sanitizedResult, themeInfo, interactionProjection) {
+    var res = sanitizedResult && typeof sanitizedResult === 'object' ? sanitizedResult : {};
     var baseCss = buildBasePreviewCss(!!(themeInfo && themeInfo.isDark));
-    var userCssBlocks = (sanitizedResult.sanitizedStyles || []).map(function(cssText) {
+    var globalCssBlock = '';
+    if (typeof res.sanitizedGlobalCss === 'string' && res.sanitizedGlobalCss.trim()) {
+      var safeGlobalCss = String(res.sanitizedGlobalCss).replace(/<\/\s*style/gi, '<\\/style');
+      globalCssBlock = '<style data-aiw-global-css="true">\n' + safeGlobalCss + '\n</style>\n';
+    }
+    var userCssBlocks = (res.sanitizedStyles || []).map(function(cssText) {
       var safeCss = String(cssText || '').replace(/<\/\s*style/gi, '<\\/style');
-      return '<style>\n' + safeCss + '\n</style>';
+      return '<style data-aiw-local-css="true">\n' + safeCss + '\n</style>';
     }).join('\n');
+
+    var projected = projectBodyWithInteractionState(res.sanitizedBodyHtml || '', interactionProjection);
+    var interactionCssBlock = '';
+    if (projected.active) {
+      interactionCssBlock =
+        '\n<style data-aiw-interaction-css="true">\n' +
+        '.aiw-rt-collapsed, .aiw-rt-tab-inactive { display: none !important; }\n' +
+        '.aiw-rt-tab-trigger-active { border-color: var(--aiw-pv-accent) !important; color: var(--aiw-pv-accent) !important; font-weight: 600 !important; }\n' +
+        '</style>';
+    }
 
     return (
       '<!DOCTYPE html>\n' +
@@ -1110,10 +1570,12 @@
         '<meta http-equiv="Content-Security-Policy" content="' + PREVIEW_CSP.replace(/"/g, '&quot;') + '">\n' +
         '<meta name="referrer" content="no-referrer">\n' +
         '<style data-aiw-base-theme="true">\n' + baseCss + '\n</style>\n' +
-        userCssBlocks + '\n' +
+        globalCssBlock +
+        userCssBlocks +
+        interactionCssBlock + '\n' +
       '</head>\n' +
       '<body>\n' +
-        (sanitizedResult.sanitizedBodyHtml || '') + '\n' +
+        projected.html + '\n' +
       '</body>\n' +
       '</html>'
     );
@@ -1316,8 +1778,26 @@
         return Object.assign({}, lastState);
       }
 
-      // 执行安全清理（不会修改 rawOutput）
-      var cleanRes = sanitizeHtmlFragment(rawOutput);
+      // 执行安全清理（不会修改 rawOutput）；如开启「应用全局 CSS」，合并同一作用域当前全局 CSS 并受统一预算约束
+      var cleanOpts = null;
+      if (p.applyGlobalCss) {
+        var gCssText = typeof p.globalCssText === 'string' ? p.globalCssText : '';
+        if (!gCssText && global.AiWorkspaceRegex && typeof global.AiWorkspaceRegex.getRegexGlobalCssSync === 'function') {
+          try {
+            var syncedRec = global.AiWorkspaceRegex.getRegexGlobalCssSync(scope);
+            if (syncedRec && typeof syncedRec.css === 'string') {
+              gCssText = syncedRec.css;
+            }
+          } catch (_) {}
+        }
+        if (gCssText && gCssText.trim()) {
+          cleanOpts = {
+            applyGlobalCss: true,
+            globalCssText: gCssText
+          };
+        }
+      }
+      var cleanRes = sanitizeHtmlFragment(rawOutput, cleanOpts);
 
       if (cleanRes.overLimit) {
         destroyIframeOnly();
@@ -1461,11 +1941,14 @@
     PREVIEW_STATUS: PREVIEW_STATUS,
     PREVIEW_STATUS_LABELS: PREVIEW_STATUS_LABELS,
     ALLOWED_HTML_TAGS: ALLOWED_HTML_TAGS.slice(),
+    ALLOWED_HTML_ATTRS: ALLOWED_HTML_ATTRS.slice(),
     ALLOWED_CSS_PROPERTIES: Object.keys(ALLOWED_CSS_PROPERTIES),
     PREVIEW_CSP: PREVIEW_CSP,
     getRecommendedPreviewMode: getRecommendedPreviewMode,
     checkIframeSandboxSupport: checkIframeSandboxSupport,
     stripCommentsAndDecodeCssEscapes: stripCommentsAndDecodeCssEscapes,
+    checkCssLexicalStructure: checkCssLexicalStructure,
+    inspectGlobalCss: inspectGlobalCss,
     sanitizeInlineStyle: sanitizeInlineStyle,
     sanitizeCssStylesheet: sanitizeCssStylesheet,
     sanitizeHtmlFragment: sanitizeHtmlFragment,

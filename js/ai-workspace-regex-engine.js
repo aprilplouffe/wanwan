@@ -5,6 +5,7 @@
   var DEFAULT_LIMITS = Object.freeze({
     maxRules: 100,
     maxPatternLen: 16384,
+    maxReplacementLen: 65536,
     maxInputLen: 102400,
     maxOutputLen: 524288,
     maxTotalGeneratedLen: 1048576,
@@ -16,6 +17,7 @@
   var HARD_CEILINGS = Object.freeze({
     maxRules: 100,
     maxPatternLen: 16384,
+    maxReplacementLen: 65536,
     maxInputLen: 102400,
     maxOutputLen: 524288,
     maxTotalGeneratedLen: 1048576,
@@ -76,6 +78,7 @@
     return {
       maxRules: clampIntLimit(lim.maxRules, DEFAULT_LIMITS.maxRules, 1, HARD_CEILINGS.maxRules),
       maxPatternLen: clampIntLimit(lim.maxPatternLen, DEFAULT_LIMITS.maxPatternLen, 16, HARD_CEILINGS.maxPatternLen),
+      maxReplacementLen: clampIntLimit(lim.maxReplacementLen, DEFAULT_LIMITS.maxReplacementLen, 64, HARD_CEILINGS.maxReplacementLen),
       maxInputLen: clampIntLimit(lim.maxInputLen, DEFAULT_LIMITS.maxInputLen, 16, HARD_CEILINGS.maxInputLen),
       maxOutputLen: maxOutputLen,
       maxTotalGeneratedLen: clampIntLimit(lim.maxTotalGeneratedLen, DEFAULT_LIMITS.maxTotalGeneratedLen, 64, HARD_CEILINGS.maxTotalGeneratedLen),
@@ -438,6 +441,7 @@
           replacement: rule.replacement,
           input: currentText,
           maxPatternLen: limits.maxPatternLen,
+          maxReplacementLen: limits.maxReplacementLen,
           maxInputLen: limits.maxInputLen,
           maxOutputLen: limits.maxOutputLen,
           maxExecIter: limits.maxExecIter,
@@ -655,6 +659,34 @@
             durationMs: Date.now() - taskRecord.startTime,
             diagnostics: diagnostics,
             error: { code: 'PATTERN_TOO_LONG', message: '正则表达式长度超过安全上限' }
+          }));
+          return;
+        }
+        continue;
+      }
+
+      if (rule.replacement.length > limits.maxReplacementLen) {
+        failedRules += 1;
+        diagnostics.push(buildDiagnosticEntry(rule, 'failed', {
+          errorCode: 'REPLACEMENT_TOO_LONG',
+          errorMessage: '替换模板长度超过安全上限（' + limits.maxReplacementLen + ' 字符）'
+        }));
+        if (!limits.isolateRuleFailure) {
+          settleTask(taskRecord, buildResult({
+            ok: false,
+            requestId: taskRecord.requestId,
+            scope: cleanScope,
+            status: 'error',
+            output: input,
+            changed: false,
+            totalRules: rules.length,
+            attemptedRules: attemptedRules,
+            matchedRules: matchedRules,
+            failedRules: failedRules,
+            skippedRules: rules.length - attemptedRules,
+            durationMs: Date.now() - taskRecord.startTime,
+            diagnostics: diagnostics,
+            error: { code: 'REPLACEMENT_TOO_LONG', message: '替换模板长度超过安全上限' }
           }));
           return;
         }

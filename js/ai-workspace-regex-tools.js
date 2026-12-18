@@ -744,6 +744,7 @@
     TOOL_CATEGORIES: TOOL_CATEGORIES,
     registerToolGenerator: registerToolGenerator,
     escapeRegexLiteral: escapeRegexLiteral,
+    parseXmlComponentTarget: parseXmlComponentTarget,
     generateRegexFromTool: generateRegexFromTool,
     parseRegexCaptures: parseRegexCaptures,
     toolGenerators: toolGenerators

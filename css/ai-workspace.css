@@ -13849,3 +13849,824 @@
     height: 320px;
   }
 }
+
+/* ===== 第 10.4 阶段：全局 CSS 入口、共享编辑器与多规则组合测试面板 ===== */
+.aiw-st-card.aiw-gcss-entry-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+  border: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.09));
+  background: var(--aiw-card, #ffffff);
+  color: var(--aiw-text, #1f2328);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.aiw-st-card.aiw-gcss-entry-card:hover {
+  border-color: var(--aiw-pink-border, rgba(236, 72, 153, 0.36));
+}
+
+.aiw-gcss-entry-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.aiw-gcss-entry-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+  color: var(--aiw-pink-deep, #ec4899);
+  background: rgba(236, 72, 153, 0.1);
+}
+
+.aiw-gcss-entry-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.aiw-gcss-entry-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--aiw-text, #1f2328);
+  line-height: 1.35;
+}
+
+.aiw-gcss-entry-sub {
+  font-size: 12px;
+  color: var(--aiw-hint, #6b7280);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+.aiw-gcss-entry-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.aiw-regex-chk-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.1));
+  background: var(--aiw-surface, #f8f9fb);
+  font-size: 11.5px;
+  color: var(--aiw-text, #1f2328);
+  cursor: pointer;
+  user-select: none;
+}
+
+.aiw-regex-chk-inline input {
+  cursor: pointer;
+  accent-color: var(--aiw-pink-deep, #ec4899);
+}
+
+.aiw-regex-info-banner {
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.25);
+  color: var(--aiw-text, #1e3a8a);
+}
+
+.aiw-regex-global-css-modal,
+.aiw-regex-combo-modal {
+  max-width: 780px;
+  width: 96%;
+}
+
+.aiw-gcss-editor-wrap,
+.aiw-regex-combo-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.aiw-gcss-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.09));
+  background: var(--aiw-surface, #f8f9fb);
+}
+
+.aiw-gcss-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aiw-text, #1f2328);
+  cursor: pointer;
+}
+
+.aiw-gcss-ta-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aiw-gcss-textarea {
+  min-height: 220px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  tab-size: 2;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.aiw-gcss-diag-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.09));
+  background: var(--aiw-surface, #f8f9fb);
+}
+
+.aiw-gcss-diag-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aiw-regex-import-tag.is-neutral {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--aiw-sub, #475569);
+}
+
+.aiw-gcss-diag-group {
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  border: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.08));
+  background: var(--aiw-card, #ffffff);
+}
+
+.aiw-gcss-diag-group ul {
+  margin: 4px 0 0 18px;
+  padding: 0;
+}
+
+.aiw-gcss-diag-group.is-err {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.aiw-gcss-diag-group.is-warn {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.aiw-gcss-diag-group.is-info {
+  border-color: rgba(59, 130, 246, 0.3);
+  background: rgba(59, 130, 246, 0.05);
+}
+
+.aiw-gcss-diag-group.is-ok {
+  border-color: rgba(16, 185, 129, 0.32);
+  background: rgba(16, 185, 129, 0.05);
+}
+
+.aiw-gcss-diag-title {
+  font-weight: 600;
+  color: var(--aiw-text, #1f2328);
+}
+
+.aiw-combo-rules-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.aiw-combo-exec-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: 9px;
+  border: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.09));
+  background: var(--aiw-surface, #f8f9fb);
+}
+
+.aiw-combo-exec-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--aiw-card, #ffffff);
+  border: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.06));
+}
+
+.aiw-combo-exec-name {
+  font-weight: 500;
+  color: var(--aiw-text, #1f2328);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .aiw-st-card.aiw-gcss-entry-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .aiw-gcss-entry-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+/* ===== 第十阶段 10.5：流式组件等待占位与尾随增量正文样式 ===== */
+.aiw-regex-stream-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--aiw-pink-border, rgba(236, 72, 153, 0.35));
+  background: var(--aiw-surface, rgba(248, 250, 252, 0.9));
+  color: var(--aiw-sub, #475569);
+  font-size: 12.5px;
+  line-height: 1.45;
+  user-select: none;
+}
+
+.aiw-regex-stream-waiting .aiw-pulse-dot {
+  flex-shrink: 0;
+}
+
+.aiw-regex-stream-tail {
+  margin-top: 4px;
+}
+
+.aiw-regex-stream-tail > :first-child {
+  margin-top: 0;
+}
+
+.aiw-regex-stream-tail > :last-child {
+  margin-bottom: 0;
+}
+
+/* ===== 第十阶段 10.6.2：知屿/织梦通用基础组件（按钮、层级标签页、展开收起、空状态及宿主控制条） ===== */
+[data-aiw-comp-theme="light"] {
+  --aiw-bg: #ffffff;
+  --aiw-surface: #fbfbfb;
+  --aiw-surface-2: #f4f4f5;
+  --aiw-card: #ffffff;
+  --aiw-border: rgba(0, 0, 0, 0.08);
+  --aiw-border-strong: rgba(0, 0, 0, 0.13);
+  --aiw-text: #1f2328;
+  --aiw-sub: #6b7280;
+  --aiw-hint: #9ca3af;
+  --aiw-pink: #f472b6;
+  --aiw-pink-deep: #ec4899;
+  --aiw-pink-soft: rgba(244, 114, 182, 0.12);
+  --aiw-pink-border: rgba(236, 72, 153, 0.28);
+  color-scheme: light;
+}
+
+[data-aiw-comp-theme="dark"] {
+  --aiw-bg: #0f0f10;
+  --aiw-surface: #171719;
+  --aiw-surface-2: #222326;
+  --aiw-card: #1a1b1e;
+  --aiw-border: rgba(255, 255, 255, 0.09);
+  --aiw-border-strong: rgba(255, 255, 255, 0.16);
+  --aiw-text: #f2f2f3;
+  --aiw-sub: #a2a3a7;
+  --aiw-hint: #6e7076;
+  --aiw-pink: #f472b6;
+  --aiw-pink-deep: #ec4899;
+  --aiw-pink-soft: rgba(244, 114, 182, 0.16);
+  --aiw-pink-border: rgba(244, 114, 182, 0.34);
+  color-scheme: dark;
+}
+
+[data-aiw-comp-accent="coral"] { --aiw-pink: #fb7185; --aiw-pink-deep: #e11d48; --aiw-pink-soft: rgba(244, 63, 94, 0.12); --aiw-pink-border: rgba(225, 29, 72, 0.28); }
+[data-aiw-comp-accent="blue"]  { --aiw-pink: #60a5fa; --aiw-pink-deep: #2563eb; --aiw-pink-soft: rgba(59, 130, 246, 0.12); --aiw-pink-border: rgba(37, 99, 235, 0.28); }
+[data-aiw-comp-accent="green"] { --aiw-pink: #34d399; --aiw-pink-deep: #059669; --aiw-pink-soft: rgba(16, 185, 129, 0.12); --aiw-pink-border: rgba(5, 150, 105, 0.28); }
+[data-aiw-comp-accent="amber"] { --aiw-pink: #fbbf24; --aiw-pink-deep: #d97706; --aiw-pink-soft: rgba(245, 158, 11, 0.13); --aiw-pink-border: rgba(217, 119, 6, 0.28); }
+[data-aiw-comp-accent="ink"]   { --aiw-pink: #52525b; --aiw-pink-deep: #18181b; --aiw-pink-soft: rgba(39, 39, 42, 0.1); --aiw-pink-border: rgba(39, 39, 42, 0.24); }
+
+/* 1. 通用按钮 */
+.aiw-comp-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--aiw-border-strong, rgba(0, 0, 0, 0.12));
+  background: var(--aiw-card, #ffffff);
+  color: var(--aiw-text, #1f2328);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.aiw-comp-btn.is-sm {
+  min-height: 27px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  border-radius: 7px;
+}
+
+.aiw-comp-btn.is-lg {
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 13.5px;
+  border-radius: 10px;
+}
+
+.aiw-comp-btn.is-touch {
+  min-height: 42px;
+}
+
+.aiw-comp-btn:hover:not(:disabled) {
+  border-color: var(--aiw-pink-border, rgba(236, 72, 153, 0.3));
+  color: var(--aiw-pink-deep, #ec4899);
+}
+
+.aiw-comp-btn:focus-visible {
+  outline: 2px solid var(--aiw-pink-border, rgba(236, 72, 153, 0.45));
+  outline-offset: 1px;
+}
+
+.aiw-comp-btn.is-primary {
+  background: var(--aiw-pink-deep, #ec4899);
+  border-color: var(--aiw-pink-deep, #ec4899);
+  color: #ffffff;
+}
+
+.aiw-comp-btn.is-primary:hover:not(:disabled) {
+  opacity: 0.92;
+  color: #ffffff;
+}
+
+.aiw-comp-btn.is-subtle {
+  background: var(--aiw-pink-soft, rgba(244, 114, 182, 0.12));
+  border-color: var(--aiw-pink-border, rgba(236, 72, 153, 0.28));
+  color: var(--aiw-pink-deep, #ec4899);
+}
+
+.aiw-comp-btn.is-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--aiw-sub, #6b7280);
+}
+
+.aiw-comp-btn.is-ghost:hover:not(:disabled) {
+  background: var(--aiw-surface-2, #f4f4f5);
+  color: var(--aiw-text, #1f2328);
+}
+
+.aiw-comp-btn.is-danger {
+  border-color: rgba(239, 68, 68, 0.32);
+  color: #dc2626;
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.aiw-comp-btn.is-active:not(.is-primary) {
+  background: var(--aiw-pink-soft, rgba(244, 114, 182, 0.14));
+  border-color: var(--aiw-pink-border, rgba(236, 72, 153, 0.34));
+  color: var(--aiw-pink-deep, #ec4899);
+  font-weight: 600;
+}
+
+.aiw-comp-btn:disabled,
+.aiw-comp-btn.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.aiw-comp-btn-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--aiw-surface-2, #f4f4f5);
+  color: var(--aiw-sub, #6b7280);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.aiw-comp-btn.is-primary .aiw-comp-btn-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.aiw-comp-btn-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 1.75px solid currentColor;
+  border-top-color: transparent;
+  animation: aiwCompSpin 0.75s linear infinite;
+}
+
+@keyframes aiwCompSpin {
+  to { transform: rotate(360deg); }
+}
+
+/* 2. 通用动态层级标签页（支持单层与主标签+二级筛选） */
+.aiw-comp-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  color: var(--aiw-text, #1f2328);
+}
+
+.aiw-comp-tabs.is-compact {
+  gap: 6px;
+}
+
+.aiw-comp-tablist {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.08));
+  padding-bottom: 1px;
+}
+
+.aiw-comp-tablist::-webkit-scrollbar,
+.aiw-comp-subtablist::-webkit-scrollbar {
+  display: none;
+}
+
+.aiw-comp-tabs.is-segment .aiw-comp-tablist {
+  border-bottom: 0;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--aiw-surface-2, #f4f4f5);
+  border: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.07));
+}
+
+.aiw-comp-tab-btn {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--aiw-sub, #6b7280);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: pointer;
+  border-radius: 7px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.aiw-comp-tabs.is-compact .aiw-comp-tab-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.aiw-comp-tabs.is-underline .aiw-comp-tab-btn.is-active {
+  color: var(--aiw-pink-deep, #ec4899);
+  font-weight: 600;
+}
+
+.aiw-comp-tabs.is-underline .aiw-comp-tab-btn.is-active::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--aiw-pink-deep, #ec4899);
+}
+
+.aiw-comp-tabs.is-segment .aiw-comp-tab-btn.is-active {
+  background: var(--aiw-card, #ffffff);
+  color: var(--aiw-text, #1f2328);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.07);
+}
+
+.aiw-comp-tab-btn:disabled,
+.aiw-comp-subtab-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.aiw-comp-subtablist {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.aiw-comp-subtab-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.08));
+  background: var(--aiw-surface, #fbfbfb);
+  color: var(--aiw-sub, #6b7280);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.aiw-comp-subtab-btn:hover:not(:disabled) {
+  border-color: var(--aiw-border-strong, rgba(0, 0, 0, 0.14));
+  color: var(--aiw-text, #1f2328);
+}
+
+.aiw-comp-subtab-btn.is-active {
+  background: var(--aiw-pink-soft, rgba(244, 114, 182, 0.13));
+  border-color: var(--aiw-pink-border, rgba(236, 72, 153, 0.3));
+  color: var(--aiw-pink-deep, #ec4899);
+  font-weight: 600;
+}
+
+.aiw-comp-tab-count,
+.aiw-comp-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--aiw-surface-2, #f4f4f5);
+  color: var(--aiw-sub, #6b7280);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.aiw-comp-tabpanel {
+  width: 100%;
+  min-width: 0;
+}
+
+.aiw-comp-tabpanel-text {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--aiw-text, #1f2328);
+}
+
+/* 3. 通用折叠展开与列表 */
+.aiw-comp-collapsible {
+  border: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.08));
+  border-radius: 10px;
+  background: var(--aiw-card, #ffffff);
+  color: var(--aiw-text, #1f2328);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.aiw-comp-collapsible.is-open {
+  border-color: var(--aiw-border-strong, rgba(0, 0, 0, 0.13));
+}
+
+.aiw-comp-col-trigger {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--aiw-text, #1f2328);
+  text-align: left;
+  cursor: pointer;
+}
+
+.aiw-comp-collapsible.is-compact .aiw-comp-col-trigger {
+  padding: 8px 10px;
+}
+
+.aiw-comp-col-trigger:hover:not(:disabled) {
+  background: var(--aiw-surface, #fbfbfb);
+}
+
+.aiw-comp-col-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.aiw-comp-col-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aiw-comp-col-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aiw-text, #1f2328);
+  line-height: 1.4;
+}
+
+.aiw-comp-col-summary {
+  font-size: 12px;
+  color: var(--aiw-sub, #6b7280);
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aiw-comp-col-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.aiw-comp-col-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--aiw-surface-2, #f4f4f5);
+  color: var(--aiw-sub, #6b7280);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.aiw-comp-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aiw-hint, #9ca3af);
+  transition: transform 0.18s ease, color 0.15s ease;
+}
+
+.aiw-comp-collapsible.is-open .aiw-comp-chevron {
+  transform: rotate(180deg);
+  color: var(--aiw-pink-deep, #ec4899);
+}
+
+.aiw-comp-col-body {
+  padding: 10px 12px;
+  border-top: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.07));
+  background: var(--aiw-surface, #fbfbfb);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--aiw-text, #1f2328);
+}
+
+.aiw-comp-collapsible.is-compact .aiw-comp-col-body {
+  padding: 8px 10px;
+}
+
+.aiw-comp-col-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.aiw-comp-col-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.aiw-comp-col-list-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 4. 通用空状态 */
+.aiw-comp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 20px 16px;
+  border-radius: 10px;
+  border: 1px dashed var(--aiw-border-strong, rgba(0, 0, 0, 0.11));
+  background: var(--aiw-surface, #fbfbfb);
+  color: var(--aiw-sub, #6b7280);
+  text-align: center;
+}
+
+.aiw-comp-empty.is-compact {
+  padding: 12px 12px;
+  border-radius: 8px;
+}
+
+.aiw-comp-empty-icon {
+  font-size: 15px;
+  color: var(--aiw-hint, #9ca3af);
+  line-height: 1;
+}
+
+.aiw-comp-empty-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--aiw-text, #1f2328);
+}
+
+.aiw-comp-empty-desc {
+  font-size: 12px;
+  color: var(--aiw-sub, #6b7280);
+  line-height: 1.45;
+  max-width: 340px;
+}
+
+/* 5. 正则隔离组件外部宿主受控交互控制条 */
+.aiw-regex-comp-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--aiw-border, rgba(0, 0, 0, 0.07));
+  background: var(--aiw-surface, #fbfbfb);
+}
+
+.aiw-regex-comp-control-btns {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .aiw-comp-btn.is-touch,
+  .aiw-comp-col-trigger {
+    min-height: 42px;
+  }
+  .aiw-regex-comp-controls {
+    padding: 8px 10px;
+  }
+}
+
+
+

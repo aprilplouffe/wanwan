@@ -397,7 +397,8 @@
     generation: 0,
     controllersByMsgId: Object.create(null),
     ruleUnsub: null,
-    flagUnsub: null
+    flagUnsub: null,
+    globalCssUnsub: null
   };
 
   var _dreamRegexStage = {
@@ -406,7 +407,8 @@
     generation: 0,
     controllersByMsgId: Object.create(null),
     ruleUnsub: null,
-    flagUnsub: null
+    flagUnsub: null,
+    globalCssUnsub: null
   };
 
   function getRegexPipelineMod() {
@@ -430,11 +432,67 @@
     return null;
   }
 
+  function getRegexStreamMod() {
+    if (
+      global.AiWorkspaceRegexStream &&
+      typeof global.AiWorkspaceRegexStream.createStreamingRegexController === 'function' &&
+      typeof global.AiWorkspaceRegexStream.updateStreamingSnapshot === 'function' &&
+      typeof global.AiWorkspaceRegexStream.finalizeStreamingPresentation === 'function'
+    ) {
+      return global.AiWorkspaceRegexStream;
+    }
+    return null;
+  }
+
+  function getRegexInteractionMod() {
+    if (
+      global.AiWorkspaceRegexInteraction &&
+      typeof global.AiWorkspaceRegexInteraction.disposeInteractionContext === 'function' &&
+      typeof global.AiWorkspaceRegexInteraction.disposeMessageInstances === 'function'
+    ) {
+      return global.AiWorkspaceRegexInteraction;
+    }
+    return null;
+  }
+
   function isChatRegexEnabled(scope) {
     var renderer = getRegexRendererMod();
     var pipe = getRegexPipelineMod();
     if (!renderer || !pipe) return false;
     return renderer.isScopeRenderEnabled(scope) === true;
+  }
+
+  function replaceSiblingNodesAroundBubble(existingRowEl, existingBubbleEl, nextRowHtml) {
+    if (!existingRowEl || !existingBubbleEl || !nextRowHtml) return false;
+    var wrap = document.createElement('div');
+    wrap.innerHTML = nextRowHtml;
+    var nextRow = wrap.firstElementChild;
+    if (!nextRow) return false;
+    var nextBubble = nextRow.querySelector('.aiw-msg-bubble');
+    if (!nextBubble) return false;
+
+    var curChildren = Array.prototype.slice.call(existingRowEl.childNodes);
+    for (var i = 0; i < curChildren.length; i++) {
+      if (curChildren[i] !== existingBubbleEl) {
+        existingRowEl.removeChild(curChildren[i]);
+      }
+    }
+
+    var beforeBubble = true;
+    var nextChildren = Array.prototype.slice.call(nextRow.childNodes);
+    for (var j = 0; j < nextChildren.length; j++) {
+      var node = nextChildren[j];
+      if (node === nextBubble) {
+        beforeBubble = false;
+        continue;
+      }
+      if (beforeBubble) {
+        existingRowEl.insertBefore(node, existingBubbleEl);
+      } else {
+        existingRowEl.appendChild(node);
+      }
+    }
+    return true;
   }
 
   function findChildByAttr(rootEl, selector, attrName, targetVal) {
@@ -482,10 +540,19 @@
   function clearStageControllersOnly(stageObj) {
     if (!stageObj) return;
     stageObj.generation += 1;
+    var streamMod = getRegexStreamMod();
     var map = stageObj.controllersByMsgId || Object.create(null);
     var keys = Object.keys(map);
     for (var i = 0; i < keys.length; i++) {
       var rec = map[keys[i]];
+      if (rec && rec.streamingController) {
+        if (streamMod && typeof streamMod.disposeStreamingController === 'function') {
+          try { streamMod.disposeStreamingController(rec.streamingController, { disposeRenderer: false }); } catch (_) {}
+        } else if (typeof rec.streamingController.dispose === 'function') {
+          try { rec.streamingController.dispose({ disposeRenderer: false }); } catch (_) {}
+        }
+        rec.streamingController = null;
+      }
       if (rec && rec.controller && typeof rec.controller.disposeMessageRenderer === 'function') {
         try { rec.controller.disposeMessageRenderer(); } catch (_) {}
       }
@@ -495,9 +562,17 @@
 
   function disposeZhiyuRegexStage(opts) {
     clearStageControllersOnly(_zhiyuRegexStage);
+    var streamMod = getRegexStreamMod();
+    if (streamMod && typeof streamMod.disposeStreamingContext === 'function') {
+      try { streamMod.disposeStreamingContext(_zhiyuRegexStage.contextId); } catch (_) {}
+    }
     var pipe = getRegexPipelineMod();
     if (pipe && typeof pipe.disposeMessagePresentationContext === 'function') {
       try { pipe.disposeMessagePresentationContext(_zhiyuRegexStage.contextId); } catch (_) {}
+    }
+    var iMod = getRegexInteractionMod();
+    if (iMod && _zhiyuRegexStage.contextId) {
+      try { iMod.disposeInteractionContext(_zhiyuRegexStage.contextId); } catch (_) {}
     }
     _zhiyuRegexStage.chatId = '';
     if (!opts || !opts.keepSubscriptions) {
@@ -509,14 +584,26 @@
         try { _zhiyuRegexStage.flagUnsub(); } catch (_) {}
         _zhiyuRegexStage.flagUnsub = null;
       }
+      if (typeof _zhiyuRegexStage.globalCssUnsub === 'function') {
+        try { _zhiyuRegexStage.globalCssUnsub(); } catch (_) {}
+        _zhiyuRegexStage.globalCssUnsub = null;
+      }
     }
   }
 
   function disposeDreamRegexStage(opts) {
     clearStageControllersOnly(_dreamRegexStage);
+    var streamMod = getRegexStreamMod();
+    if (streamMod && _dreamRegexStage.contextId && typeof streamMod.disposeStreamingContext === 'function') {
+      try { streamMod.disposeStreamingContext(_dreamRegexStage.contextId); } catch (_) {}
+    }
     var pipe = getRegexPipelineMod();
     if (pipe && _dreamRegexStage.contextId && typeof pipe.disposeMessagePresentationContext === 'function') {
       try { pipe.disposeMessagePresentationContext(_dreamRegexStage.contextId); } catch (_) {}
+    }
+    var iMod = getRegexInteractionMod();
+    if (iMod && _dreamRegexStage.contextId) {
+      try { iMod.disposeInteractionContext(_dreamRegexStage.contextId); } catch (_) {}
     }
     _dreamRegexStage.contextId = '';
     _dreamRegexStage.storyId = '';
@@ -529,18 +616,35 @@
         try { _dreamRegexStage.flagUnsub(); } catch (_) {}
         _dreamRegexStage.flagUnsub = null;
       }
+      if (typeof _dreamRegexStage.globalCssUnsub === 'function') {
+        try { _dreamRegexStage.globalCssUnsub(); } catch (_) {}
+        _dreamRegexStage.globalCssUnsub = null;
+      }
     }
   }
 
   function invalidateZhiyuMessagePresentation(msgId, chatId, deleted) {
     if (!msgId) return;
     var rec = _zhiyuRegexStage.controllersByMsgId[msgId];
+    var streamMod = getRegexStreamMod();
+    if (rec && rec.streamingController) {
+      if (streamMod && typeof streamMod.disposeStreamingController === 'function') {
+        try { streamMod.disposeStreamingController(rec.streamingController, { disposeRenderer: false }); } catch (_) {}
+      } else if (typeof rec.streamingController.dispose === 'function') {
+        try { rec.streamingController.dispose({ disposeRenderer: false }); } catch (_) {}
+      }
+      rec.streamingController = null;
+    }
     if (rec && rec.controller) {
       try {
         if (typeof rec.controller.markStale === 'function') rec.controller.markStale();
         if (typeof rec.controller.disposeMessageRenderer === 'function') rec.controller.disposeMessageRenderer();
       } catch (_) {}
       delete _zhiyuRegexStage.controllersByMsgId[msgId];
+    }
+    var iMod = getRegexInteractionMod();
+    if (iMod) {
+      try { iMod.disposeMessageInstances('zhiyu', String(chatId || ''), String(msgId), _zhiyuRegexStage.contextId); } catch (_) {}
     }
     var pipe = getRegexPipelineMod();
     if (pipe && typeof pipe.invalidateMessagePresentation === 'function') {
@@ -559,12 +663,25 @@
   function invalidateDreamMessagePresentation(msgId, storyId, deleted) {
     if (!msgId) return;
     var rec = _dreamRegexStage.controllersByMsgId[msgId];
+    var streamMod = getRegexStreamMod();
+    if (rec && rec.streamingController) {
+      if (streamMod && typeof streamMod.disposeStreamingController === 'function') {
+        try { streamMod.disposeStreamingController(rec.streamingController, { disposeRenderer: false }); } catch (_) {}
+      } else if (typeof rec.streamingController.dispose === 'function') {
+        try { rec.streamingController.dispose({ disposeRenderer: false }); } catch (_) {}
+      }
+      rec.streamingController = null;
+    }
     if (rec && rec.controller) {
       try {
         if (typeof rec.controller.markStale === 'function') rec.controller.markStale();
         if (typeof rec.controller.disposeMessageRenderer === 'function') rec.controller.disposeMessageRenderer();
       } catch (_) {}
       delete _dreamRegexStage.controllersByMsgId[msgId];
+    }
+    var iMod = getRegexInteractionMod();
+    if (iMod && _dreamRegexStage.contextId) {
+      try { iMod.disposeMessageInstances('dream', String(storyId || ''), String(msgId), _dreamRegexStage.contextId); } catch (_) {}
     }
     var pipe = getRegexPipelineMod();
     if (pipe && _dreamRegexStage.contextId && typeof pipe.invalidateMessagePresentation === 'function') {
@@ -589,6 +706,10 @@
       try { _zhiyuRegexStage.flagUnsub(); } catch (_) {}
       _zhiyuRegexStage.flagUnsub = null;
     }
+    if (typeof _zhiyuRegexStage.globalCssUnsub === 'function') {
+      try { _zhiyuRegexStage.globalCssUnsub(); } catch (_) {}
+      _zhiyuRegexStage.globalCssUnsub = null;
+    }
 
     var svc = S();
     if (svc && typeof svc.onRegexRulesChanged === 'function') {
@@ -601,6 +722,16 @@
       });
     }
 
+    if (svc && typeof svc.onRegexGlobalCssChanged === 'function') {
+      _zhiyuRegexStage.globalCssUnsub = svc.onRegexGlobalCssChanged(function(evt) {
+        if (!evt || evt.scope !== 'zhiyu') return;
+        var curPage = document.getElementById(PAGE_ID);
+        if (!curPage || curPage !== page || !curPage.isConnected) return;
+        if (_state.isStreaming || !isChatRegexEnabled('zhiyu')) return;
+        rebuildZhiyuChatStylesOnly(curPage);
+      });
+    }
+
     var renderer = getRegexRendererMod();
     if (renderer && typeof renderer.onTestFlagsChanged === 'function') {
       _zhiyuRegexStage.flagUnsub = renderer.onTestFlagsChanged(function(evt) {
@@ -610,13 +741,240 @@
         if (evt.enabled) {
           if (!_state.isStreaming) {
             scheduleZhiyuRegexPass(curPage);
+          } else {
+            var activeStreamMsg = (_state.messages || []).find(function(x) { return x && x.streaming === true; });
+            if (activeStreamMsg) updateStreamingBubbleDom(curPage, activeStreamMsg);
           }
         } else {
           disposeZhiyuRegexStage({ keepSubscriptions: true });
-          if (!_state.isStreaming && Array.isArray(_state.messages) && _state.messages.length > 0) {
+          if (_state.isStreaming) {
+            var streamingMsg = (_state.messages || []).find(function(x) { return x && x.streaming === true; });
+            if (streamingMsg) updateStreamingBubbleDom(curPage, streamingMsg);
+          } else if (Array.isArray(_state.messages) && _state.messages.length > 0) {
             updateMainStage(curPage, { preserveScroll: true });
           }
         }
+      });
+    }
+  }
+
+  function rebuildZhiyuChatStylesOnly(page) {
+    if (!page || !page.isConnected) return;
+    if (!isChatRegexEnabled('zhiyu') || _state.isStreaming) return;
+    var pipe = getRegexPipelineMod();
+    var renderer = getRegexRendererMod();
+    if (!pipe || !renderer) return;
+
+    var msgList = page.querySelector('#aiw-message-list');
+    if (!msgList || msgList.hidden || !Array.isArray(_state.messages) || _state.messages.length === 0) {
+      return;
+    }
+
+    var curChatId = String(_state.activeChatId || (_state.activeChat && _state.activeChat.id) || 'draft_chat');
+    if (_zhiyuRegexStage.chatId && _zhiyuRegexStage.chatId !== curChatId) {
+      scheduleZhiyuRegexPass(page);
+      return;
+    }
+
+    var missingList = [];
+    for (var i = _state.messages.length - 1; i >= 0; i--) {
+      var m = _state.messages[i];
+      if (!m || m.role !== 'assistant' || m.streaming === true || typeof m.content !== 'string' || !m.content.length) {
+        continue;
+      }
+      var rowEl = findChildByAttr(msgList, '.aiw-msg-row', 'data-msg-id', m.id);
+      var bubbleEl = rowEl ? rowEl.querySelector('.aiw-msg-bubble') : null;
+      if (!bubbleEl || !bubbleEl.isConnected) continue;
+
+      var adapted = pipe.adaptZhiyuMessage(m, { conversationId: curChatId });
+      if (!adapted || !adapted.supported) continue;
+
+      var rec = _zhiyuRegexStage.controllersByMsgId[m.id];
+      var cachedPres = rec && rec.lastPresentation ? rec.lastPresentation : null;
+      if (!cachedPres && typeof pipe.getLatestPresentation === 'function') {
+        cachedPres = pipe.getLatestPresentation({
+          scope: 'zhiyu',
+          contextId: _zhiyuRegexStage.contextId,
+          conversationId: curChatId,
+          messageId: m.id
+        });
+      }
+
+      if (
+        rec &&
+        rec.controller &&
+        !rec.controller.getState().disposed &&
+        rec.revision === adapted.messageRevision &&
+        cachedPres &&
+        typeof pipe.isPresentationValid === 'function' &&
+        pipe.isPresentationValid(cachedPres) &&
+        cachedPres.messageRevision === adapted.messageRevision
+      ) {
+        rec.lastPresentation = cachedPres;
+        rec.controller.updateContainer(bubbleEl);
+        rec.controller.renderMessagePresentation(cachedPres);
+      } else {
+        missingList.push({ msg: m, bubbleEl: bubbleEl, adapted: adapted });
+      }
+    }
+
+    if (missingList.length > 0) {
+      _zhiyuRegexStage.generation += 1;
+      var passGen = _zhiyuRegexStage.generation;
+      var maxConcurrent = (renderer.RENDER_LIMITS && renderer.RENDER_LIMITS.MAX_CONCURRENT_RENDER_TASKS) || 4;
+      var fallbackJobs = missingList.map(function(item) {
+        return function() {
+          if (passGen !== _zhiyuRegexStage.generation || !isChatRegexEnabled('zhiyu')) return Promise.resolve();
+          var liveMsg = (_state.messages || []).find(function(x) { return x && x.id === item.msg.id; });
+          if (!liveMsg || liveMsg.streaming === true || !item.bubbleEl.isConnected) return Promise.resolve();
+          var rec = _zhiyuRegexStage.controllersByMsgId[liveMsg.id];
+          if (!rec || rec.revision !== item.adapted.messageRevision || (rec.controller && rec.controller.getState().disposed)) {
+            if (rec && rec.controller) { try { rec.controller.disposeMessageRenderer(); } catch (_) {} }
+            rec = {
+              revision: item.adapted.messageRevision,
+              lastPresentation: null,
+              controller: renderer.createMessageRenderController({
+                scope: 'zhiyu',
+                contextId: _zhiyuRegexStage.contextId,
+                conversationId: curChatId,
+                messageId: liveMsg.id,
+                messageRevision: item.adapted.messageRevision,
+                container: item.bubbleEl,
+                rawContent: liveMsg.content,
+                renderFallbackMarkdown: renderMarkdownHtml
+              })
+            };
+            _zhiyuRegexStage.controllersByMsgId[liveMsg.id] = rec;
+          } else {
+            rec.controller.updateContainer(item.bubbleEl);
+          }
+          return pipe.prepareMessagePresentation({
+            scope: 'zhiyu',
+            contextId: _zhiyuRegexStage.contextId,
+            conversationId: curChatId,
+            messageId: liveMsg.id,
+            messageRevision: item.adapted.messageRevision,
+            message: liveMsg
+          }).then(function(presentation) {
+            if (passGen !== _zhiyuRegexStage.generation || !isChatRegexEnabled('zhiyu')) return;
+            if (!rec || !rec.controller || rec.controller.getState().disposed || !item.bubbleEl.isConnected) return;
+            rec.lastPresentation = presentation;
+            rec.controller.renderMessagePresentation(presentation);
+          });
+        };
+      });
+      runBoundedRegexJobs(fallbackJobs, maxConcurrent, function() {
+        return passGen === _zhiyuRegexStage.generation && isChatRegexEnabled('zhiyu');
+      });
+    }
+  }
+
+  function rebuildDreamChatStylesOnly(mainEl, storySession) {
+    if (!mainEl || !mainEl.isConnected || !storySession) return;
+    if (!isChatRegexEnabled('dream') || storySession.isStreaming) return;
+    var pipe = getRegexPipelineMod();
+    var renderer = getRegexRendererMod();
+    if (!pipe || !renderer) return;
+
+    var curStoryId = String(storySession.id || 'draft');
+    var expectedCtxId = 'dream_story_stage_' + curStoryId;
+    if (_dreamRegexStage.contextId && _dreamRegexStage.contextId !== expectedCtxId) {
+      scheduleDreamRegexPass(mainEl, storySession);
+      return;
+    }
+    _dreamRegexStage.storyId = curStoryId;
+    _dreamRegexStage.contextId = expectedCtxId;
+
+    var messages = Array.isArray(storySession.messages) ? storySession.messages : [];
+    var missingList = [];
+    for (var i = messages.length - 1; i >= 0; i--) {
+      var m = messages[i];
+      if (!m || m.role !== 'assistant' || m.streaming === true || typeof m.content !== 'string' || !m.content.length) {
+        continue;
+      }
+      var rowEl = findChildByAttr(mainEl, '.aiw-msg-row', 'data-dream-msg-id', m.id);
+      var bubbleEl = rowEl ? rowEl.querySelector('.aiw-msg-bubble') : null;
+      if (!bubbleEl || !bubbleEl.isConnected) continue;
+
+      var adapted = pipe.adaptDreamMessage(m, { conversationId: curStoryId });
+      if (!adapted || !adapted.supported) continue;
+
+      var rec = _dreamRegexStage.controllersByMsgId[m.id];
+      var cachedPres = rec && rec.lastPresentation ? rec.lastPresentation : null;
+      if (!cachedPres && typeof pipe.getLatestPresentation === 'function') {
+        cachedPres = pipe.getLatestPresentation({
+          scope: 'dream',
+          contextId: expectedCtxId,
+          conversationId: curStoryId,
+          messageId: m.id
+        });
+      }
+
+      if (
+        rec &&
+        rec.controller &&
+        !rec.controller.getState().disposed &&
+        rec.revision === adapted.messageRevision &&
+        cachedPres &&
+        typeof pipe.isPresentationValid === 'function' &&
+        pipe.isPresentationValid(cachedPres) &&
+        cachedPres.messageRevision === adapted.messageRevision
+      ) {
+        rec.lastPresentation = cachedPres;
+        rec.controller.updateContainer(bubbleEl);
+        rec.controller.renderMessagePresentation(cachedPres);
+      } else {
+        missingList.push({ msg: m, bubbleEl: bubbleEl, adapted: adapted });
+      }
+    }
+
+    if (missingList.length > 0) {
+      _dreamRegexStage.generation += 1;
+      var passGen = _dreamRegexStage.generation;
+      var maxConcurrent = (renderer.RENDER_LIMITS && renderer.RENDER_LIMITS.MAX_CONCURRENT_RENDER_TASKS) || 4;
+      var fallbackJobs = missingList.map(function(item) {
+        return function() {
+          if (passGen !== _dreamRegexStage.generation || _activeDreamSession !== storySession || !isChatRegexEnabled('dream')) return Promise.resolve();
+          var liveMsg = (storySession.messages || []).find(function(x) { return x && x.id === item.msg.id; });
+          if (!liveMsg || liveMsg.streaming === true || !item.bubbleEl.isConnected) return Promise.resolve();
+          var rec = _dreamRegexStage.controllersByMsgId[liveMsg.id];
+          if (!rec || rec.revision !== item.adapted.messageRevision || (rec.controller && rec.controller.getState().disposed)) {
+            if (rec && rec.controller) { try { rec.controller.disposeMessageRenderer(); } catch (_) {} }
+            rec = {
+              revision: item.adapted.messageRevision,
+              lastPresentation: null,
+              controller: renderer.createMessageRenderController({
+                scope: 'dream',
+                contextId: expectedCtxId,
+                conversationId: curStoryId,
+                messageId: liveMsg.id,
+                messageRevision: item.adapted.messageRevision,
+                container: item.bubbleEl,
+                rawContent: liveMsg.content,
+                renderFallbackMarkdown: renderMarkdownHtml
+              })
+            };
+            _dreamRegexStage.controllersByMsgId[liveMsg.id] = rec;
+          } else {
+            rec.controller.updateContainer(item.bubbleEl);
+          }
+          return pipe.prepareMessagePresentation({
+            scope: 'dream',
+            contextId: expectedCtxId,
+            conversationId: curStoryId,
+            messageId: liveMsg.id,
+            messageRevision: item.adapted.messageRevision,
+            message: liveMsg
+          }).then(function(presentation) {
+            if (passGen !== _dreamRegexStage.generation || _activeDreamSession !== storySession || !isChatRegexEnabled('dream')) return;
+            if (!rec || !rec.controller || rec.controller.getState().disposed || !item.bubbleEl.isConnected || !mainEl.isConnected) return;
+            rec.lastPresentation = presentation;
+            rec.controller.renderMessagePresentation(presentation);
+          });
+        };
+      });
+      runBoundedRegexJobs(fallbackJobs, maxConcurrent, function() {
+        return passGen === _dreamRegexStage.generation && _activeDreamSession === storySession && isChatRegexEnabled('dream');
       });
     }
   }
@@ -640,6 +998,10 @@
     var curChatId = String(_state.activeChatId || (_state.activeChat && _state.activeChat.id) || 'draft_chat');
     if (_zhiyuRegexStage.chatId && _zhiyuRegexStage.chatId !== curChatId) {
       pipe.cancelConversationPresentations('zhiyu', _zhiyuRegexStage.chatId, _zhiyuRegexStage.contextId);
+      var zIntMod = getRegexInteractionMod();
+      if (zIntMod && typeof zIntMod.disposeConversationInstances === 'function') {
+        try { zIntMod.disposeConversationInstances('zhiyu', _zhiyuRegexStage.chatId, _zhiyuRegexStage.contextId); } catch (_) {}
+      }
       clearStageControllersOnly(_zhiyuRegexStage);
     }
     _zhiyuRegexStage.chatId = curChatId;
@@ -697,6 +1059,7 @@
         if (!rec || (rec.controller && rec.controller.getState().disposed)) {
           rec = {
             revision: adapted.messageRevision,
+            lastPresentation: null,
             controller: renderer.createMessageRenderController({
               scope: 'zhiyu',
               contextId: _zhiyuRegexStage.contextId,
@@ -726,6 +1089,7 @@
           if (!item.bubbleEl.isConnected) return;
           var latestChatId = String(_state.activeChatId || (_state.activeChat && _state.activeChat.id) || 'draft_chat');
           if (latestChatId !== curChatId) return;
+          rec.lastPresentation = presentation;
           rec.controller.renderMessagePresentation(presentation);
         });
       };
@@ -750,6 +1114,10 @@
     var expectedCtxId = 'dream_story_stage_' + curStoryId;
     if (_dreamRegexStage.contextId && _dreamRegexStage.contextId !== expectedCtxId) {
       pipe.disposeMessagePresentationContext(_dreamRegexStage.contextId);
+      var dIntMod = getRegexInteractionMod();
+      if (dIntMod && typeof dIntMod.disposeInteractionContext === 'function') {
+        try { dIntMod.disposeInteractionContext(_dreamRegexStage.contextId); } catch (_) {}
+      }
       clearStageControllersOnly(_dreamRegexStage);
     }
     _dreamRegexStage.storyId = curStoryId;
@@ -815,6 +1183,7 @@
         if (!rec || (rec.controller && rec.controller.getState().disposed)) {
           rec = {
             revision: adapted.messageRevision,
+            lastPresentation: null,
             controller: renderer.createMessageRenderController({
               scope: 'dream',
               contextId: expectedCtxId,
@@ -848,6 +1217,7 @@
           }
           if (!rec || !rec.controller || rec.controller.getState().disposed) return;
           if (!item.bubbleEl.isConnected || !mainEl.isConnected) return;
+          rec.lastPresentation = presentation;
           rec.controller.renderMessagePresentation(presentation);
         });
       };
@@ -1317,6 +1687,19 @@
       } catch (_) {}
       target.abortController = null;
       target.isStreaming = false;
+    }
+    var streamMod = getRegexStreamMod();
+    var map = _dreamRegexStage.controllersByMsgId || Object.create(null);
+    var keys = Object.keys(map);
+    for (var i = 0; i < keys.length; i++) {
+      var rec = map[keys[i]];
+      if (rec && rec.streamingController) {
+        if (streamMod && typeof streamMod.cancelStreamingPresentation === 'function') {
+          try { streamMod.cancelStreamingPresentation(rec.streamingController, { clearWaitingUi: true }); } catch (_) {}
+        } else if (typeof rec.streamingController.cancel === 'function') {
+          try { rec.streamingController.cancel({ clearWaitingUi: true }); } catch (_) {}
+        }
+      }
     }
   }
 
@@ -19925,19 +20308,126 @@
 
     function updateStreamingDreamBubble(msgObj) {
       if (!mainEl || !msgObj || !mainEl.isConnected) return;
+      var distFromBottom = mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight;
+      var streamMod = getRegexStreamMod();
+      var renderer = getRegexRendererMod();
+      var regexActive = isChatRegexEnabled('dream') && !!(streamMod && renderer);
+
       if (!msgObj.streaming) {
-        refreshDreamMessageListDom(false);
+        var curStoryIdFin = String(storySession.id || 'draft');
+        var recFin = _dreamRegexStage.controllersByMsgId[msgObj.id];
+        var rowFin = findChildByAttr(mainEl, '.aiw-msg-row', 'data-dream-msg-id', msgObj.id);
+        var bubbleFin = rowFin ? rowFin.querySelector('.aiw-msg-bubble') : null;
+        if (regexActive && recFin && recFin.streamingController && rowFin && bubbleFin && bubbleFin.isConnected) {
+          var totalFin = storySession.messages.length;
+          var idxFin = storySession.messages.indexOf(msgObj);
+          replaceSiblingNodesAroundBubble(
+            rowFin,
+            bubbleFin,
+            renderDreamMessageItemHtml(msgObj, idxFin >= 0 ? idxFin : (totalFin - 1), totalFin)
+          );
+          applyDreamAppearanceStyles(layer, storySession.appearanceConfig);
+          if (distFromBottom < 120) {
+            mainEl.scrollTop = mainEl.scrollHeight;
+          }
+          var finalRev = 'dream_final_' + (msgObj.editedAt || msgObj.updatedAt || msgObj.createdAt || 0) + '_' + String(msgObj.content || '').length;
+          var ctrlRef = recFin.streamingController;
+          recFin.streamingController = null;
+          recFin.revision = finalRev;
+          streamMod.finalizeStreamingPresentation(ctrlRef, {
+            finalRawContent: String(msgObj.content || ''),
+            interrupted: !!(msgObj.aborted || msgObj.error),
+            aborted: !!msgObj.aborted,
+            error: msgObj.error || null,
+            messageRevision: finalRev
+          }).then(function(finRes) {
+            if (recFin && finRes && finRes.presentation) {
+              recFin.lastPresentation = finRes.presentation;
+            }
+            try { streamMod.disposeStreamingController(ctrlRef, { disposeRenderer: false }); } catch (_) {}
+            var postDist = mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight;
+            if (distFromBottom < 120 || postDist < 120) {
+              mainEl.scrollTop = mainEl.scrollHeight;
+            }
+          });
+          return;
+        }
+        refreshDreamMessageListDom(distFromBottom >= 120);
         return;
       }
-      var rowEl = mainEl.querySelector('[data-dream-msg-id="' + msgObj.id + '"]');
+
+      var rowEl = findChildByAttr(mainEl, '.aiw-msg-row', 'data-dream-msg-id', msgObj.id);
       if (!rowEl) {
         mainEl.innerHTML = renderStoryMessagesHtml();
         applyDreamAppearanceStyles(layer, storySession.appearanceConfig);
-        mainEl.scrollTop = mainEl.scrollHeight;
-        return;
+        if (regexActive && storySession.messages.length > 0) {
+          scheduleDreamRegexPass(mainEl, storySession);
+        }
+        rowEl = findChildByAttr(mainEl, '.aiw-msg-row', 'data-dream-msg-id', msgObj.id);
+        if (!rowEl) {
+          mainEl.scrollTop = mainEl.scrollHeight;
+          return;
+        }
       }
       var bubbleEl = rowEl.querySelector('.aiw-msg-bubble');
       if (bubbleEl) {
+        if (regexActive) {
+          if (!msgObj.content) {
+            bubbleEl.innerHTML = renderSingleDreamMessageInnerHtml(msgObj);
+          } else {
+            var curStoryId = String(storySession.id || 'draft');
+            var expectedCtxId = 'dream_story_stage_' + curStoryId;
+            _dreamRegexStage.storyId = curStoryId;
+            _dreamRegexStage.contextId = expectedCtxId;
+
+            var rec = _dreamRegexStage.controllersByMsgId[msgObj.id];
+            if (!rec || !rec.controller || (rec.controller.getState && rec.controller.getState().disposed)) {
+              rec = {
+                revision: 'stream_' + String(msgObj.id || ''),
+                lastPresentation: null,
+                streamingController: null,
+                controller: renderer.createMessageRenderController({
+                  scope: 'dream',
+                  contextId: expectedCtxId,
+                  conversationId: curStoryId,
+                  messageId: msgObj.id,
+                  container: bubbleEl,
+                  rawContent: String(msgObj.content || ''),
+                  renderFallbackMarkdown: renderMarkdownHtml
+                })
+              };
+              _dreamRegexStage.controllersByMsgId[msgObj.id] = rec;
+            } else {
+              rec.controller.updateContainer(bubbleEl);
+            }
+
+            if (!rec.streamingController || (rec.streamingController.getState && (rec.streamingController.getState().disposed || rec.streamingController.getState().cancelled))) {
+              rec.streamingController = streamMod.createStreamingRegexController({
+                scope: 'dream',
+                contextId: expectedCtxId,
+                conversationId: curStoryId,
+                messageId: msgObj.id,
+                messageRevision: rec.revision,
+                role: 'assistant',
+                messageType: 'text',
+                renderController: rec.controller,
+                ownsRenderController: false,
+                isRenderEnabled: function() { return isChatRegexEnabled('dream'); }
+              });
+            }
+
+            streamMod.updateStreamingSnapshot(rec.streamingController, {
+              fullText: String(msgObj.content || ''),
+              messageRevision: rec.revision
+            });
+          }
+          applyDreamAppearanceStyles(layer, storySession.appearanceConfig);
+          if (distFromBottom < 120) {
+            mainEl.scrollTop = mainEl.scrollHeight;
+          }
+          return;
+        }
+
         bubbleEl.innerHTML = renderSingleDreamMessageInnerHtml(msgObj);
         applyDreamAppearanceStyles(layer, storySession.appearanceConfig);
       }
@@ -21119,6 +21609,15 @@
       });
     }
 
+    if (S() && typeof S().onRegexGlobalCssChanged === 'function') {
+      _dreamRegexStage.globalCssUnsub = S().onRegexGlobalCssChanged(function(evt) {
+        if (!evt || evt.scope !== 'dream') return;
+        if (_activeDreamSession !== storySession || !mainEl || !mainEl.isConnected) return;
+        if (storySession.isStreaming || !isChatRegexEnabled('dream')) return;
+        rebuildDreamChatStylesOnly(mainEl, storySession);
+      });
+    }
+
     var dreamRendererMod = getRegexRendererMod();
     if (dreamRendererMod && typeof dreamRendererMod.onTestFlagsChanged === 'function') {
       _dreamRegexStage.flagUnsub = dreamRendererMod.onTestFlagsChanged(function(evt) {
@@ -21127,12 +21626,18 @@
         if (evt.enabled) {
           if (!storySession.isStreaming) {
             scheduleDreamRegexPass(mainEl, storySession);
+          } else {
+            var activeDreamMsg = (storySession.messages || []).find(function(x) { return x && x.streaming === true; });
+            if (activeDreamMsg) updateStreamingDreamBubble(activeDreamMsg);
           }
         } else {
           disposeDreamRegexStage({ keepSubscriptions: true });
           _dreamRegexStage.storyId = String(storySession.id || 'draft');
           _dreamRegexStage.contextId = 'dream_story_stage_' + _dreamRegexStage.storyId;
-          if (!storySession.isStreaming) {
+          if (storySession.isStreaming) {
+            var streamingDreamMsg = (storySession.messages || []).find(function(x) { return x && x.streaming === true; });
+            if (streamingDreamMsg) updateStreamingDreamBubble(streamingDreamMsg);
+          } else {
             refreshDreamMessageListDom(true);
           }
         }
@@ -23211,6 +23716,7 @@
     _state.activeChat = newBranch;
     _state.messages = Array.isArray(newBranch.messages) ? newBranch.messages.slice() : [];
     _state.quotedMessage = null;
+    disposeZhiyuRegexStage({ keepSubscriptions: true });
     syncQuoteBarUI(page);
     await reloadChatList(page);
     await refreshEffectiveApi();
@@ -24029,11 +24535,68 @@
     } else if (existingToolWrap) {
       existingToolWrap.remove();
     }
+
+    var scrollEl = page.querySelector('#aiw-main-scroll');
+    var distFromBottom = scrollEl ? (scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight) : 0;
+
     var bubble = row.querySelector('.aiw-msg-bubble');
+    var streamMod = getRegexStreamMod();
+    var renderer = getRegexRendererMod();
+    var useRegexStream = !!(msg.streaming && isChatRegexEnabled('zhiyu') && streamMod && renderer);
+
     if (bubble) {
-      bubble.innerHTML = msg.content
-        ? renderMarkdownHtml(msg.content)
-        : '<div class="aiw-streaming-placeholder"><span class="aiw-pulse-dot"></span><span>正在思考并生成回答...</span></div>';
+      if (useRegexStream) {
+        if (!msg.content) {
+          bubble.innerHTML = '<div class="aiw-streaming-placeholder"><span class="aiw-pulse-dot"></span><span>正在思考并生成回答...</span></div>';
+        } else {
+          var curChatId = String(_state.activeChatId || (_state.activeChat && _state.activeChat.id) || 'draft_chat');
+          _zhiyuRegexStage.chatId = curChatId;
+          var rec = _zhiyuRegexStage.controllersByMsgId[msg.id];
+          if (!rec || !rec.controller || (rec.controller.getState && rec.controller.getState().disposed)) {
+            rec = {
+              revision: 'stream_' + String(msg.id || ''),
+              lastPresentation: null,
+              streamingController: null,
+              controller: renderer.createMessageRenderController({
+                scope: 'zhiyu',
+                contextId: _zhiyuRegexStage.contextId,
+                conversationId: curChatId,
+                messageId: msg.id,
+                container: bubble,
+                rawContent: String(msg.content || ''),
+                renderFallbackMarkdown: renderMarkdownHtml
+              })
+            };
+            _zhiyuRegexStage.controllersByMsgId[msg.id] = rec;
+          } else {
+            rec.controller.updateContainer(bubble);
+          }
+
+          if (!rec.streamingController || (rec.streamingController.getState && (rec.streamingController.getState().disposed || rec.streamingController.getState().cancelled))) {
+            rec.streamingController = streamMod.createStreamingRegexController({
+              scope: 'zhiyu',
+              contextId: _zhiyuRegexStage.contextId,
+              conversationId: curChatId,
+              messageId: msg.id,
+              messageRevision: rec.revision,
+              role: 'assistant',
+              messageType: 'text',
+              renderController: rec.controller,
+              ownsRenderController: false,
+              isRenderEnabled: function() { return isChatRegexEnabled('zhiyu'); }
+            });
+          }
+
+          streamMod.updateStreamingSnapshot(rec.streamingController, {
+            fullText: String(msg.content || ''),
+            messageRevision: rec.revision
+          });
+        }
+      } else {
+        bubble.innerHTML = msg.content
+          ? renderMarkdownHtml(msg.content)
+          : '<div class="aiw-streaming-placeholder"><span class="aiw-pulse-dot"></span><span>正在思考并生成回答...</span></div>';
+      }
     }
     var statusEl = row.querySelector('.aiw-msg-status');
     if (msg.content && !statusEl) {
@@ -24043,13 +24606,65 @@
       row.appendChild(st);
     }
 
-    var scrollEl = page.querySelector('#aiw-main-scroll');
     if (scrollEl) {
-      var distFromBottom = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
       if (distFromBottom < 120) {
         scrollEl.scrollTop = scrollEl.scrollHeight;
       }
     }
+  }
+
+  function finishZhiyuStreamingDom(page, assistantMsg, turnChatId) {
+    var streamMod = getRegexStreamMod();
+    var activeChatIdNow = String(_state.activeChatId || (_state.activeChat && _state.activeChat.id) || 'draft_chat');
+    if (!isChatRegexEnabled('zhiyu') || !streamMod || !page || !assistantMsg || activeChatIdNow !== String(turnChatId || 'draft_chat')) {
+      updateMainStage(page);
+      return;
+    }
+
+    var msgList = page.querySelector('#aiw-message-list');
+    var rowEl = msgList ? findChildByAttr(msgList, '.aiw-msg-row', 'data-msg-id', assistantMsg.id) : null;
+    var bubbleEl = rowEl ? rowEl.querySelector('.aiw-msg-bubble') : null;
+    var rec = _zhiyuRegexStage.controllersByMsgId[assistantMsg.id];
+
+    if (!rowEl || !bubbleEl || !bubbleEl.isConnected || !rec || !rec.streamingController) {
+      updateMainStage(page);
+      return;
+    }
+
+    var scrollEl = page.querySelector('#aiw-main-scroll');
+    var distFromBottom = scrollEl ? (scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight) : 0;
+
+    var totalCount = _state.messages.length;
+    var msgIdx = _state.messages.indexOf(assistantMsg);
+    replaceSiblingNodesAroundBubble(
+      rowEl,
+      bubbleEl,
+      renderMessageItemHtml(assistantMsg, msgIdx >= 0 ? msgIdx : (totalCount - 1), totalCount)
+    );
+    if (scrollEl && distFromBottom < 120) {
+      scrollEl.scrollTop = scrollEl.scrollHeight;
+    }
+
+    var nextRev = 'zhiyu_final_' + (assistantMsg.editedAt || assistantMsg.updatedAt || assistantMsg.createdAt || 0) + '_' + String(assistantMsg.content || '').length;
+    var streamCtrlRef = rec.streamingController;
+    rec.streamingController = null;
+    rec.revision = nextRev;
+
+    streamMod.finalizeStreamingPresentation(streamCtrlRef, {
+      finalRawContent: String(assistantMsg.content || ''),
+      interrupted: !!(assistantMsg.aborted || assistantMsg.error),
+      aborted: !!assistantMsg.aborted,
+      error: assistantMsg.error || null,
+      messageRevision: nextRev
+    }).then(function(finRes) {
+      if (rec && finRes && finRes.presentation) {
+        rec.lastPresentation = finRes.presentation;
+      }
+      try { streamMod.disposeStreamingController(streamCtrlRef, { disposeRenderer: false }); } catch (_) {}
+      if (scrollEl && (distFromBottom < 120 || (scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight) < 120)) {
+        scrollEl.scrollTop = scrollEl.scrollHeight;
+      }
+    });
   }
 
   function syncComposerPlaceholder(page) {
@@ -25901,7 +26516,7 @@
       _state.isStreaming = false;
       _state.abortController = null;
       syncComposerButtons(page);
-      updateMainStage(page);
+      finishZhiyuStreamingDom(page, assistantMsg, turnChatId || 'draft_chat');
       await persistCurrentChatMessages();
     }
 

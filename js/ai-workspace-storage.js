@@ -6139,24 +6139,238 @@
     }
   }
 
-  var regexApiService = {
-    listRegexRules: listRegexRules,
-    getRegexRule: getRegexRule,
-    createRegexRule: createRegexRule,
-    updateRegexRule: updateRegexRule,
-    deleteRegexRule: deleteRegexRule,
-    setRegexRuleEnabled: setRegexRuleEnabled,
-    setRegexRuleVisibility: setRegexRuleVisibility,
-    reorderRegexRules: reorderRegexRules,
-    validateRegexPattern: validateRegexPattern,
-    getRegexRuleEpoch: getRegexRuleEpoch,
-    onRegexRulesChanged: onRegexRulesChanged,
-    offRegexRulesChanged: offRegexRulesChanged
+  // ===== 第 10.4 阶段：业务级全局 CSS 持久化、版本追踪与事件通知（按 zhiyu/dream 严格隔离） =====
+  var MAX_REGEX_GLOBAL_CSS_LEN = 32768;
+  var _regexGlobalCssRevisions = {
+    zhiyu: 0,
+    dream: 0
   };
-  global.AiWorkspaceRegex = regexApiService;
-  global.validateRegexPattern = validateRegexPattern;
+  var _regexGlobalCssMemoryCache = {
+    zhiyu: null,
+    dream: null
+  };
+  var _regexGlobalCssChangedListeners = [];
 
-  global.AiWorkspaceStorage = {
+  function getRegexGlobalCssKey(scope) {
+    return 'aiw_regex_global_css_' + validateScope(scope);
+  }
+
+  function normalizeRegexGlobalCssRecord(raw, cleanScope) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var revNum = Number(src.revision);
+    var revVal = (Number.isFinite(revNum) && revNum >= 0) ? Math.floor(revNum) : 0;
+    var cssStr = typeof src.css === 'string' ? src.css : '';
+    var createdAtVal = (typeof src.createdAt === 'string' && src.createdAt.length > 10) ? src.createdAt : null;
+    var updatedAtVal = (typeof src.updatedAt === 'string' && src.updatedAt.length > 10) ? src.updatedAt : null;
+    return {
+      schemaVersion: 1,
+      scope: cleanScope,
+      enabled: src.enabled === true,
+      css: cssStr,
+      revision: revVal,
+      createdAt: createdAtVal,
+      updatedAt: updatedAtVal
+    };
+  }
+
+  function syncGlobalCssCacheAndRevision(cleanScope, record) {
+    if (!record) return;
+    _regexGlobalCssMemoryCache[cleanScope] = deepClone(record);
+    var recRev = Number(record.revision) || 0;
+    if (recRev > (Number(_regexGlobalCssRevisions[cleanScope]) || 0)) {
+      _regexGlobalCssRevisions[cleanScope] = recRev;
+    }
+  }
+
+  function getRegexGlobalCssSync(scope) {
+    var cleanScope = validateScope(scope);
+    if (_regexGlobalCssMemoryCache[cleanScope]) {
+      return deepClone(_regexGlobalCssMemoryCache[cleanScope]);
+    }
+    var key = getRegexGlobalCssKey(cleanScope);
+    var cache = readLocalCache();
+    if (cache && cache[key] !== undefined) {
+      var norm = normalizeRegexGlobalCssRecord(cache[key], cleanScope);
+      syncGlobalCssCacheAndRevision(cleanScope, norm);
+      return deepClone(norm);
+    }
+    return normalizeRegexGlobalCssRecord(null, cleanScope);
+  }
+
+  function getRegexGlobalCssRevision(scope) {
+    var cleanScope = validateScope(scope);
+    var mem = _regexGlobalCssMemoryCache[cleanScope];
+    if (!mem) {
+      getRegexGlobalCssSync(cleanScope);
+    }
+    return Number(_regexGlobalCssRevisions[cleanScope]) || 0;
+  }
+
+  function onRegexGlobalCssChanged(listener) {
+    if (typeof listener !== 'function') {
+      return function() {};
+    }
+    if (_regexGlobalCssChangedListeners.indexOf(listener) === -1) {
+      _regexGlobalCssChangedListeners.push(listener);
+    }
+    return function unsubscribe() {
+      offRegexGlobalCssChanged(listener);
+    };
+  }
+
+  function offRegexGlobalCssChanged(listener) {
+    var idx = _regexGlobalCssChangedListeners.indexOf(listener);
+    if (idx !== -1) {
+      _regexGlobalCssChangedListeners.splice(idx, 1);
+    }
+  }
+
+  function emitRegexGlobalCssChanged(cleanScope, reason, affectsRender, extra) {
+    var nextRev = Math.max(
+      Number(_regexGlobalCssRevisions[cleanScope]) || 0,
+      Number(extra && extra.revision) || 0
+    );
+    _regexGlobalCssRevisions[cleanScope] = nextRev;
+    var payload = Object.freeze(Object.assign({
+      scope: cleanScope,
+      reason: String(reason || 'update'),
+      affectsRender: !!affectsRender,
+      revision: nextRev,
+      enabled: !!(extra && extra.enabled),
+      timestamp: Date.now()
+    }, extra && typeof extra === 'object' ? extra : {}));
+
+    var snapshot = _regexGlobalCssChangedListeners.slice();
+    for (var i = 0; i < snapshot.length; i++) {
+      try {
+        snapshot[i](payload);
+      } catch (cbErr) {
+        console.warn('[AiWorkspaceStorage] global css change listener error:', cbErr);
+      }
+    }
+  }
+
+  async function getRegexGlobalCss(scope) {
+    var cleanScope = validateScope(scope);
+    var key = getRegexGlobalCssKey(cleanScope);
+    var raw = await dbGetConfig(key);
+    var norm = normalizeRegexGlobalCssRecord(raw, cleanScope);
+    syncGlobalCssCacheAndRevision(cleanScope, norm);
+    return deepClone(norm);
+  }
+
+  function validateGlobalCssForPersistence(cssText, requireValid, requireNonEmpty) {
+    var str = typeof cssText === 'string' ? cssText : '';
+    if (str.length > MAX_REGEX_GLOBAL_CSS_LEN) {
+      var lenErr = new Error('全局 CSS 长度 (' + str.length + ' 字符) 超过安全上限 (' + MAX_REGEX_GLOBAL_CSS_LEN + ' 字符)');
+      lenErr.code = 'GLOBAL_CSS_TOO_LONG';
+      throw lenErr;
+    }
+    if (requireNonEmpty && !str.trim()) {
+      var emptyErr = new Error('启用全局 CSS 前请先填写有效的 CSS 样式内容');
+      emptyErr.code = 'GLOBAL_CSS_EMPTY';
+      throw emptyErr;
+    }
+    if (!requireValid || !str.trim()) return null;
+    var previewApi = global.AiWorkspaceRegexPreview;
+    if (previewApi && typeof previewApi.inspectGlobalCss === 'function') {
+      var inspection = previewApi.inspectGlobalCss(str);
+      if (!inspection.valid) {
+        var firstErr = (inspection.blockingErrors && inspection.blockingErrors[0]) || '全局 CSS 语法或结构不合法，无法保存';
+        var synErr = new Error(firstErr);
+        synErr.code = inspection.overLimit ? 'GLOBAL_CSS_OVER_LIMIT' : 'GLOBAL_CSS_INVALID_SYNTAX';
+        synErr.inspection = inspection;
+        throw synErr;
+      }
+      return inspection;
+    }
+    return null;
+  }
+
+  async function saveRegexGlobalCss(scope, data) {
+    var cleanScope = validateScope(scope);
+    var src = data && typeof data === 'object' ? data : {};
+    var prev = await getRegexGlobalCss(cleanScope);
+    var hasCssField = Object.prototype.hasOwnProperty.call(src, 'css');
+    if (hasCssField && src.css != null && typeof src.css !== 'string') {
+      var typeErr = new Error('全局 CSS 内容必须为字符串');
+      typeErr.code = 'INVALID_CSS_TYPE';
+      throw typeErr;
+    }
+    var nextCss = hasCssField ? (src.css == null ? '' : String(src.css)) : prev.css;
+    var nextEnabled = Object.prototype.hasOwnProperty.call(src, 'enabled')
+      ? (src.enabled === true)
+      : prev.enabled;
+
+    // 当保存新 CSS 或启用样式时，严格执行语法/结构/预算校验（仅停用受损历史样式时允许安全放行）
+    var shouldValidate = hasCssField || nextEnabled;
+    if (shouldValidate) {
+      validateGlobalCssForPersistence(nextCss, true, nextEnabled);
+    }
+
+    var nowIso = new Date().toISOString();
+    var baseRev = Math.max(Number(prev.revision) || 0, Number(_regexGlobalCssRevisions[cleanScope]) || 0);
+    var nextRev = baseRev + 1;
+    var nextRecord = {
+      schemaVersion: 1,
+      scope: cleanScope,
+      enabled: nextEnabled,
+      css: nextCss,
+      revision: nextRev,
+      createdAt: prev.createdAt || nowIso,
+      updatedAt: nowIso
+    };
+
+    var key = getRegexGlobalCssKey(cleanScope);
+    await dbPutConfig(key, nextRecord);
+    syncGlobalCssCacheAndRevision(cleanScope, nextRecord);
+
+    var affectsRender = (prev.enabled !== nextRecord.enabled) || (nextRecord.enabled && prev.css !== nextRecord.css);
+    var reason = 'update';
+    if (prev.enabled !== nextRecord.enabled) {
+      reason = nextRecord.enabled ? 'enable' : 'disable';
+    }
+    emitRegexGlobalCssChanged(cleanScope, reason, affectsRender, {
+      revision: nextRev,
+      enabled: nextRecord.enabled
+    });
+    return deepClone(nextRecord);
+  }
+
+  async function setRegexGlobalCssEnabled(scope, enabled) {
+    var cleanScope = validateScope(scope);
+    var nextEnabled = enabled === true;
+    var prev = await getRegexGlobalCss(cleanScope);
+    if (nextEnabled) {
+      validateGlobalCssForPersistence(prev.css, true, true);
+    }
+    var nowIso = new Date().toISOString();
+    var baseRev = Math.max(Number(prev.revision) || 0, Number(_regexGlobalCssRevisions[cleanScope]) || 0);
+    var nextRev = baseRev + 1;
+    var nextRecord = {
+      schemaVersion: 1,
+      scope: cleanScope,
+      enabled: nextEnabled,
+      css: prev.css,
+      revision: nextRev,
+      createdAt: prev.createdAt || nowIso,
+      updatedAt: nowIso
+    };
+
+    var key = getRegexGlobalCssKey(cleanScope);
+    await dbPutConfig(key, nextRecord);
+    syncGlobalCssCacheAndRevision(cleanScope, nextRecord);
+
+    var affectsRender = prev.enabled !== nextRecord.enabled;
+    emitRegexGlobalCssChanged(cleanScope, nextEnabled ? 'enable' : 'disable', affectsRender, {
+      revision: nextRev,
+      enabled: nextRecord.enabled
+    });
+    return deepClone(nextRecord);
+  }
+
+  var regexApiService = {
+    MAX_REGEX_GLOBAL_CSS_LEN: MAX_REGEX_GLOBAL_CSS_LEN,
     listRegexRules: listRegexRules,
     getRegexRule: getRegexRule,
     createRegexRule: createRegexRule,
@@ -6169,6 +6383,38 @@
     getRegexRuleEpoch: getRegexRuleEpoch,
     onRegexRulesChanged: onRegexRulesChanged,
     offRegexRulesChanged: offRegexRulesChanged,
+    getRegexGlobalCss: getRegexGlobalCss,
+    getRegexGlobalCssSync: getRegexGlobalCssSync,
+    saveRegexGlobalCss: saveRegexGlobalCss,
+    setRegexGlobalCssEnabled: setRegexGlobalCssEnabled,
+    getRegexGlobalCssRevision: getRegexGlobalCssRevision,
+    onRegexGlobalCssChanged: onRegexGlobalCssChanged,
+    offRegexGlobalCssChanged: offRegexGlobalCssChanged
+  };
+  global.AiWorkspaceRegex = regexApiService;
+  global.validateRegexPattern = validateRegexPattern;
+
+  global.AiWorkspaceStorage = {
+    MAX_REGEX_GLOBAL_CSS_LEN: MAX_REGEX_GLOBAL_CSS_LEN,
+    listRegexRules: listRegexRules,
+    getRegexRule: getRegexRule,
+    createRegexRule: createRegexRule,
+    updateRegexRule: updateRegexRule,
+    deleteRegexRule: deleteRegexRule,
+    setRegexRuleEnabled: setRegexRuleEnabled,
+    setRegexRuleVisibility: setRegexRuleVisibility,
+    reorderRegexRules: reorderRegexRules,
+    validateRegexPattern: validateRegexPattern,
+    getRegexRuleEpoch: getRegexRuleEpoch,
+    onRegexRulesChanged: onRegexRulesChanged,
+    offRegexRulesChanged: offRegexRulesChanged,
+    getRegexGlobalCss: getRegexGlobalCss,
+    getRegexGlobalCssSync: getRegexGlobalCssSync,
+    saveRegexGlobalCss: saveRegexGlobalCss,
+    setRegexGlobalCssEnabled: setRegexGlobalCssEnabled,
+    getRegexGlobalCssRevision: getRegexGlobalCssRevision,
+    onRegexGlobalCssChanged: onRegexGlobalCssChanged,
+    offRegexGlobalCssChanged: offRegexGlobalCssChanged,
     KEYS: KEYS,
     ACCENT_PRESETS: ACCENT_PRESETS,
     MEMORY_CATEGORIES: MEMORY_CATEGORIES,

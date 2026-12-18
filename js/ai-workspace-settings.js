@@ -11480,11 +11480,16 @@
     var initialPreviewMode = (previewApi && typeof previewApi.getRecommendedPreviewMode === 'function')
       ? previewApi.getRecommendedPreviewMode({ mode: currentMode, category: currentCategory })
       : 'text';
+    var initialGlobalCssRec = (global.AiWorkspaceStorage && typeof global.AiWorkspaceStorage.getRegexGlobalCssSync === 'function')
+      ? global.AiWorkspaceStorage.getRegexGlobalCssSync(cleanScope)
+      : null;
     var previewState = {
       mode: initialPreviewMode,
       userChangedMode: false,
       themeMode: 'follow',
-      expanded: false
+      expanded: false,
+      applyGlobalCss: initialGlobalCssRec ? !!initialGlobalCssRec.enabled : false,
+      userChangedApplyGlobalCss: false
     };
     var previewController = (previewApi && typeof previewApi.createPreviewController === 'function')
       ? previewApi.createPreviewController({
@@ -11494,6 +11499,7 @@
           initialThemeMode: previewState.themeMode
         })
       : null;
+    var editorGlobalCssUnsub = null;
 
     function cancelActiveTestRun() {
       if (testState.activeRequestId && global.AiWorkspaceRegexTest && typeof global.AiWorkspaceRegexTest.cancelRegexTest === 'function') {
@@ -11506,6 +11512,10 @@
     }
 
     function destroyPreviewResources() {
+      if (typeof editorGlobalCssUnsub === 'function') {
+        try { editorGlobalCssUnsub(); } catch (_) {}
+        editorGlobalCssUnsub = null;
+      }
       if (previewController && typeof previewController.destroy === 'function') {
         previewController.destroy();
       }
@@ -11956,12 +11966,17 @@
               '</div>' +
 
               '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                '<label class="aiw-regex-chk-inline" data-re="preview-global-css-wrap" title="仅控制当前预览是否叠加当前业务的全局 CSS，不修改已保存的全局 CSS 开关配置">' +
+                  '<input type="checkbox" data-re="preview-apply-global-css"' + (previewState.applyGlobalCss ? ' checked' : '') + '>' +
+                  '<span>应用全局 CSS</span>' +
+                '</label>' +
                 '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="preview-refresh-btn" style="padding:4px 9px;font-size:11.5px;"><i class="fa-solid fa-rotate-right"></i> 刷新预览</button>' +
                 '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="preview-clear-btn" style="padding:4px 9px;font-size:11.5px;"><i class="fa-regular fa-trash-can"></i> 清空预览</button>' +
                 '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="preview-expand-btn" style="padding:4px 9px;font-size:11.5px;margin-left:auto;">展开预览</button>' +
               '</div>' +
 
               '<div data-re="preview-stale-banner" class="aiw-regex-warn-banner" style="display:none;">制作内容已修改，请重新测试以更新预览。</div>' +
+              '<div data-re="preview-partial-hint" class="aiw-regex-info-banner" style="display:none;"></div>' +
               '<div data-re="preview-warnings" style="display:none;flex-direction:column;gap:4px;"></div>' +
 
               '<div data-re="preview-host" class="aiw-regex-preview-host">' +
@@ -12162,6 +12177,7 @@
       var warningsBox = q('preview-warnings');
       var hostEl = q('preview-host');
       var expandBtn = q('preview-expand-btn');
+      var applyGlobalChk = q('preview-apply-global-css');
 
       qAll('[data-preview-mode]').forEach(function(btn) {
         var m = btn.getAttribute('data-preview-mode');
@@ -12171,6 +12187,10 @@
         var t = btn.getAttribute('data-preview-theme');
         btn.classList.toggle('is-active', t === previewState.themeMode);
       });
+
+      if (applyGlobalChk) {
+        applyGlobalChk.checked = !!previewState.applyGlobalCss;
+      }
 
       if (hostEl) {
         hostEl.classList.toggle('is-expanded', !!previewState.expanded);
@@ -12219,6 +12239,7 @@
         containerEl: q('preview-host'),
         previewMode: previewState.mode,
         themeMode: previewState.themeMode,
+        applyGlobalCss: !!previewState.applyGlobalCss,
         testResult: testState.result,
         testStatus: testState.status,
         isStale: testState.isStale,
@@ -12644,6 +12665,18 @@
           outputBox.style.color = 'var(--aiw-text)';
         }
       }
+
+      var partialHintEl = q('preview-partial-hint');
+      if (partialHintEl) {
+        var partialInfo = detectPartialHtmlFragmentHint(res && res.ok ? res.output : '');
+        if (partialInfo.isPartial) {
+          partialHintEl.style.display = 'block';
+          partialHintEl.textContent = partialInfo.message;
+        } else {
+          partialHintEl.style.display = 'none';
+          partialHintEl.textContent = '';
+        }
+      }
     }
 
     // Track cursor positions across all replacement textareas
@@ -12763,6 +12796,47 @@
         previewState.expanded = !previewState.expanded;
         syncPreviewControlUi();
       };
+    }
+
+    var applyGlobalCssChk = q('preview-apply-global-css');
+    if (applyGlobalCssChk) {
+      applyGlobalCssChk.onchange = function() {
+        previewState.userChangedApplyGlobalCss = true;
+        previewState.applyGlobalCss = !!applyGlobalCssChk.checked;
+        if (testState.result && testState.result.ok) {
+          renderEffectPreviewNow();
+        } else {
+          syncPreviewControlUi();
+        }
+      };
+    }
+
+    if (global.AiWorkspaceStorage && typeof global.AiWorkspaceStorage.getRegexGlobalCss === 'function') {
+      global.AiWorkspaceStorage.getRegexGlobalCss(cleanScope).then(function(rec) {
+        if (!modal.isConnected) return;
+        if (!previewState.userChangedApplyGlobalCss && rec) {
+          previewState.applyGlobalCss = !!rec.enabled;
+          if (testState.result && testState.result.ok) {
+            renderEffectPreviewNow();
+          } else {
+            syncPreviewControlUi();
+          }
+        }
+      }).catch(function() {});
+    }
+
+    if (global.AiWorkspaceStorage && typeof global.AiWorkspaceStorage.onRegexGlobalCssChanged === 'function') {
+      editorGlobalCssUnsub = global.AiWorkspaceStorage.onRegexGlobalCssChanged(function(evt) {
+        if (!evt || evt.scope !== cleanScope || !modal.isConnected) return;
+        if (!previewState.userChangedApplyGlobalCss) {
+          previewState.applyGlobalCss = !!evt.enabled;
+        }
+        if (testState.result && testState.result.ok) {
+          renderEffectPreviewNow();
+        } else {
+          syncPreviewControlUi();
+        }
+      });
     }
 
     var testMatchesToggle = q('test-matches-toggle');
@@ -13503,6 +13577,936 @@
     global.AiWorkspaceRegex.openSharedRegexEditor = openSharedRegexEditor;
   }
 
+  function detectPartialHtmlFragmentHint(outputText) {
+    var src = String(outputText == null ? '' : outputText);
+    if (!src || src.indexOf('<') === -1) {
+      return { isPartial: false, message: '' };
+    }
+    var stripped = src
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '');
+    var voidMap = { area: 1, base: 1, br: 1, col: 1, embed: 1, hr: 1, img: 1, input: 1, link: 1, meta: 1, param: 1, source: 1, track: 1, wbr: 1 };
+    var stack = [];
+    var hasMismatch = false;
+    var tagRe = /<(\/)?([a-zA-Z][a-zA-Z0-9-]*)(?:\s[^>]*)?(\/?)>/g;
+    var m;
+    var seenAnyTag = false;
+    while ((m = tagRe.exec(stripped)) !== null) {
+      var isClose = m[1] === '/';
+      var tag = String(m[2] || '').toLowerCase();
+      var selfClosing = m[3] === '/';
+      if (!tag) continue;
+      seenAnyTag = true;
+      if (voidMap[tag] || (!isClose && selfClosing)) continue;
+      if (!isClose) {
+        stack.push(tag);
+      } else {
+        if (stack.length > 0 && stack[stack.length - 1] === tag) {
+          stack.pop();
+        } else {
+          hasMismatch = true;
+          break;
+        }
+      }
+    }
+    if (seenAnyTag && (hasMismatch || stack.length > 0)) {
+      return {
+        isPartial: true,
+        message: '提示：当前替换结果包含局部起始/闭合 HTML 标签片段（多规则模块化组合中的外框、子块或收尾片段属正常现象）；若需验证完整拼接组件，可保存规则后使用列表顶部的「组合测试」。'
+      };
+    }
+    return { isPartial: false, message: '' };
+  }
+
+  function openGlobalCssEditorModal(opts) {
+    var options = opts && typeof opts === 'object' ? opts : {};
+    var cleanScope = String(options.scope || '').trim();
+    if (cleanScope !== 'zhiyu' && cleanScope !== 'dream') {
+      notifyToast('缺少明确的业务作用域，无法打开全局 CSS 编辑器');
+      return null;
+    }
+    var scopeLabel = cleanScope === 'dream' ? '织梦' : '知屿';
+    var storage = global.AiWorkspaceStorage;
+    var previewApi = global.AiWorkspaceRegexPreview;
+    var maxCssLen = (storage && Number(storage.MAX_REGEX_GLOBAL_CSS_LEN)) || 32768;
+    var maxCssRules = (previewApi && previewApi.PREVIEW_LIMITS && Number(previewApi.PREVIEW_LIMITS.MAX_CSS_RULES)) || 400;
+
+    var initialRec = (storage && typeof storage.getRegexGlobalCssSync === 'function')
+      ? storage.getRegexGlobalCssSync(cleanScope)
+      : { scope: cleanScope, enabled: false, css: '', updatedAt: '' };
+
+    var draftState = {
+      enabled: !!(initialRec && initialRec.enabled),
+      css: initialRec && typeof initialRec.css === 'string' ? initialRec.css : '',
+      updatedAt: (initialRec && initialRec.updatedAt) || '',
+      dirty: false,
+      saving: false,
+      closed: false,
+      saveError: ''
+    };
+
+    var uid = ++_regexEditorInstanceSeq;
+    var textareaId = 'aiw-gcss-textarea-' + cleanScope + '-' + uid;
+    var bodyHtml =
+      '<div class="aiw-gcss-editor-wrap" data-gcss="root">' +
+        '<div class="aiw-regex-import-banner">' +
+          '<strong>作用域隔离说明：</strong>当前编辑的是「<strong>' + escapeHtml(scopeLabel) + '</strong>」专属全局 CSS，与另一业务完全隔离；仅注入当前业务受控渲染的组件隔离沙箱，不会影响主界面样式，也不会随单条/批量正则 JSON 导出。' +
+        '</div>' +
+
+        '<div class="aiw-gcss-head-row">' +
+          '<label class="aiw-gcss-toggle-label">' +
+            '<label class="aiw-switch" style="margin:0;">' +
+              '<input type="checkbox" data-gcss="enabled"' + (draftState.enabled ? ' checked' : '') + '>' +
+              '<span class="aiw-switch-track"></span>' +
+            '</label>' +
+            '<span>启用「' + escapeHtml(scopeLabel) + '」全局 CSS</span>' +
+            '<span class="aiw-regex-import-tag' + (draftState.enabled ? ' is-ok' : '') + '" data-gcss="enabled-tag">' + (draftState.enabled ? '已启用' : '已停用') + '</span>' +
+          '</label>' +
+          '<span class="aiw-regex-hint" data-gcss="updated-at">' + (draftState.updatedAt ? ('上次保存：' + escapeHtml(draftState.updatedAt.slice(0, 19).replace('T', ' '))) : '尚未保存过样式') + '</span>' +
+        '</div>' +
+
+        '<div class="aiw-gcss-ta-toolbar">' +
+          '<label class="aiw-regex-label" style="margin-bottom:0;" for="' + textareaId + '">CSS 样式代码（支持普通类名、后代、状态伪类、CSS 变量、@media / @keyframes）</label>' +
+          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+            '<span class="aiw-regex-hint" data-gcss="counter">0 / ' + maxCssLen + '</span>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-gcss="copy" style="padding:3px 8px;font-size:11px;"><i class="fa-regular fa-copy"></i> 复制当前 CSS</button>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-gcss="paste" style="padding:3px 8px;font-size:11px;"><i class="fa-regular fa-paste"></i> 从剪贴板粘贴</button>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-gcss="clear" style="padding:3px 8px;font-size:11px;">清空</button>' +
+          '</div>' +
+        '</div>' +
+
+        '<textarea id="' + textareaId + '" data-gcss="textarea" class="aiw-field-textarea aiw-mono-ta aiw-gcss-textarea" rows="12" spellcheck="false" placeholder="例如：\n.phone-shell {\n  border-radius: 16px;\n  border: 1px solid rgba(255,255,255,0.14);\n  padding: 12px;\n}">' + escapeHtml(draftState.css) + '</textarea>' +
+
+        '<div data-gcss="save-error" class="aiw-regex-import-banner is-danger" style="display:none;"></div>' +
+
+        '<div class="aiw-gcss-diag-panel" data-gcss="diag-panel"></div>' +
+      '</div>';
+
+    var footerHtml =
+      '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-gcss="cancel">取消</button>' +
+      '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-gcss="save">保存全局 CSS</button>';
+
+    var modal = openRegexSharedModal({
+      title: '全局 CSS · ' + scopeLabel,
+      bodyHtml: bodyHtml,
+      footerHtml: footerHtml,
+      extraModalClass: 'aiw-regex-global-css-modal',
+      onClose: function() {
+        draftState.closed = true;
+      }
+    });
+    if (!modal) return null;
+
+    var q = function(role) {
+      return modal.querySelector('[data-gcss="' + role + '"]');
+    };
+
+    var enabledChk = q('enabled');
+    var enabledTag = q('enabled-tag');
+    var updatedAtEl = q('updated-at');
+    var taEl = q('textarea');
+    var counterEl = q('counter');
+    var diagPanel = q('diag-panel');
+    var saveErrEl = q('save-error');
+    var saveBtn = q('save');
+    var cancelBtn = q('cancel');
+    var copyBtn = q('copy');
+    var pasteBtn = q('paste');
+    var clearBtn = q('clear');
+
+    function inspectDraft() {
+      var raw = taEl ? String(taEl.value || '') : draftState.css;
+      draftState.css = raw;
+      draftState.enabled = enabledChk ? !!enabledChk.checked : draftState.enabled;
+
+      if (previewApi && typeof previewApi.inspectGlobalCss === 'function') {
+        return previewApi.inspectGlobalCss(raw);
+      }
+      var len = raw.length;
+      return {
+        valid: len <= maxCssLen,
+        overLimit: len > maxCssLen,
+        empty: !raw.trim(),
+        rawLength: len,
+        sanitizedLength: raw.trim().length,
+        ruleCount: 0,
+        sanitizedCss: raw.trim(),
+        blockingErrors: len > maxCssLen ? ['全局 CSS 超过最大长度上限 ' + maxCssLen + ' 字符'] : [],
+        securityWarnings: [],
+        unsupportedFeatures: [],
+        warnings: []
+      };
+    }
+
+    function renderDiagnostics() {
+      var ins = inspectDraft();
+      if (enabledTag) {
+        enabledTag.textContent = draftState.enabled ? '已启用' : '已停用';
+        enabledTag.className = 'aiw-regex-import-tag' + (draftState.enabled ? ' is-ok' : '');
+      }
+      if (counterEl) {
+        counterEl.textContent = ins.rawLength + ' / ' + maxCssLen;
+        counterEl.style.color = ins.overLimit ? '#dc2626' : 'var(--aiw-hint)';
+      }
+
+      if (saveErrEl) {
+        if (draftState.saveError) {
+          saveErrEl.style.display = 'block';
+          saveErrEl.textContent = draftState.saveError;
+        } else {
+          saveErrEl.style.display = 'none';
+          saveErrEl.textContent = '';
+        }
+      }
+
+      if (!diagPanel) return ins;
+
+      var statusCls = 'is-ok';
+      var statusText = '语法校验通过（可保存）';
+      if (ins.blockingErrors.length > 0 || ins.overLimit) {
+        statusCls = 'is-err';
+        statusText = '存在语法错误或超出上限（将阻止保存并完整保留原输入）';
+      } else if (draftState.enabled && ins.empty) {
+        statusCls = 'is-warn';
+        statusText = '当前样式为空：启用状态需先填写有效 CSS（停用状态下可保存为空）';
+      } else if (ins.empty) {
+        statusCls = 'is-neutral';
+        statusText = '当前尚未输入样式内容';
+      } else if (ins.securityWarnings.length > 0 || ins.unsupportedFeatures.length > 0) {
+        statusCls = 'is-warn';
+        statusText = '存在安全拦截或不受支持语法（可保存，渲染时将自动过滤或降级）';
+      }
+
+      var groupsHtml = '';
+      if (ins.blockingErrors.length > 0) {
+        groupsHtml +=
+          '<div class="aiw-gcss-diag-group is-err">' +
+            '<div class="aiw-gcss-diag-title">阻止保存的错误 (' + ins.blockingErrors.length + ')</div>' +
+            '<ul>' + ins.blockingErrors.map(function(e) { return '<li>' + escapeHtml(e) + '</li>'; }).join('') + '</ul>' +
+          '</div>';
+      }
+      if (ins.securityWarnings.length > 0) {
+        groupsHtml +=
+          '<div class="aiw-gcss-diag-group is-warn">' +
+            '<div class="aiw-gcss-diag-title">安全限制与拦截 (' + ins.securityWarnings.length + ')</div>' +
+            '<ul>' + ins.securityWarnings.map(function(w) { return '<li>' + escapeHtml(w) + '</li>'; }).join('') + '</ul>' +
+          '</div>';
+      }
+      if (ins.unsupportedFeatures.length > 0) {
+        groupsHtml +=
+          '<div class="aiw-gcss-diag-group is-info">' +
+            '<div class="aiw-gcss-diag-title">不支持或已降级语法 (' + ins.unsupportedFeatures.length + ')</div>' +
+            '<ul>' + ins.unsupportedFeatures.map(function(u) { return '<li>' + escapeHtml(u) + '</li>'; }).join('') + '</ul>' +
+          '</div>';
+      }
+      if (!groupsHtml && !ins.empty) {
+        groupsHtml =
+          '<div class="aiw-gcss-diag-group is-ok">' +
+            '<div class="aiw-gcss-diag-title">可用样式摘要</div>' +
+            '<div style="font-size:12px;">全部样式声明均已通过安全净化校验：共 ' + ins.ruleCount + ' 条规则（净化后 ' + ins.sanitizedLength + ' 字符），将与单组件局部样式共享 ' + maxCssLen + ' 字符 / ' + maxCssRules + ' 条规则联合上限。</div>' +
+          '</div>';
+      }
+
+      diagPanel.innerHTML =
+        '<div class="aiw-gcss-diag-head">' +
+          '<span class="aiw-regex-import-tag ' + statusCls + '">' + escapeHtml(statusText) + '</span>' +
+          '<span class="aiw-regex-hint">生效规则：' + ins.ruleCount + ' / ' + maxCssRules + ' 条 · 净化后 ' + ins.sanitizedLength + ' 字符</span>' +
+        '</div>' +
+        groupsHtml;
+
+      return ins;
+    }
+
+    if (taEl) {
+      taEl.addEventListener('input', function() {
+        draftState.dirty = true;
+        draftState.saveError = '';
+        renderDiagnostics();
+      });
+    }
+    if (enabledChk) {
+      enabledChk.onchange = function() {
+        draftState.dirty = true;
+        draftState.saveError = '';
+        renderDiagnostics();
+      };
+    }
+
+    if (copyBtn) {
+      copyBtn.onclick = function() {
+        var text = taEl ? taEl.value : draftState.css;
+        copyTextSafely(text);
+      };
+    }
+
+    if (pasteBtn) {
+      pasteBtn.onclick = async function() {
+        if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+          notifyToast('当前浏览器不支持读取剪贴板，请在文本框中手动粘贴');
+          if (taEl) taEl.focus();
+          return;
+        }
+        try {
+          var clip = await navigator.clipboard.readText();
+          if (draftState.closed || !taEl) return;
+          if (!clip) {
+            notifyToast('剪贴板中暂无文本内容');
+            return;
+          }
+          taEl.value = String(clip);
+          draftState.dirty = true;
+          draftState.saveError = '';
+          renderDiagnostics();
+          notifyToast('已从剪贴板粘贴 CSS');
+        } catch (_) {
+          notifyToast('未获得剪贴板读取权限，请在文本框中手动粘贴');
+        }
+      };
+    }
+
+    if (clearBtn) {
+      clearBtn.onclick = function() {
+        if (taEl) {
+          taEl.value = '';
+          draftState.css = '';
+          draftState.dirty = true;
+          draftState.saveError = '';
+          renderDiagnostics();
+        }
+      };
+    }
+
+    if (cancelBtn) {
+      cancelBtn.onclick = function() {
+        if (draftState.saving) return;
+        closeRegexSharedModal(modal);
+      };
+    }
+
+    if (saveBtn) {
+      saveBtn.onclick = async function() {
+        if (draftState.saving || draftState.closed) return;
+        var ins = renderDiagnostics();
+        if (ins.blockingErrors.length > 0 || ins.overLimit) {
+          draftState.saveError = ins.blockingErrors[0] || ('全局 CSS 超出安全上限，无法保存');
+          renderDiagnostics();
+          notifyToast(draftState.saveError);
+          if (taEl) taEl.focus();
+          return;
+        }
+        if (draftState.enabled && ins.empty) {
+          draftState.saveError = '启用全局 CSS 前请先填写有效的 CSS 样式内容';
+          renderDiagnostics();
+          notifyToast(draftState.saveError);
+          if (taEl) taEl.focus();
+          return;
+        }
+        if (!storage || typeof storage.saveRegexGlobalCss !== 'function') {
+          draftState.saveError = '存储服务未就绪';
+          renderDiagnostics();
+          return;
+        }
+
+        draftState.saving = true;
+        draftState.saveError = '';
+        saveBtn.disabled = true;
+        saveBtn.style.opacity = '0.6';
+        saveBtn.textContent = '保存中...';
+
+        try {
+          var saved = await storage.saveRegexGlobalCss(cleanScope, {
+            enabled: draftState.enabled,
+            css: taEl ? taEl.value : draftState.css
+          });
+          if (draftState.closed) return;
+          closeRegexSharedModal(modal);
+          notifyToast(saved && saved.enabled ? ('已保存并启用「' + scopeLabel + '」全局 CSS') : ('已保存「' + scopeLabel + '」全局 CSS（当前停用）'));
+          if (typeof options.onSaved === 'function') {
+            try { await options.onSaved(saved); } catch (_) {}
+          }
+        } catch (err) {
+          draftState.saving = false;
+          if (draftState.closed) return;
+          saveBtn.disabled = false;
+          saveBtn.style.opacity = '1';
+          saveBtn.textContent = '保存全局 CSS';
+          draftState.saveError = (err && err.message) || '保存全局 CSS 失败';
+          renderDiagnostics();
+          notifyToast(draftState.saveError);
+        }
+      };
+    }
+
+    renderDiagnostics();
+
+    if (storage && typeof storage.getRegexGlobalCss === 'function') {
+      storage.getRegexGlobalCss(cleanScope).then(function(rec) {
+        if (draftState.closed || !modal.isConnected || draftState.dirty || !rec) return;
+        draftState.enabled = !!rec.enabled;
+        draftState.css = typeof rec.css === 'string' ? rec.css : '';
+        draftState.updatedAt = rec.updatedAt || '';
+        if (enabledChk) enabledChk.checked = draftState.enabled;
+        if (taEl) taEl.value = draftState.css;
+        if (updatedAtEl) {
+          updatedAtEl.textContent = draftState.updatedAt
+            ? ('上次保存：' + draftState.updatedAt.slice(0, 19).replace('T', ' '))
+            : '尚未保存过样式';
+        }
+        renderDiagnostics();
+      }).catch(function() {});
+    }
+
+    return modal;
+  }
+  global.openGlobalCssEditorModal = openGlobalCssEditorModal;
+
+  function openCombinedRegexTestModal(opts) {
+    var options = opts && typeof opts === 'object' ? opts : {};
+    var cleanScope = String(options.scope || '').trim();
+    if (cleanScope !== 'zhiyu' && cleanScope !== 'dream') {
+      notifyToast('缺少明确的业务作用域，无法打开组合测试');
+      return null;
+    }
+    var scopeLabel = cleanScope === 'dream' ? '织梦' : '知屿';
+    var storage = global.AiWorkspaceStorage;
+    var engine = global.AiWorkspaceRegexEngine;
+    var previewApi = global.AiWorkspaceRegexPreview;
+    var initialGlobalCss = (storage && typeof storage.getRegexGlobalCssSync === 'function')
+      ? storage.getRegexGlobalCssSync(cleanScope)
+      : { enabled: false };
+
+    var uid = ++_regexEditorInstanceSeq;
+    var inputId = 'aiw-combo-input-' + cleanScope + '-' + uid;
+    var previewController = (previewApi && typeof previewApi.createPreviewController === 'function')
+      ? previewApi.createPreviewController({
+          scope: cleanScope,
+          instanceId: 'combo_' + uid,
+          initialMode: 'html',
+          initialThemeMode: 'follow'
+        })
+      : null;
+
+    var state = {
+      rules: [],
+      enabledRules: [],
+      loadingRules: true,
+      status: 'idle',
+      activeRequestId: null,
+      latestSeq: 0,
+      isStale: false,
+      result: null,
+      previewMode: 'html',
+      themeMode: 'follow',
+      expanded: false,
+      applyGlobalCss: !!(initialGlobalCss && initialGlobalCss.enabled),
+      userChangedApplyGlobalCss: false,
+      closed: false,
+      globalCssUnsub: null
+    };
+
+    function cancelComboRun() {
+      if (state.activeRequestId && engine && typeof engine.cancelRegexExecution === 'function') {
+        try { engine.cancelRegexExecution(state.activeRequestId); } catch (_) {}
+      }
+      state.activeRequestId = null;
+      if (state.status === 'running') {
+        state.status = 'idle';
+      }
+    }
+
+    var bodyHtml =
+      '<div class="aiw-regex-combo-wrap" data-combo="root">' +
+        '<div class="aiw-regex-import-banner">' +
+          '<strong>只读模拟说明：</strong>当前按「<strong>' + escapeHtml(scopeLabel) + '</strong>」列表顺序串联执行所有已启用规则，仅用于调试多条正则及全局 CSS 的组合组件效果，不会修改正则规则、全局 CSS、聊天记录或记忆数据。' +
+        '</div>' +
+
+        '<div class="aiw-regex-section-card">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+            '<div style="font-size:13px;font-weight:600;color:var(--aiw-text);" data-combo="rules-summary">正在读取当前业务已启用规则...</div>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-combo="reload-rules" style="padding:3px 9px;font-size:11.5px;"><i class="fa-solid fa-rotate"></i> 刷新规则顺序</button>' +
+          '</div>' +
+          '<div data-combo="rules-chips" class="aiw-combo-rules-list"></div>' +
+        '</div>' +
+
+        '<div>' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;">' +
+            '<label class="aiw-regex-label" style="margin-bottom:0;" for="' + inputId + '">组合测试输入文本</label>' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<span data-combo="len-counter" class="aiw-regex-hint">0 / 102400</span>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-combo="clear-input" style="padding:3px 8px;font-size:11px;">清空输入</button>' +
+            '</div>' +
+          '</div>' +
+          '<textarea id="' + inputId + '" data-combo="input" class="aiw-field-textarea aiw-mono-ta" rows="5" placeholder="输入包含多条标签或 Markdown 的完整样例文本，按规则顺序依次串联替换后统一预览效果..."></textarea>' +
+        '</div>' +
+
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-combo="run"><i class="fa-solid fa-play"></i> 运行组合测试</button>' +
+          '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-combo="cancel" style="display:none;">取消测试</button>' +
+        '</div>' +
+
+        '<div data-combo="status" class="aiw-regex-test-status is-idle">输入测试文本后点击「运行组合测试」，将在隔离 Worker 中按顺序执行全部已启用规则。</div>' +
+        '<div data-combo="stale-banner" class="aiw-regex-warn-banner" style="display:none;">测试输入或规则配置已变更，下方仍显示上一次组合测试结果，请重新运行。</div>' +
+
+        '<div data-combo="rule-summary-wrap" style="display:none;">' +
+          '<label class="aiw-regex-label">逐规则执行摘要</label>' +
+          '<div data-combo="rule-summary" class="aiw-combo-exec-summary"></div>' +
+        '</div>' +
+
+        '<div>' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;">' +
+            '<label class="aiw-regex-label" style="margin-bottom:0;">最终替换文本输出</label>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-combo="copy-output" style="padding:3px 8px;font-size:11px;"><i class="fa-regular fa-copy"></i> 复制结果</button>' +
+          '</div>' +
+          '<div data-combo="output" class="aiw-regex-code-box" style="min-height:52px;color:var(--aiw-hint);">尚未运行组合测试</div>' +
+        '</div>' +
+
+        '<div class="aiw-regex-preview-panel" data-combo="preview-panel">' +
+          '<div class="aiw-regex-preview-head">' +
+            '<div style="font-size:13.5px;font-weight:600;color:var(--aiw-text);"><i class="fa-solid fa-eye" style="margin-right:6px;color:var(--aiw-pink-deep);"></i>组合效果隔离预览</div>' +
+            '<span data-combo="pv-status-label" class="aiw-regex-preview-status is-idle">尚未测试</span>' +
+          '</div>' +
+          '<div class="aiw-regex-preview-toolbar">' +
+            '<div class="aiw-regex-seg" role="group" aria-label="组合预览模式">' +
+              '<button type="button" class="aiw-regex-seg-btn is-active" data-combo-pv-mode="html">HTML 预览</button>' +
+              '<button type="button" class="aiw-regex-seg-btn" data-combo-pv-mode="text">纯文本预览</button>' +
+            '</div>' +
+            '<div class="aiw-regex-seg" role="group" aria-label="组合预览主题">' +
+              '<button type="button" class="aiw-regex-seg-btn is-active" data-combo-pv-theme="follow">跟随应用</button>' +
+              '<button type="button" class="aiw-regex-seg-btn" data-combo-pv-theme="light">浅色</button>' +
+              '<button type="button" class="aiw-regex-seg-btn" data-combo-pv-theme="dark">深色</button>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+            '<label class="aiw-regex-chk-inline" title="切换预览是否应用当前业务的全局 CSS，不重新执行正则且不修改已保存开关">' +
+              '<input type="checkbox" data-combo="apply-global-css"' + (state.applyGlobalCss ? ' checked' : '') + '>' +
+              '<span>应用全局 CSS</span>' +
+            '</label>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-combo="pv-clear" style="padding:4px 9px;font-size:11.5px;"><i class="fa-regular fa-trash-can"></i> 清空预览</button>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-combo="pv-expand" style="padding:4px 9px;font-size:11.5px;margin-left:auto;">展开预览</button>' +
+          '</div>' +
+          '<div data-combo="partial-hint" class="aiw-regex-info-banner" style="display:none;"></div>' +
+          '<div data-combo="pv-warnings" style="display:none;flex-direction:column;gap:4px;"></div>' +
+          '<div data-combo="pv-host" class="aiw-regex-preview-host">' +
+            '<div class="aiw-regex-preview-empty">暂无组合预览结果，请先在上方点击「运行组合测试」。</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    var footerHtml =
+      '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-combo="close">关闭</button>';
+
+    var modal = openRegexSharedModal({
+      title: '多规则组合测试 · ' + scopeLabel,
+      bodyHtml: bodyHtml,
+      footerHtml: footerHtml,
+      extraModalClass: 'aiw-regex-combo-modal',
+      onClose: function() {
+        state.closed = true;
+        cancelComboRun();
+        if (typeof state.globalCssUnsub === 'function') {
+          try { state.globalCssUnsub(); } catch (_) {}
+          state.globalCssUnsub = null;
+        }
+        if (previewController && typeof previewController.destroy === 'function') {
+          previewController.destroy();
+        }
+      }
+    });
+    if (!modal) return null;
+
+    var q = function(role) { return modal.querySelector('[data-combo="' + role + '"]'); };
+    var qAll = function(sel) { return modal.querySelectorAll(sel); };
+
+    function renderRulesSummary() {
+      var sumEl = q('rules-summary');
+      var chipsEl = q('rules-chips');
+      if (!sumEl || !chipsEl) return;
+      if (state.loadingRules) {
+        sumEl.textContent = '正在加载「' + scopeLabel + '」正则规则...';
+        chipsEl.innerHTML = '';
+        return;
+      }
+      var total = state.rules.length;
+      var en = state.enabledRules.length;
+      sumEl.textContent = '已启用 ' + en + ' 条规则（共 ' + total + ' 条，按当前顺序串联执行）';
+      if (en === 0) {
+        chipsEl.innerHTML = '<div class="aiw-regex-hint">当前业务暂无已启用的正则规则；点击「运行组合测试」将按无匹配原样返回输入文本。</div>';
+      } else {
+        chipsEl.innerHTML = state.enabledRules.map(function(r, idx) {
+          return '<span class="aiw-regex-import-tag" title="/' + escapeHtml(r.pattern) + '/' + escapeHtml(r.flags || 'g') + '">' +
+            (idx + 1) + '. ' + escapeHtml(r.name || '未命名规则') +
+          '</span>';
+        }).join('');
+      }
+    }
+
+    async function loadScopeRules() {
+      state.loadingRules = true;
+      renderRulesSummary();
+      try {
+        var list = (storage && typeof storage.listRegexRules === 'function')
+          ? await storage.listRegexRules(cleanScope)
+          : [];
+        if (state.closed) return;
+        state.rules = Array.isArray(list) ? list : [];
+        state.enabledRules = state.rules.filter(function(r) { return r && r.enabled === true; });
+      } catch (_) {
+        if (state.closed) return;
+        state.rules = [];
+        state.enabledRules = [];
+      } finally {
+        state.loadingRules = false;
+        if (!state.closed) renderRulesSummary();
+      }
+    }
+
+    function renderComboPreview() {
+      var hostEl = q('pv-host');
+      var statusEl = q('pv-status-label');
+      var warningsEl = q('pv-warnings');
+      var expandBtn = q('pv-expand');
+      var applyChk = q('apply-global-css');
+
+      qAll('[data-combo-pv-mode]').forEach(function(btn) {
+        btn.classList.toggle('is-active', btn.getAttribute('data-combo-pv-mode') === state.previewMode);
+      });
+      qAll('[data-combo-pv-theme]').forEach(function(btn) {
+        btn.classList.toggle('is-active', btn.getAttribute('data-combo-pv-theme') === state.themeMode);
+      });
+      if (applyChk) applyChk.checked = !!state.applyGlobalCss;
+      if (hostEl) hostEl.classList.toggle('is-expanded', !!state.expanded);
+      if (expandBtn) expandBtn.textContent = state.expanded ? '收起高度' : '展开预览';
+
+      if (!previewController || typeof previewController.render !== 'function') return;
+      var syntheticResult = null;
+      if (state.result && state.result.ok) {
+        syntheticResult = {
+          ok: true,
+          status: 'success',
+          output: state.result.output != null ? state.result.output : '',
+          matchCount: state.result.totalMatches || 0
+        };
+      } else if (state.result) {
+        syntheticResult = state.result;
+      }
+
+      var pvState = previewController.render({
+        containerEl: hostEl,
+        previewMode: state.previewMode,
+        themeMode: state.themeMode,
+        applyGlobalCss: !!state.applyGlobalCss,
+        testResult: syntheticResult,
+        testStatus: state.status === 'running' ? 'running' : (syntheticResult && syntheticResult.ok ? 'success' : state.status),
+        isStale: state.isStale,
+        testSeq: state.latestSeq
+      });
+
+      if (statusEl && pvState) {
+        statusEl.textContent = pvState.statusLabel || '尚未测试';
+        statusEl.className = 'aiw-regex-preview-status is-' + (pvState.status || 'idle');
+      }
+      if (warningsEl) {
+        var list = (pvState && Array.isArray(pvState.warnings)) ? pvState.warnings : [];
+        if (list.length > 0) {
+          warningsEl.style.display = 'flex';
+          warningsEl.innerHTML = list.map(function(w) {
+            return '<div class="aiw-regex-warn-banner">' + escapeHtml(w) + '</div>';
+          }).join('');
+        } else {
+          warningsEl.style.display = 'none';
+          warningsEl.innerHTML = '';
+        }
+      }
+    }
+
+    function renderComboResultUi() {
+      var statusBox = q('status');
+      var staleBanner = q('stale-banner');
+      var runBtn = q('run');
+      var cancelBtn = q('cancel');
+      var ruleSummaryWrap = q('rule-summary-wrap');
+      var ruleSummaryEl = q('rule-summary');
+      var outputBox = q('output');
+      var partialHintEl = q('partial-hint');
+
+      var isRunning = state.status === 'running';
+      if (runBtn) {
+        runBtn.disabled = isRunning;
+        runBtn.innerHTML = isRunning
+          ? '<i class="fa-solid fa-spinner fa-spin"></i> 组合执行中...'
+          : '<i class="fa-solid fa-play"></i> 运行组合测试';
+      }
+      if (cancelBtn) cancelBtn.style.display = isRunning ? 'inline-flex' : 'none';
+      if (staleBanner) staleBanner.style.display = (state.isStale && state.result) ? 'block' : 'none';
+      if (!statusBox) return;
+
+      if (state.status === 'idle' && !state.result) {
+        statusBox.className = 'aiw-regex-test-status is-idle';
+        statusBox.textContent = '输入测试文本后点击「运行组合测试」，将在隔离 Worker 中按顺序执行全部已启用规则。';
+        if (ruleSummaryWrap) ruleSummaryWrap.style.display = 'none';
+        return;
+      }
+      if (isRunning) {
+        statusBox.className = 'aiw-regex-test-status is-running';
+        statusBox.textContent = '正在隔离 Worker 中依次执行 ' + state.enabledRules.length + ' 条已启用规则...';
+        return;
+      }
+
+      var r = state.result;
+      if (!r || r.status === 'cancelled') {
+        statusBox.className = 'aiw-regex-test-status is-idle';
+        statusBox.textContent = '组合测试已取消';
+        return;
+      }
+
+      if (!r.ok || r.status === 'error' || r.status === 'timeout') {
+        statusBox.className = 'aiw-regex-test-status ' + (r.status === 'timeout' ? 'is-timeout' : 'is-error');
+        statusBox.textContent = (r.error && r.error.message) || '组合测试执行失败';
+        if (outputBox) {
+          outputBox.textContent = r.output != null ? String(r.output) : '';
+          outputBox.style.color = 'var(--aiw-hint)';
+        }
+      } else {
+        var sum = r.summary && typeof r.summary === 'object' ? r.summary : {};
+        var dList = Array.isArray(r.diagnostics) ? r.diagnostics : [];
+        var totalMatchesCount = dList.reduce(function(acc, item) {
+          return acc + (Number(item && item.matchCount) || 0);
+        }, 0);
+        var isPart = r.status === 'partial_success';
+        statusBox.className = 'aiw-regex-test-status ' + (isPart ? 'is-empty' : 'is-success');
+        statusBox.textContent =
+          (isPart ? '部分规则跳过或失败：' : '组合执行完成：') +
+          '执行 ' + (sum.attemptedRules != null ? sum.attemptedRules : dList.length) + ' 条 · 命中规则 ' + (sum.matchedRules || 0) + ' 条' +
+          (sum.failedRules ? (' · 异常跳过 ' + sum.failedRules + ' 条') : '') +
+          ' · 共替换 ' + totalMatchesCount + ' 处 · 耗时 ' + (sum.durationMs || 0) + ' ms';
+        if (outputBox) {
+          if (r.output === '') {
+            outputBox.textContent = '(替换结果为空字符串)';
+            outputBox.style.color = 'var(--aiw-hint)';
+          } else {
+            outputBox.textContent = r.output;
+            outputBox.style.color = 'var(--aiw-text)';
+          }
+        }
+      }
+
+      if (ruleSummaryWrap && ruleSummaryEl) {
+        var rList = Array.isArray(r.diagnostics) ? r.diagnostics : [];
+        if (rList.length > 0) {
+          ruleSummaryWrap.style.display = 'block';
+          ruleSummaryEl.innerHTML = rList.map(function(rr, idx) {
+            var badgeCls = rr.status === 'failed' || rr.status === 'timeout'
+              ? 'is-err'
+              : (rr.matched ? 'is-ok' : '');
+            var statusLbl = rr.status === 'failed' || rr.status === 'timeout'
+              ? ('失败跳过：' + (rr.errorMessage || rr.status))
+              : (rr.status === 'skipped'
+                ? '停用/跳过'
+                : (rr.matched ? ('命中 ' + rr.matchCount + ' 处') : '未命中'));
+            return (
+              '<div class="aiw-combo-exec-item">' +
+                '<span class="aiw-combo-exec-name">' + (idx + 1) + '. ' + escapeHtml(rr.name || rr.ruleId || '未命名') + '</span>' +
+                '<span class="aiw-regex-import-tag ' + badgeCls + '">' + escapeHtml(statusLbl) + '</span>' +
+              '</div>'
+            );
+          }).join('');
+        } else {
+          ruleSummaryWrap.style.display = 'none';
+        }
+      }
+
+      if (partialHintEl) {
+        var pInfo = detectPartialHtmlFragmentHint(r && r.ok ? r.output : '');
+        if (pInfo.isPartial) {
+          partialHintEl.style.display = 'block';
+          partialHintEl.textContent = pInfo.message;
+        } else {
+          partialHintEl.style.display = 'none';
+          partialHintEl.textContent = '';
+        }
+      }
+    }
+
+    var inputEl = q('input');
+    var lenCounter = q('len-counter');
+    if (inputEl) {
+      inputEl.addEventListener('input', function() {
+        var len = (inputEl.value || '').length;
+        if (lenCounter) {
+          lenCounter.textContent = len + ' / 102400';
+          lenCounter.style.color = len > 102400 ? '#dc2626' : 'var(--aiw-hint)';
+        }
+        if (state.result) {
+          state.isStale = true;
+          renderComboResultUi();
+          renderComboPreview();
+        }
+      });
+    }
+
+    var clearInputBtn = q('clear-input');
+    if (clearInputBtn) {
+      clearInputBtn.onclick = function() {
+        if (inputEl) inputEl.value = '';
+        if (lenCounter) {
+          lenCounter.textContent = '0 / 102400';
+          lenCounter.style.color = 'var(--aiw-hint)';
+        }
+        if (previewController && typeof previewController.clear === 'function') {
+          previewController.clear(q('pv-host'));
+        }
+        if (state.result) {
+          state.isStale = true;
+          renderComboResultUi();
+          renderComboPreview();
+        }
+      };
+    }
+
+    var reloadRulesBtn = q('reload-rules');
+    if (reloadRulesBtn) {
+      reloadRulesBtn.onclick = function() {
+        loadScopeRules();
+      };
+    }
+
+    var runBtnEl = q('run');
+    if (runBtnEl) {
+      runBtnEl.onclick = async function() {
+        if (!engine || typeof engine.executeRegexPipeline !== 'function') {
+          notifyToast('正则执行引擎尚未加载');
+          return;
+        }
+        await loadScopeRules();
+        if (state.closed || !modal.isConnected) return;
+
+        cancelComboRun();
+        var mySeq = ++state.latestSeq;
+        var reqId = typeof engine.createRequestId === 'function'
+          ? engine.createRequestId()
+          : ('combo_' + mySeq + '_' + Date.now());
+        state.activeRequestId = reqId;
+        state.status = 'running';
+        state.isStale = false;
+        renderComboResultUi();
+        renderComboPreview();
+
+        var inputText = inputEl ? String(inputEl.value || '') : '';
+        var res = await engine.executeRegexPipeline({
+          requestId: reqId,
+          scope: cleanScope,
+          input: inputText,
+          limits: {
+            stepTimeoutMs: 1000,
+            taskTimeoutMs: 2500
+          }
+        });
+
+        if (mySeq !== state.latestSeq || state.closed || !modal.isConnected) return;
+        state.activeRequestId = null;
+        state.result = res;
+        state.status = res && res.ok ? 'success' : ((res && res.status) || 'error');
+        state.isStale = false;
+        renderComboResultUi();
+        renderComboPreview();
+      };
+    }
+
+    var cancelRunBtn = q('cancel');
+    if (cancelRunBtn) {
+      cancelRunBtn.onclick = function() {
+        state.latestSeq++;
+        cancelComboRun();
+        state.status = 'idle';
+        state.result = { ok: false, status: 'cancelled' };
+        renderComboResultUi();
+        renderComboPreview();
+      };
+    }
+
+    var copyOutBtn = q('copy-output');
+    if (copyOutBtn) {
+      copyOutBtn.onclick = function() {
+        if (!state.result || !state.result.ok) {
+          notifyToast('暂无可复制的组合测试输出');
+          return;
+        }
+        copyTextSafely(state.result.output || '');
+      };
+    }
+
+    qAll('[data-combo-pv-mode]').forEach(function(btn) {
+      btn.onclick = function() {
+        state.previewMode = btn.getAttribute('data-combo-pv-mode') === 'text' ? 'text' : 'html';
+        renderComboPreview();
+      };
+    });
+    qAll('[data-combo-pv-theme]').forEach(function(btn) {
+      btn.onclick = function() {
+        var t = btn.getAttribute('data-combo-pv-theme');
+        state.themeMode = (t === 'light' || t === 'dark') ? t : 'follow';
+        renderComboPreview();
+      };
+    });
+
+    var comboApplyGlobalChk = q('apply-global-css');
+    if (comboApplyGlobalChk) {
+      comboApplyGlobalChk.onchange = function() {
+        state.userChangedApplyGlobalCss = true;
+        state.applyGlobalCss = !!comboApplyGlobalChk.checked;
+        renderComboPreview();
+      };
+    }
+
+    var pvClearBtn = q('pv-clear');
+    if (pvClearBtn) {
+      pvClearBtn.onclick = function() {
+        if (previewController && typeof previewController.clear === 'function') {
+          previewController.clear(q('pv-host'));
+        }
+      };
+    }
+    var pvExpandBtn = q('pv-expand');
+    if (pvExpandBtn) {
+      pvExpandBtn.onclick = function() {
+        state.expanded = !state.expanded;
+        renderComboPreview();
+      };
+    }
+
+    var closeModalBtn = q('close');
+    if (closeModalBtn) {
+      closeModalBtn.onclick = function() {
+        closeRegexSharedModal(modal);
+      };
+    }
+
+    if (storage && typeof storage.getRegexGlobalCss === 'function') {
+      storage.getRegexGlobalCss(cleanScope).then(function(rec) {
+        if (state.closed || !modal.isConnected || !rec) return;
+        if (!state.userChangedApplyGlobalCss) {
+          state.applyGlobalCss = !!rec.enabled;
+          renderComboPreview();
+        }
+      }).catch(function() {});
+    }
+
+    if (storage && typeof storage.onRegexGlobalCssChanged === 'function') {
+      state.globalCssUnsub = storage.onRegexGlobalCssChanged(function(evt) {
+        if (!evt || evt.scope !== cleanScope || state.closed || !modal.isConnected) return;
+        if (!state.userChangedApplyGlobalCss) {
+          state.applyGlobalCss = !!evt.enabled;
+        }
+        renderComboPreview();
+      });
+    }
+
+    loadScopeRules();
+    renderComboPreview();
+    return modal;
+  }
+  global.openCombinedRegexTestModal = openCombinedRegexTestModal;
+
   var _regexMountTokenSeq = 0;
 
   function formatRegexCategoryBadge(mode, category) {
@@ -14031,6 +15035,10 @@
       return !containerEl || containerEl._aiwRegexMountToken !== mountToken || containerEl.isConnected === false;
     };
 
+    var initGlobalCss = (global.AiWorkspaceStorage && typeof global.AiWorkspaceStorage.getRegexGlobalCssSync === 'function')
+      ? global.AiWorkspaceStorage.getRegexGlobalCssSync(cleanScope)
+      : null;
+
     var state = {
       rules: [],
       loading: true,
@@ -14042,15 +15050,49 @@
       batchDeleteBusy: false,
       importBusy: false,
       selectionMode: false,
-      selectedRuleIds: new Set()
+      selectedRuleIds: new Set(),
+      globalCss: {
+        enabled: !!(initGlobalCss && initGlobalCss.enabled),
+        hasCss: !!(initGlobalCss && typeof initGlobalCss.css === 'string' && initGlobalCss.css.trim().length > 0),
+        cssLength: initGlobalCss && typeof initGlobalCss.css === 'string' ? initGlobalCss.css.length : 0,
+        revision: initGlobalCss && Number(initGlobalCss.revision) ? Number(initGlobalCss.revision) : 0
+      }
     };
+
+    var globalCssChangedUnsub = null;
+    if (global.AiWorkspaceStorage && typeof global.AiWorkspaceStorage.onRegexGlobalCssChanged === 'function') {
+      globalCssChangedUnsub = global.AiWorkspaceStorage.onRegexGlobalCssChanged(function(evt) {
+        if (!evt || evt.scope !== cleanScope || isMountStale()) return;
+        loadGlobalCssStatus();
+      });
+    }
 
     containerEl._aiwRegexCleanup = function() {
       state.selectionMode = false;
       state.selectedRuleIds.clear();
+      if (typeof globalCssChangedUnsub === 'function') {
+        try { globalCssChangedUnsub(); } catch (_) {}
+        globalCssChangedUnsub = null;
+      }
     };
 
     var requestId = 0;
+
+    async function loadGlobalCssStatus() {
+      var stg = global.AiWorkspaceStorage;
+      if (!stg || typeof stg.getRegexGlobalCss !== 'function') return;
+      try {
+        var rec = await stg.getRegexGlobalCss(cleanScope);
+        if (isMountStale() || !rec) return;
+        state.globalCss = {
+          enabled: !!rec.enabled,
+          hasCss: !!(typeof rec.css === 'string' && rec.css.trim().length > 0),
+          cssLength: typeof rec.css === 'string' ? rec.css.length : 0,
+          revision: Number(rec.revision) || 0
+        };
+        render();
+      } catch (_) {}
+    }
 
     function syncSelectionAfterLoad() {
       var validMap = {};
@@ -14119,11 +15161,32 @@
       var canEnterSelection = !state.loading && !state.error && totalCount > 0;
       var disableTopSecondary = state.selectionMode || state.exportAllBusy || isBatchBusy;
 
+      var gcss = state.globalCss || { enabled: false, hasCss: false, cssLength: 0 };
+      var globalCssCardHtml =
+        '<button type="button" class="aiw-st-card aiw-gcss-entry-card" id="aiw-regex-global-css-entry-' + cleanScope + '" data-regex-action="global-css">' +
+          '<div class="aiw-gcss-entry-left">' +
+            '<span class="aiw-gcss-entry-icon"><i class="fa-solid fa-palette"></i></span>' +
+            '<div class="aiw-gcss-entry-text">' +
+              '<div class="aiw-gcss-entry-title">全局 CSS</div>' +
+              '<div class="aiw-gcss-entry-sub">当前「' + escapeHtml(scopeLabel) + '」业务共享组件样式（独立于规则列表与 JSON 导入导出）</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="aiw-gcss-entry-right">' +
+            '<span class="aiw-regex-import-tag' + (gcss.enabled ? ' is-ok' : '') + '">' + (gcss.enabled ? '已启用' : '已停用') + '</span>' +
+            '<span class="aiw-regex-import-tag">' + (gcss.hasCss ? ('已配置 ' + gcss.cssLength + ' 字') : '未配置') + '</span>' +
+            '<i class="fa-solid fa-chevron-right" style="color:var(--aiw-hint);font-size:12px;"></i>' +
+          '</div>' +
+        '</button>';
+
       var topBarHtml =
+        globalCssCardHtml +
         '<div class="aiw-pr-toolbar" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap;">' +
           '<span class="aiw-pr-count">共 ' + totalCount + ' 条正则规则</span>' +
           '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
             '<input type="file" id="aiw-regex-import-input-' + cleanScope + '" data-regex-import-input="true" accept=".json,application/json" style="display:none;">' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-regex-combo-btn-' + cleanScope + '" data-regex-action="combined-test" title="' + (state.selectionMode ? '请先退出选择模式再使用组合测试' : '按顺序运行当前业务全部已启用规则并预览组合组件效果') + '"' + ((state.selectionMode || isBatchBusy) ? ' disabled style="opacity:0.5;"' : '') + '>' +
+              '<i class="fa-solid fa-layer-group"></i> 组合测试' +
+            '</button>' +
             '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-regex-select-btn-' + cleanScope + '" data-regex-action="toggle-select" title="' + (state.selectionMode ? '退出批量选择模式' : (canEnterSelection ? '进入批量选择模式' : '暂无可选择的正则规则')) + '"' + ((!canEnterSelection && !state.selectionMode) || isBatchBusy ? ' disabled style="opacity:0.5;"' : '') + '>' +
               '<i class="fa-solid ' + (state.selectionMode ? 'fa-xmark' : 'fa-check-double') + '"></i> ' + (state.selectionMode ? '取消' : '选择') +
             '</button>' +
@@ -14764,6 +15827,32 @@
         };
       }
 
+      var globalCssEntryBtn = containerEl.querySelector('[data-regex-action="global-css"]');
+      if (globalCssEntryBtn) {
+        globalCssEntryBtn.onclick = function() {
+          if (typeof openGlobalCssEditorModal === 'function') {
+            openGlobalCssEditorModal({
+              scope: cleanScope,
+              onSaved: loadGlobalCssStatus
+            });
+          } else {
+            notifyToast('全局 CSS 编辑器尚未加载');
+          }
+        };
+      }
+
+      var comboTestBtn = containerEl.querySelector('[data-regex-action="combined-test"]');
+      if (comboTestBtn) {
+        comboTestBtn.onclick = function() {
+          if (state.selectionMode || state.batchExportBusy || state.batchDeleteBusy) return;
+          if (typeof openCombinedRegexTestModal === 'function') {
+            openCombinedRegexTestModal({ scope: cleanScope });
+          } else {
+            notifyToast('组合测试面板尚未加载');
+          }
+        };
+      }
+
       var newBtn = containerEl.querySelector('[data-regex-action="new"]');
       if (newBtn) {
         newBtn.onclick = function() {
@@ -14956,6 +16045,7 @@
       });
     }
 
+    loadGlobalCssStatus();
     loadRules();
   }
   global.mountRegexManagementPage = mountRegexManagementPage;

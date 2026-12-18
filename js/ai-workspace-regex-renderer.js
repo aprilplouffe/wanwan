@@ -304,10 +304,16 @@
   }
 
   // 解析一个完整 HTML 开始标签（正确跳过属性值引号内的 >）
-  function parseOpenTagAt(text, startIdx, maxEnd) {
+  function parseOpenTagAt(text, startIdx, maxEnd, verifiedTagMap) {
     if (startIdx >= maxEnd || text.charAt(startIdx) !== '<') return null;
     var rest = text.slice(startIdx + 1, Math.min(maxEnd, startIdx + 256));
     var nameM = rest.match(/^([a-zA-Z][a-zA-Z0-9-]*)(?=[\s\/>])/);
+    if (!nameM && verifiedTagMap) {
+      var xmlM = rest.match(/^([a-zA-Z\u4e00-\u9fa5_][a-zA-Z0-9_\u4e00-\u9fa5-]*)(?=[\s\/>])/);
+      if (xmlM && verifiedTagMap[xmlM[1].toLowerCase()]) {
+        nameM = xmlM;
+      }
+    }
     if (!nameM) return null;
     var tagName = nameM[1].toLowerCase();
 
@@ -334,21 +340,21 @@
     return null;
   }
 
-  // 平衡匹配块级/样式标签起止范围（拒绝未闭合畸形根标签把后续聊天正文吞掉）
-  function findBalancedElementEnd(text, openInfo, maxEnd, protectedRanges) {
-    if (!openInfo) return -1;
-    if (openInfo.selfClosing) return openInfo.tagEnd;
+  // 严格栈式平衡匹配块级/行内组件起止范围（拒绝未闭合或嵌套错乱标签，区分尾部未闭合等待与真正结构错乱）
+  function traceBalancedElementEnd(text, openInfo, maxEnd, protectedRanges, verifiedTagMap) {
+    if (!openInfo) return { endPos: -1, status: 'malformed' };
+    if (openInfo.selfClosing) return { endPos: openInfo.tagEnd, status: 'closed' };
 
     var tag = openInfo.tagName;
     // <style> 按原生 rawtext 寻找 </style>
     if (tag === 'style') {
       var tail = text.slice(openInfo.tagEnd, maxEnd);
       var closeStyleM = tail.match(/<\/style\s*>/i);
-      if (!closeStyleM) return -1;
-      return openInfo.tagEnd + closeStyleM.index + closeStyleM[0].length;
+      if (!closeStyleM) return { endPos: -1, status: 'unclosed_eof' };
+      return { endPos: openInfo.tagEnd + closeStyleM.index + closeStyleM[0].length, status: 'closed' };
     }
 
-    var depth = 1;
+    var tagStack = [tag];
     var pos = openInfo.tagEnd;
     while (pos < maxEnd) {
       var codeHit = findRangeContaining(protectedRanges, pos);
@@ -366,40 +372,70 @@
 
       if (text.slice(lt, lt + 4) === '<!--') {
         var commentEnd = text.indexOf('-->', lt + 4);
-        pos = (commentEnd !== -1 && commentEnd < maxEnd) ? commentEnd + 3 : maxEnd;
+        if (commentEnd === -1 || commentEnd >= maxEnd) {
+          return { endPos: -1, status: 'unclosed_eof' };
+        }
+        pos = commentEnd + 3;
         continue;
       }
 
       if (text.charAt(lt + 1) === '/') {
         var closeSlice = text.slice(lt + 2, Math.min(maxEnd, lt + 128));
-        var closeM = closeSlice.match(/^([a-zA-Z][a-zA-Z0-9-]*)\s*>/);
+        var closeM = closeSlice.match(/^([a-zA-Z\u4e00-\u9fa5_][a-zA-Z0-9_\u4e00-\u9fa5-]*)\s*>/);
         if (closeM) {
-          if (closeM[1].toLowerCase() === tag) {
-            depth -= 1;
-            if (depth === 0) {
-              return lt + 2 + closeM[0].length;
-            }
+          var closeName = closeM[1].toLowerCase();
+          if (VOID_HTML_TAGS[closeName]) {
+            pos = lt + 2 + closeM[0].length;
+            continue;
+          }
+          if (tagStack.length === 0 || tagStack[tagStack.length - 1] !== closeName) {
+            return { endPos: -1, status: 'malformed' };
+          }
+          tagStack.pop();
+          if (tagStack.length === 0) {
+            return { endPos: lt + 2 + closeM[0].length, status: 'closed' };
           }
           pos = lt + 2 + closeM[0].length;
           continue;
+        }
+        // EOF 处的残缺闭合标签如 "</div"
+        if (lt + 128 >= maxEnd && /^([a-zA-Z\u4e00-\u9fa5_][a-zA-Z0-9_\u4e00-\u9fa5-]*)\s*$/.test(closeSlice)) {
+          return { endPos: -1, status: 'unclosed_eof' };
         }
         pos = lt + 2;
         continue;
       }
 
-      var nestedOpen = parseOpenTagAt(text, lt, maxEnd);
+      var nestedOpen = parseOpenTagAt(text, lt, maxEnd, verifiedTagMap);
       if (nestedOpen) {
-        if (nestedOpen.tagName === tag && !nestedOpen.selfClosing) {
-          depth += 1;
+        if (nestedOpen.tagName === 'style') {
+          var nestedStyleTail = text.slice(nestedOpen.tagEnd, maxEnd);
+          var nestedCloseStyle = nestedStyleTail.match(/<\/style\s*>/i);
+          if (!nestedCloseStyle) return { endPos: -1, status: 'unclosed_eof' };
+          pos = nestedOpen.tagEnd + nestedCloseStyle.index + nestedCloseStyle[0].length;
+          continue;
+        }
+        if (!nestedOpen.selfClosing) {
+          tagStack.push(nestedOpen.tagName);
         }
         pos = nestedOpen.tagEnd;
         continue;
       }
 
+      // EOF 处的残缺开始标签如 "<div class=\"a\""
+      if (maxEnd - lt <= 256 && /^<[a-zA-Z\u4e00-\u9fa5_][a-zA-Z0-9_\u4e00-\u9fa5-]*(?:[\s\/>][\s\S]*)?$/.test(text.slice(lt, maxEnd)) && text.indexOf('>', lt) === -1) {
+        return { endPos: -1, status: 'unclosed_eof' };
+      }
+
       pos = lt + 1;
     }
 
-    return -1;
+    return { endPos: -1, status: 'unclosed_eof' };
+  }
+
+  function findBalancedElementEnd(text, openInfo, maxEnd, protectedRanges) {
+    var traced = traceBalancedElementEnd(text, openInfo, maxEnd, protectedRanges);
+    return traced.status === 'closed' ? traced.endPos : -1;
   }
 
   function hasInlineHtmlAttributes(attrRaw) {
@@ -473,6 +509,9 @@
                 if (endPos !== -1) {
                   hasInlineComponent = true;
                   break;
+                } else {
+                  hasInlineComponent = false;
+                  break;
                 }
               }
             }
@@ -500,6 +539,8 @@
       return out;
     }
 
+    var malformedStructureDetected = false;
+
     while (i < n) {
       var prot = findRangeContaining(protectedRanges, i);
       if (prot) {
@@ -508,6 +549,12 @@
       }
 
       if (text.charAt(i) === '<') {
+        if (text.charAt(i + 1) === '/') {
+          var strayClose = text.slice(i + 2, Math.min(n, i + 128)).match(/^([a-zA-Z][a-zA-Z0-9-]*)\s*>/);
+          if (strayClose && BLOCK_COMPONENT_TAGS[strayClose[1].toLowerCase()]) {
+            malformedStructureDetected = true;
+          }
+        }
         var openInfo = parseOpenTagAt(text, i, n);
         if (openInfo && BLOCK_COMPONENT_TAGS[openInfo.tagName]) {
           // 为保证无属性普通 <p> 不把无意中的片段当组件，只有含属性、或在块容器集合（非纯 p）内的元素才作候选组件
@@ -533,8 +580,9 @@
                     textStart = i;
                     continue;
                   }
+                  malformedStructureDetected = true;
                 }
-                // 孤立 <style> 不作组件独立渲染，避免泄露样式或空框，交还保守文本流程（或跳过）
+                // 孤立 <style> 不作组件独立渲染，避免泄露样式或空框
                 i = elemEnd;
                 continue;
               }
@@ -548,6 +596,10 @@
               i = elemEnd;
               textStart = i;
               continue;
+            } else {
+              // 未闭合或嵌套错乱的组件容器标签：安全降级，防止吞并后续正文或依赖浏览器容错强拆内部残片
+              malformedStructureDetected = true;
+              break;
             }
           }
         }
@@ -556,8 +608,151 @@
       i++;
     }
 
+    if (malformedStructureDetected) {
+      return [{ type: 'markdown', text: text }];
+    }
+
     pushMarkdownSlice(textStart, n);
     return segments;
+  }
+
+  // ===== 流式阶段可确认组件边界识别（不猜测任意正则，仅识别安全闭合栈尾部未完成块与已验证动态工具标签） =====
+  function analyzeStreamingContent(rawDisplayText, verifiedPendingTags) {
+    var text = String(rawDisplayText == null ? '' : rawDisplayText);
+    if (!text) {
+      return {
+        status: 'complete',
+        completedSegments: [],
+        pendingComponent: null,
+        malformed: false
+      };
+    }
+
+    var verifiedTagMap = Object.create(null);
+    if (Array.isArray(verifiedPendingTags)) {
+      for (var vt = 0; vt < verifiedPendingTags.length; vt++) {
+        var rawTag = String(verifiedPendingTags[vt] || '').trim().toLowerCase();
+        if (rawTag) verifiedTagMap[rawTag] = true;
+      }
+    }
+
+    var protectedRanges = computeProtectedCodeRanges(text);
+    var n = text.length;
+    var i = 0;
+
+    while (i < n) {
+      var prot = findRangeContaining(protectedRanges, i);
+      if (prot) {
+        i = prot.end;
+        continue;
+      }
+
+      if (text.charAt(i) === '<') {
+        if (text.charAt(i + 1) === '/') {
+          var strayClose = text.slice(i + 2, Math.min(n, i + 128)).match(/^([a-zA-Z\u4e00-\u9fa5_][a-zA-Z0-9_\u4e00-\u9fa5-]*)\s*>/);
+          if (strayClose && (BLOCK_COMPONENT_TAGS[strayClose[1].toLowerCase()] || verifiedTagMap[strayClose[1].toLowerCase()])) {
+            return {
+              status: 'malformed',
+              completedSegments: [{ type: 'markdown', text: text }],
+              pendingComponent: null,
+              malformed: true
+            };
+          }
+        }
+
+        var openInfo = parseOpenTagAt(text, i, n, verifiedTagMap);
+        if (openInfo) {
+          var tName = openInfo.tagName;
+          var isBlockCand = !!BLOCK_COMPONENT_TAGS[tName] && (tName !== 'p' || hasInlineHtmlAttributes(openInfo.attrRaw));
+          var isVerifiedXmlCand = !!verifiedTagMap[tName];
+
+          if (isBlockCand || isVerifiedXmlCand) {
+            var traced = traceBalancedElementEnd(text, openInfo, n, protectedRanges, verifiedTagMap);
+            if (traced.status === 'closed') {
+              if (tName === 'style') {
+                var wsAfter = traced.endPos;
+                while (wsAfter < n && /\s/.test(text.charAt(wsAfter))) wsAfter++;
+                var nextOpen = parseOpenTagAt(text, wsAfter, n, verifiedTagMap);
+                if (nextOpen && BLOCK_COMPONENT_TAGS[nextOpen.tagName] && nextOpen.tagName !== 'style') {
+                  var nextTraced = traceBalancedElementEnd(text, nextOpen, n, protectedRanges, verifiedTagMap);
+                  if (nextTraced.status === 'closed') {
+                    i = nextTraced.endPos;
+                    continue;
+                  }
+                  if (nextTraced.status === 'unclosed_eof') {
+                    return {
+                      status: 'waiting_component',
+                      completedSegments: parseMixedContentSegments(text.slice(0, i)),
+                      pendingComponent: {
+                        start: i,
+                        tagName: nextOpen.tagName,
+                        reason: 'UNCLOSED_HTML_COMPONENT'
+                      },
+                      malformed: false
+                    };
+                  }
+                  return {
+                    status: 'malformed',
+                    completedSegments: [{ type: 'markdown', text: text }],
+                    pendingComponent: null,
+                    malformed: true
+                  };
+                }
+              }
+              i = traced.endPos;
+              continue;
+            }
+
+            if (traced.status === 'unclosed_eof') {
+              return {
+                status: 'waiting_component',
+                completedSegments: parseMixedContentSegments(text.slice(0, i)),
+                pendingComponent: {
+                  start: i,
+                  tagName: tName,
+                  reason: isVerifiedXmlCand ? 'UNCLOSED_XML_TOOL_COMPONENT' : 'UNCLOSED_HTML_COMPONENT'
+                },
+                malformed: false
+              };
+            }
+
+            return {
+              status: 'malformed',
+              completedSegments: [{ type: 'markdown', text: text }],
+              pendingComponent: null,
+              malformed: true
+            };
+          }
+        } else if (n - i <= 256) {
+          // 末尾存在尚未收尾的已知组件/已验证工具标签前缀（如 "<div class=\"a\"" 或 "<StatusBar"）
+          var partialTagM = text.slice(i, n).match(/^<([a-zA-Z\u4e00-\u9fa5_][a-zA-Z0-9_\u4e00-\u9fa5-]*)(?=[\s\/]|$)(?![\s\S]*>)/);
+          if (partialTagM) {
+            var pTagLower = partialTagM[1].toLowerCase();
+            if ((BLOCK_COMPONENT_TAGS[pTagLower] && pTagLower !== 'p') || verifiedTagMap[pTagLower]) {
+              return {
+                status: 'waiting_component',
+                completedSegments: parseMixedContentSegments(text.slice(0, i)),
+                pendingComponent: {
+                  start: i,
+                  tagName: pTagLower,
+                  reason: 'INCOMPLETE_OPEN_TAG'
+                },
+                malformed: false
+              };
+            }
+          }
+        }
+      }
+
+      i++;
+    }
+
+    return {
+      status: 'complete',
+      completedSegments: parseMixedContentSegments(text),
+      pendingComponent: null,
+      malformed: false
+    };
   }
 
   // ===== 对已清理的 CSS 追加深度上限加固与近距尺寸保护 =====
@@ -584,6 +779,55 @@
       hardened.push(css);
     }
     return { ok: true, styles: hardened };
+  }
+
+  var STRICT_ALLOWED_DATA_ATTRS = Object.freeze({
+    'data-theme': true,
+    'data-type': true,
+    'data-variant': true,
+    'data-size': true,
+    'data-state': true,
+    'data-aiw-action': true,
+    'data-aiw-target': true,
+    'data-aiw-component-id': true,
+    'data-aiw-tab': true
+  });
+
+  function getInteractionModule() {
+    var mod = global.AiWorkspaceRegexInteraction;
+    if (
+      mod &&
+      typeof mod.registerComponentInstance === 'function' &&
+      typeof mod.syncComponentInstance === 'function' &&
+      typeof mod.unregisterComponentInstance === 'function'
+    ) {
+      return mod;
+    }
+    return null;
+  }
+
+  function getComponentsModule() {
+    var mod = global.AiWorkspaceRegexComponents;
+    if (
+      mod &&
+      typeof mod.createButton === 'function' &&
+      typeof mod.createTabs === 'function' &&
+      typeof mod.createCollapsible === 'function' &&
+      typeof mod.mountDeclarativeControls === 'function'
+    ) {
+      return mod;
+    }
+    return null;
+  }
+
+  function computeComponentContentSignature(str) {
+    var text = String(str == null ? '' : str);
+    var hash = 2166136261;
+    for (var i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return 'csig_' + (hash >>> 0).toString(36) + '_' + text.length;
   }
 
   // ===== mXSS 二次惰性解析复核守卫 =====
@@ -614,9 +858,24 @@
       if (attrs) {
         for (var j = 0; j < attrs.length; j++) {
           var attrName = String(attrs[j].name || '').toLowerCase();
-          var attrVal = String(attrs[j].value || '').replace(/[\u0000-\u0020\u007F]+/g, '').toLowerCase();
+          var rawAttrVal = String(attrs[j].value != null ? attrs[j].value : '').trim();
+          var attrVal = rawAttrVal.replace(/[\u0000-\u0020\u007F]+/g, '').toLowerCase();
           if (attrName.indexOf('on') === 0 || attrName === 'srcdoc' || attrName === 'formaction') {
             return { ok: false, reason: 'FORBIDDEN_ATTR_DETECTED:' + attrName };
+          }
+          if (attrName.indexOf('data-') === 0) {
+            if (!STRICT_ALLOWED_DATA_ATTRS[attrName]) {
+              return { ok: false, reason: 'FORBIDDEN_DATA_ATTR_DETECTED:' + attrName };
+            }
+            if (attrName === 'data-aiw-action' && !/^[a-z][a-z0-9-]{0,31}$/.test(rawAttrVal)) {
+              return { ok: false, reason: 'INVALID_DECLARATIVE_ATTR_VALUE:' + attrName };
+            }
+            if (
+              (attrName === 'data-aiw-target' || attrName === 'data-aiw-component-id' || attrName === 'data-aiw-tab') &&
+              !/^[a-zA-Z0-9_-]{1,128}$/.test(rawAttrVal)
+            ) {
+              return { ok: false, reason: 'INVALID_DECLARATIVE_ATTR_VALUE:' + attrName };
+            }
           }
           if (attrName === 'href' || attrName === 'src') {
             if (/^(javascript|vbscript|livescript|data|blob|file):/.test(attrVal)) {
@@ -635,8 +894,62 @@
     return { ok: true };
   }
 
+  function getScopedGlobalCssSpec(scope) {
+    var cleanScope = normalizeStrictScope(scope);
+    if (!cleanScope) {
+      return { enabled: false, css: '', rawLen: 0, sanitizedCss: '', ruleCount: 0, revision: 0, valid: true };
+    }
+    var svc = global.AiWorkspaceRegex && typeof global.AiWorkspaceRegex.getRegexGlobalCssSync === 'function'
+      ? global.AiWorkspaceRegex
+      : (global.AiWorkspaceStorage && typeof global.AiWorkspaceStorage.getRegexGlobalCssSync === 'function'
+        ? global.AiWorkspaceStorage
+        : null);
+    if (!svc) {
+      return { enabled: false, css: '', rawLen: 0, sanitizedCss: '', ruleCount: 0, revision: 0, valid: true };
+    }
+    var rec = null;
+    try {
+      rec = svc.getRegexGlobalCssSync(cleanScope);
+    } catch (_) {
+      rec = null;
+    }
+    if (!rec || rec.scope !== cleanScope) {
+      return { enabled: false, css: '', rawLen: 0, sanitizedCss: '', ruleCount: 0, revision: 0, valid: true };
+    }
+    var rev = Number(rec.revision) || 0;
+    if (rec.enabled !== true || !rec.css || !String(rec.css).trim()) {
+      return { enabled: false, css: '', rawLen: 0, sanitizedCss: '', ruleCount: 0, revision: rev, valid: true };
+    }
+    var previewMod = getPreviewModule();
+    if (!previewMod || typeof previewMod.inspectGlobalCss !== 'function') {
+      return { enabled: false, css: '', rawLen: 0, sanitizedCss: '', ruleCount: 0, revision: rev, valid: false, invalidReason: 'PREVIEW_MODULE_UNAVAILABLE' };
+    }
+    var insp = previewMod.inspectGlobalCss(rec.css);
+    if (!insp.valid || insp.overLimit) {
+      return {
+        enabled: false,
+        css: '',
+        rawLen: rec.css.length,
+        sanitizedCss: '',
+        ruleCount: insp.ruleCount || 0,
+        revision: rev,
+        valid: false,
+        invalidReason: insp.overLimit ? 'GLOBAL_CSS_OVER_LIMIT' : 'GLOBAL_CSS_INVALID'
+      };
+    }
+    return {
+      enabled: true,
+      css: rec.css,
+      rawLen: rec.css.length,
+      sanitizedCss: insp.sanitizedCss || '',
+      ruleCount: insp.ruleCount || 0,
+      revision: rev,
+      valid: true
+    };
+  }
+
   // ===== 单组件安全净化与隔离文档生成 =====
-  function sanitizeAndBuildComponentSpec(rawComponentHtml, hostContainerEl) {
+  function sanitizeAndBuildComponentSpec(rawComponentHtml, hostContainerEl, options) {
     var previewMod = getPreviewModule();
     if (!previewMod) {
       return { ok: false, reason: 'PREVIEW_MODULE_UNAVAILABLE' };
@@ -657,9 +970,20 @@
       return { ok: false, reason: 'COMPONENT_HTML_OVER_LIMIT' };
     }
 
+    var opts = options && typeof options === 'object' ? options : {};
+    var globalCssSpec = opts.globalCssSpec || (opts.scope ? getScopedGlobalCssSpec(opts.scope) : null);
+    var sanitizeOpts = null;
+    if (globalCssSpec && globalCssSpec.enabled !== false && globalCssSpec.sanitizedCss) {
+      sanitizeOpts = {
+        sanitizedGlobalCss: globalCssSpec.sanitizedCss,
+        globalCssRuleCount: globalCssSpec.ruleCount || 0,
+        globalCssRawLen: globalCssSpec.rawLen || globalCssSpec.totalChars || globalCssSpec.sanitizedCss.length
+      };
+    }
+
     var cleanRes;
     try {
-      cleanRes = previewMod.sanitizeHtmlFragment(rawHtml);
+      cleanRes = previewMod.sanitizeHtmlFragment(rawHtml, sanitizeOpts);
     } catch (sanitizeErr) {
       return { ok: false, reason: 'SANITIZE_EXCEPTION', error: sanitizeErr };
     }
@@ -687,6 +1011,7 @@
         srcdoc: '',
         domNodeCount: 0,
         cssTotalLen: 0,
+        localCssLen: 0,
         warnings: cleanRes.warnings || []
       };
     }
@@ -707,12 +1032,24 @@
       : { mode: 'follow', isDark: false };
     var srcdoc = previewMod.buildIsolatedPreviewSrcdoc(safeResForDoc, themeInfo);
 
+    var globalUsedLen = sanitizeOpts ? sanitizeOpts.globalCssRawLen : 0;
+    var compTotalCssLen = cleanRes.cssTotalLen || 0;
+    var compLocalCssLen = Math.max(0, compTotalCssLen - globalUsedLen);
+
+    var compContentSignature = computeComponentContentSignature(cleanRes.sanitizedBodyHtml || '');
+
     return {
       ok: true,
       empty: false,
       srcdoc: srcdoc,
+      safeDocSpec: safeResForDoc,
+      themeInfo: themeInfo,
+      sanitizedBodyHtml: cleanRes.sanitizedBodyHtml || '',
+      contentSignature: compContentSignature,
       domNodeCount: cleanRes.domNodeCount || 0,
-      cssTotalLen: cleanRes.cssTotalLen || 0,
+      cssTotalLen: compTotalCssLen,
+      localCssLen: compLocalCssLen,
+      cssRuleCount: cleanRes.cssRuleCount || 0,
       warnings: cleanRes.warnings || [],
       isDark: !!themeInfo.isDark
     };
@@ -765,6 +1102,8 @@
     var conversationId = String(opts.conversationId || '').trim();
     var messageId = String(opts.messageId || '').trim();
     var expectedRevision = opts.messageRevision != null ? String(opts.messageRevision) : '';
+    var currentMessageRevision = expectedRevision;
+    var currentRuleEpoch = Number(opts.ruleEpoch) || 0;
     var containerEl = opts.container || null;
     var renderFallbackMarkdown = typeof opts.renderFallbackMarkdown === 'function'
       ? opts.renderFallbackMarkdown
@@ -773,6 +1112,9 @@
     var disposed = false;
     var activeIframeRecords = [];
     var cleanupCallbacks = [];
+    var renderedEntries = [];
+    var waitingSlotEl = null;
+    var tailChunkEl = null;
     var lastRawContent = opts.rawContent != null ? String(opts.rawContent) : '';
     var lastState = {
       controllerId: controllerId,
@@ -787,10 +1129,27 @@
       componentCount: 0,
       domNodeCount: 0,
       cssTotalLen: 0,
+      styleRevision: 0,
+      waitingComponent: false,
+      iframeCreateCount: 0,
+      iframeReuseCount: 0,
+      interactionInstanceIds: [],
       warnings: []
     };
 
+    function unregisterInteractionEntry(entry) {
+      if (!entry || !entry.interactionInstanceId) return;
+      var iMod = getInteractionModule();
+      if (iMod) {
+        try { iMod.unregisterComponentInstance(entry.interactionInstanceId); } catch (_) {}
+      }
+      entry.interactionInstanceId = null;
+    }
+
     function clearControllerBindings() {
+      for (var ei = 0; ei < renderedEntries.length; ei++) {
+        unregisterInteractionEntry(renderedEntries[ei]);
+      }
       for (var i = 0; i < cleanupCallbacks.length; i++) {
         try { cleanupCallbacks[i](); } catch (_) {}
       }
@@ -799,6 +1158,16 @@
         unregisterIframeRecord(activeIframeRecords[j]);
       }
       activeIframeRecords = [];
+      renderedEntries = [];
+      lastState.interactionInstanceIds = [];
+      if (waitingSlotEl && waitingSlotEl.parentNode) {
+        try { waitingSlotEl.parentNode.removeChild(waitingSlotEl); } catch (_) {}
+      }
+      waitingSlotEl = null;
+      if (tailChunkEl && tailChunkEl.parentNode) {
+        try { tailChunkEl.parentNode.removeChild(tailChunkEl); } catch (_) {}
+      }
+      tailChunkEl = null;
     }
 
     function writeSafeFallbackDom(rawText, reason) {
@@ -815,6 +1184,7 @@
       lastState.componentCount = 0;
       lastState.domNodeCount = 0;
       lastState.cssTotalLen = 0;
+      lastState.waitingComponent = false;
     }
 
     function renderSafeFallback(rawText, reason) {
@@ -846,6 +1216,628 @@
         return 'STALE_PRESENTATION';
       }
       return null;
+    }
+
+    function buildComponentMatchIdentity(item, revNum) {
+      return [
+        cleanScope,
+        contextId,
+        conversationId,
+        messageId,
+        item && item.inlineCompact ? '1' : '0',
+        String(Number(revNum) || 0),
+        (item && item.spec && item.spec.srcdoc) ? item.spec.srcdoc : ''
+      ].join('\u0000');
+    }
+
+    function buildComponentSlotKey(item, compOrdinal) {
+      return [
+        cleanScope,
+        contextId,
+        conversationId,
+        messageId,
+        String(compOrdinal || 0),
+        item && item.inlineCompact ? '1' : '0'
+      ].join('\u0000');
+    }
+
+    function createComponentDomEntry(item, revNum, identityKey, slotKey, existingInstanceId, msgRevVal, ruleEpochVal) {
+      var slot = document.createElement('div');
+      slot.className = 'aiw-regex-comp-slot' + (item.inlineCompact ? ' is-compact' : '');
+      slot.setAttribute('data-regex-comp-scope', cleanScope);
+
+      var interactionInstanceId = existingInstanceId || null;
+      var iMod = getInteractionModule();
+      var previewMod = getPreviewModule();
+      var compMod = getComponentsModule();
+      var preDescriptor = null;
+
+      if (iMod && typeof iMod.parseDeclarativeDescriptor === 'function') {
+        try {
+          preDescriptor = iMod.parseDeclarativeDescriptor((item && item.spec && item.spec.sanitizedBodyHtml) || '');
+        } catch (_) {
+          preDescriptor = null;
+        }
+      }
+
+      if (!interactionInstanceId && iMod && cleanScope && contextId && conversationId && messageId) {
+        var defaultTab = (preDescriptor && preDescriptor.ok && Array.isArray(preDescriptor.tabs) && preDescriptor.tabs.length > 0)
+          ? preDescriptor.tabs[0]
+          : null;
+        var regRes = iMod.registerComponentInstance({
+          scope: cleanScope,
+          contextId: contextId,
+          conversationId: conversationId,
+          messageId: messageId,
+          messageRevision: msgRevVal || '',
+          ruleEpoch: Number(ruleEpochVal) || 0,
+          styleRevision: revNum,
+          componentSlotKey: slotKey || '',
+          contentSignature: (item && item.spec && item.spec.contentSignature) || '',
+          descriptor: (preDescriptor && preDescriptor.ok) ? preDescriptor : undefined,
+          sanitizedBodyHtml: (item && item.spec && item.spec.sanitizedBodyHtml) || '',
+          initialActiveTab: defaultTab
+        });
+        if (regRes && regRes.ok && regRes.instanceId) {
+          interactionInstanceId = regRes.instanceId;
+        }
+      }
+      if (interactionInstanceId) {
+        slot.setAttribute('data-regex-comp-instance-id', interactionInstanceId);
+      }
+
+      var frameWrap = document.createElement('div');
+      frameWrap.className = 'aiw-regex-comp-frame-wrap';
+
+      var iframe = document.createElement('iframe');
+      // 严格安全顺序：挂载前先锁定空 sandbox 与 referrerpolicy，禁止 scripts/same-origin/popups/forms/downloads/top-navigation
+      iframe.setAttribute('sandbox', '');
+      iframe.setAttribute('referrerpolicy', 'no-referrer');
+      iframe.setAttribute('loading', 'lazy');
+      iframe.setAttribute('title', '消息美化组件展示区');
+      iframe.className = 'aiw-regex-comp-iframe' + (item.inlineCompact ? ' is-compact' : '');
+      iframe.setAttribute('data-regex-scope', cleanScope);
+      iframe.setAttribute('data-regex-msg-id', messageId);
+
+      function getCurrentInstRecord() {
+        if (!iMod || !interactionInstanceId || typeof iMod.getComponentInstance !== 'function') return null;
+        return iMod.getComponentInstance(interactionInstanceId);
+      }
+
+      function applyProjectedSrcdoc(liveState, liveDesc) {
+        if (!previewMod || typeof previewMod.buildIsolatedPreviewSrcdoc !== 'function' || !item || !item.spec) {
+          return;
+        }
+        var docSpec = item.spec.safeDocSpec || { sanitizedBodyHtml: item.spec.sanitizedBodyHtml || '', sanitizedStyles: [] };
+        var themeInfo = item.spec.themeInfo || { mode: 'follow', isDark: !!item.spec.isDark };
+        var desc = liveDesc || preDescriptor;
+        var hasInteractiveDecl = !!(
+          desc &&
+          ((Array.isArray(desc.controlledTargets) && desc.controlledTargets.length > 0) ||
+           (Array.isArray(desc.tabs) && desc.tabs.length > 0))
+        );
+        if (!hasInteractiveDecl || !liveState) {
+          iframe.srcdoc = item.spec.srcdoc;
+          return;
+        }
+        iframe.srcdoc = previewMod.buildIsolatedPreviewSrcdoc(docSpec, themeInfo, {
+          controlledTargets: desc.controlledTargets || [],
+          declaredTabs: desc.tabs || [],
+          expandedTargets: Array.isArray(liveState.expandedTargets) ? liveState.expandedTargets : [],
+          activeTab: liveState.activeTab || null
+        });
+      }
+
+      var initialInst = getCurrentInstRecord();
+      if (initialInst && initialInst.state) {
+        applyProjectedSrcdoc(initialInst.state, initialInst.descriptor || preDescriptor);
+      } else {
+        iframe.srcdoc = item.spec.srcdoc;
+      }
+
+      frameWrap.appendChild(iframe);
+      slot.appendChild(frameWrap);
+
+      var controlsHandle = null;
+      var activeDesc = (initialInst && initialInst.descriptor) || preDescriptor;
+      if (
+        !item.inlineCompact &&
+        compMod &&
+        iMod &&
+        interactionInstanceId &&
+        activeDesc &&
+        ((Array.isArray(activeDesc.triggers) && activeDesc.triggers.length > 0) ||
+         (Array.isArray(activeDesc.tabs) && activeDesc.tabs.length > 0))
+      ) {
+        controlsHandle = compMod.mountDeclarativeControls({
+          container: slot,
+          descriptor: activeDesc,
+          initialActiveTab: initialInst && initialInst.state ? initialInst.state.activeTab : null,
+          initialState: initialInst ? initialInst.state : null,
+          interactionBinding: {
+            interactionModule: iMod,
+            getInstanceId: function() { return interactionInstanceId; },
+            getComponentGeneration: function() {
+              var cur = getCurrentInstRecord();
+              return cur && cur.identity ? cur.identity.componentGeneration : 1;
+            },
+            getTrustedContext: function() {
+              var cur = getCurrentInstRecord();
+              if (cur && cur.identity) {
+                return Object.freeze({
+                  scope: cur.identity.scope,
+                  contextId: cur.identity.contextId,
+                  contextToken: cur.identity.contextToken,
+                  conversationId: cur.identity.conversationId,
+                  messageId: cur.identity.messageId,
+                  messageRevision: cur.identity.messageRevision
+                });
+              }
+              return {
+                scope: cleanScope,
+                contextId: contextId,
+                conversationId: conversationId,
+                messageId: messageId
+              };
+            },
+            onStateChange: function(nextState) {
+              var cur = getCurrentInstRecord();
+              applyProjectedSrcdoc(nextState, cur ? cur.descriptor : activeDesc);
+              if (controlsHandle) controlsHandle.syncFromState(nextState);
+            }
+          }
+        });
+      }
+
+      var barCleanupFn = null;
+      if (!item.inlineCompact) {
+        var bar = document.createElement('div');
+        bar.className = 'aiw-regex-comp-bar';
+        var label = document.createElement('span');
+        label.className = 'aiw-regex-comp-badge';
+        label.textContent = '隔离组件';
+        var toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'aiw-regex-comp-expand-btn';
+        toggleBtn.textContent = '展开高度';
+        toggleBtn.setAttribute('aria-expanded', 'false');
+
+        (function(targetSlot, targetBtn) {
+          function onToggleClick(evt) {
+            if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
+            var nextExpanded = !targetSlot.classList.contains('is-expanded');
+            targetSlot.classList.toggle('is-expanded', nextExpanded);
+            targetBtn.textContent = nextExpanded ? '收起高度' : '展开高度';
+            targetBtn.setAttribute('aria-expanded', nextExpanded ? 'true' : 'false');
+          }
+          targetBtn.addEventListener('click', onToggleClick);
+          barCleanupFn = function() {
+            try { targetBtn.removeEventListener('click', onToggleClick); } catch (_) {}
+          };
+        })(slot, toggleBtn);
+
+        bar.appendChild(label);
+        bar.appendChild(toggleBtn);
+        slot.appendChild(bar);
+      }
+
+      var cleanupFn = function() {
+        if (barCleanupFn) {
+          try { barCleanupFn(); } catch (_) {}
+        }
+        if (controlsHandle && typeof controlsHandle.destroy === 'function') {
+          try { controlsHandle.destroy(); } catch (_) {}
+          controlsHandle = null;
+        }
+      };
+
+      var rec = {
+        controller: controllerApi,
+        scope: cleanScope,
+        messageId: messageId,
+        iframeEl: iframe
+      };
+
+      lastState.iframeCreateCount += 1;
+
+      return {
+        type: 'component',
+        identityKey: identityKey,
+        slotKey: slotKey || '',
+        contentSignature: (item && item.spec && item.spec.contentSignature) || '',
+        styleRevision: revNum,
+        ruleEpoch: Number(ruleEpochVal) || 0,
+        messageRevision: msgRevVal || '',
+        interactionInstanceId: interactionInstanceId,
+        el: slot,
+        iframeRecord: rec,
+        cleanupFn: cleanupFn,
+        _refreshInteractionUi: function() {
+          var cur = getCurrentInstRecord();
+          if (cur && cur.state) {
+            applyProjectedSrcdoc(cur.state, cur.descriptor || activeDesc);
+            if (controlsHandle) controlsHandle.syncFromState(cur.state);
+          }
+        },
+        createdNew: true
+      };
+    }
+
+    function reconcileContainerNodes(desiredNodes) {
+      if (!containerEl) return;
+      var desiredSet = new Set(desiredNodes);
+      var existingChildren = Array.prototype.slice.call(containerEl.children || []);
+      // 先移除不在目标列表中的多余子节点（保证仍在目标列表中的 iframe 不被意外卸载）
+      for (var r = 0; r < existingChildren.length; r++) {
+        var child = existingChildren[r];
+        if (!desiredSet.has(child) && child.parentNode === containerEl) {
+          containerEl.removeChild(child);
+        }
+      }
+      // 清除孤立文本节点（仅当先前整块 fallback markdown 直接写入 containerEl 时可能存在）
+      var rawChildNodes = Array.prototype.slice.call(containerEl.childNodes || []);
+      for (var t = 0; t < rawChildNodes.length; t++) {
+        var cn = rawChildNodes[t];
+        if (cn.nodeType !== 1 && cn.parentNode === containerEl) {
+          containerEl.removeChild(cn);
+        }
+      }
+      // 原地按目标顺序校验位置，若元素已在正确位置则绝不重新插入
+      for (var idx = 0; idx < desiredNodes.length; idx++) {
+        var wantEl = desiredNodes[idx];
+        var curAtIdx = containerEl.children[idx] || null;
+        if (curAtIdx !== wantEl) {
+          containerEl.insertBefore(wantEl, curAtIdx);
+        }
+      }
+    }
+
+    function reconcileSegmentsIntoContainer(segments, rawContent, options) {
+      var optsObj = options && typeof options === 'object' ? options : {};
+      var waitingInfo = optsObj.pendingComponent || null;
+      var tailText = typeof optsObj.streamingTailText === 'string' ? optsObj.streamingTailText : '';
+      var isStreamingMode = !!optsObj.isStreamingMode;
+
+      var componentSegments = segments.filter(function(s) { return s.type === 'component'; });
+
+      // 若完全是普通文本 / Markdown / 代码块且无等待提示，复用现有安全 Markdown 渲染
+      if (componentSegments.length === 0 && !waitingInfo && !tailText) {
+        var plainText = segments.map(function(s) { return s.text || ''; }).join('');
+        clearControllerBindings();
+        if (plainText === '') {
+          containerEl.innerHTML = '';
+          lastState.mode = 'empty';
+          lastState.lastStatus = 'ready';
+          lastState.fallbackReason = null;
+          lastState.componentCount = 0;
+          lastState.domNodeCount = 0;
+          lastState.cssTotalLen = 0;
+          lastState.waitingComponent = false;
+          lastState.warnings = [];
+          return { rendered: true, mode: 'empty', waitingComponent: false };
+        }
+        if (renderFallbackMarkdown) {
+          containerEl.innerHTML = renderFallbackMarkdown(plainText);
+        } else {
+          containerEl.textContent = plainText;
+        }
+        lastState.mode = 'markdown';
+        lastState.lastStatus = 'ready';
+        lastState.fallbackReason = null;
+        lastState.componentCount = 0;
+        lastState.domNodeCount = 0;
+        lastState.cssTotalLen = 0;
+        lastState.waitingComponent = false;
+        lastState.warnings = [];
+        return { rendered: true, mode: 'markdown', waitingComponent: false };
+      }
+
+      if (componentSegments.length > RENDER_LIMITS.MAX_COMPONENTS_PER_MESSAGE) {
+        writeSafeFallbackDom(rawContent, 'COMPONENT_COUNT_OVER_LIMIT');
+        lastState.lastStatus = 'fallback';
+        return { rendered: true, mode: 'fallback', reason: 'COMPONENT_COUNT_OVER_LIMIT' };
+      }
+
+      var activeGlobalCssSpec = getScopedGlobalCssSpec(cleanScope);
+      var currentStyleRev = activeGlobalCssSpec ? activeGlobalCssSpec.revision : 0;
+      lastState.styleRevision = currentStyleRev;
+
+      // 预先全部完成所有组件的安全净化与 mXSS 复核；任意一处超出安全边界立即整条回退，绝不半截渲染
+      var specs = [];
+      var totalDomNodes = 0;
+      var totalLocalCssLen = 0;
+      var globalSharedCssLen = (activeGlobalCssSpec && activeGlobalCssSpec.enabled && activeGlobalCssSpec.sanitizedCss)
+        ? (activeGlobalCssSpec.rawLen || activeGlobalCssSpec.sanitizedCss.length)
+        : 0;
+      var allWarnings = [];
+      var neededCompCount = 0;
+
+      for (var si = 0; si < segments.length; si++) {
+        var seg = segments[si];
+        if (seg.type !== 'component') {
+          specs.push({ type: 'markdown', text: seg.text });
+          continue;
+        }
+        var compSpec = sanitizeAndBuildComponentSpec(seg.rawHtml, containerEl, {
+          scope: cleanScope,
+          globalCssSpec: activeGlobalCssSpec
+        });
+        if (!compSpec.ok) {
+          writeSafeFallbackDom(rawContent, compSpec.reason || 'COMPONENT_SANITIZE_FAILED');
+          lastState.lastStatus = 'fallback';
+          lastState.warnings = compSpec.warnings || [];
+          return { rendered: true, mode: 'fallback', reason: lastState.fallbackReason };
+        }
+        totalDomNodes += compSpec.domNodeCount || 0;
+        totalLocalCssLen += compSpec.localCssLen != null ? compSpec.localCssLen : (compSpec.cssTotalLen || 0);
+        if (totalDomNodes > RENDER_LIMITS.MAX_DOM_NODES) {
+          writeSafeFallbackDom(rawContent, 'MESSAGE_DOM_NODES_OVER_LIMIT');
+          lastState.lastStatus = 'fallback';
+          return { rendered: true, mode: 'fallback', reason: 'MESSAGE_DOM_NODES_OVER_LIMIT' };
+        }
+        if ((globalSharedCssLen + totalLocalCssLen) > RENDER_LIMITS.MAX_CSS_TOTAL_LEN) {
+          writeSafeFallbackDom(rawContent, 'MESSAGE_CSS_OVER_LIMIT');
+          lastState.lastStatus = 'fallback';
+          return { rendered: true, mode: 'fallback', reason: 'MESSAGE_CSS_OVER_LIMIT' };
+        }
+        if (compSpec.warnings && compSpec.warnings.length) {
+          for (var w = 0; w < compSpec.warnings.length; w++) {
+            if (allWarnings.indexOf(compSpec.warnings[w]) === -1) {
+              allWarnings.push(compSpec.warnings[w]);
+            }
+          }
+        }
+        if (!compSpec.empty) {
+          neededCompCount += 1;
+        }
+        specs.push({
+          type: 'component',
+          inlineCompact: !!seg.inlineCompact,
+          spec: compSpec
+        });
+      }
+
+      var totalCssLen = neededCompCount > 0 ? (globalSharedCssLen + totalLocalCssLen) : 0;
+
+      // 建立内容 + 样式版本 + 上下文身份严格匹配的现有组件与正文块复用池（绝不仅靠数组下标复用）
+      var prevCompPool = Object.create(null);
+      var prevSlotPool = Object.create(null);
+      var prevMdEntries = [];
+      for (var pe = 0; pe < renderedEntries.length; pe++) {
+        var oldEntry = renderedEntries[pe];
+        if (oldEntry.type === 'component' && oldEntry.el && oldEntry.iframeRecord && oldEntry.iframeRecord.iframeEl) {
+          if (!prevCompPool[oldEntry.identityKey]) prevCompPool[oldEntry.identityKey] = [];
+          prevCompPool[oldEntry.identityKey].push(oldEntry);
+          if (oldEntry.slotKey) {
+            if (!prevSlotPool[oldEntry.slotKey]) prevSlotPool[oldEntry.slotKey] = [];
+            prevSlotPool[oldEntry.slotKey].push(oldEntry);
+          }
+        } else if (oldEntry.type === 'markdown' && oldEntry.el) {
+          prevMdEntries.push(oldEntry);
+        }
+      }
+
+      var nextEntries = [];
+      var reusedEntrySet = new Set();
+      var transferredInstanceSet = new Set();
+      var newlyNeededIframeCount = 0;
+      var plannedActions = [];
+      var mdReuseCursor = 0;
+      var compOrdinal = 0;
+      var activeInteractionMod = getInteractionModule();
+      var activeRuleEpochVal = optsObj.ruleEpoch != null ? Number(optsObj.ruleEpoch) || 0 : currentRuleEpoch;
+      var activeMsgRevVal = optsObj.messageRevision != null ? String(optsObj.messageRevision) : currentMessageRevision;
+
+      for (var k = 0; k < specs.length; k++) {
+        var item = specs[k];
+        if (item.type === 'markdown') {
+          var mdText = String(item.text || '');
+          if (!mdText.trim()) continue;
+          var reusedMd = null;
+          if (mdReuseCursor < prevMdEntries.length) {
+            reusedMd = prevMdEntries[mdReuseCursor++];
+          }
+          plannedActions.push({ kind: 'markdown', text: mdText, reuse: reusedMd });
+          continue;
+        }
+
+        if (item.spec.empty) continue;
+
+        var idKey = buildComponentMatchIdentity(item, currentStyleRev);
+        var slotKey = buildComponentSlotKey(item, compOrdinal++);
+        var poolArr = prevCompPool[idKey];
+        var matchedOld = (poolArr && poolArr.length > 0) ? poolArr.shift() : null;
+        if (matchedOld) {
+          reusedEntrySet.add(matchedOld);
+          lastState.iframeReuseCount += 1;
+          // 同步组件交互实例代次与权限（若规则或消息修订版本变更，将自动递增值代次并重置旧状态）
+          if (activeInteractionMod && matchedOld.interactionInstanceId) {
+            var reuseSyncRes = activeInteractionMod.syncComponentInstance(matchedOld.interactionInstanceId, {
+              scope: cleanScope,
+              styleRevision: currentStyleRev,
+              ruleEpoch: activeRuleEpochVal,
+              messageRevision: activeMsgRevVal,
+              contentSignature: item.spec.contentSignature,
+              sanitizedBodyHtml: item.spec.sanitizedBodyHtml
+            });
+            if (!reuseSyncRes || !reuseSyncRes.ok) {
+              matchedOld.interactionInstanceId = null;
+            }
+          }
+          matchedOld.ruleEpoch = activeRuleEpochVal;
+          matchedOld.messageRevision = activeMsgRevVal;
+          plannedActions.push({ kind: 'component_reuse', entry: matchedOld });
+        } else {
+          // 若仅 styleRevision 更新（全局 CSS 切换）且内容签名、规则代次与消息版本均未变化，迁移并保留原交互实例状态
+          var carriedInstanceId = null;
+          if (activeInteractionMod && slotKey && prevSlotPool[slotKey] && prevSlotPool[slotKey].length > 0) {
+            var slotCandidates = prevSlotPool[slotKey];
+            for (var sc = 0; sc < slotCandidates.length; sc++) {
+              var cand = slotCandidates[sc];
+              if (
+                cand &&
+                !reusedEntrySet.has(cand) &&
+                cand.interactionInstanceId &&
+                !transferredInstanceSet.has(cand.interactionInstanceId) &&
+                cand.contentSignature === item.spec.contentSignature &&
+                cand.ruleEpoch === activeRuleEpochVal &&
+                cand.messageRevision === activeMsgRevVal
+              ) {
+                var styleOnlySyncRes = activeInteractionMod.syncComponentInstance(cand.interactionInstanceId, {
+                  scope: cleanScope,
+                  styleRevision: currentStyleRev,
+                  ruleEpoch: activeRuleEpochVal,
+                  messageRevision: activeMsgRevVal,
+                  contentSignature: item.spec.contentSignature,
+                  sanitizedBodyHtml: item.spec.sanitizedBodyHtml
+                });
+                if (styleOnlySyncRes && styleOnlySyncRes.ok) {
+                  carriedInstanceId = cand.interactionInstanceId;
+                  transferredInstanceSet.add(carriedInstanceId);
+                  break;
+                }
+              }
+            }
+          }
+          newlyNeededIframeCount += 1;
+          plannedActions.push({
+            kind: 'component_new',
+            item: item,
+            idKey: idKey,
+            slotKey: slotKey,
+            carriedInstanceId: carriedInstanceId
+          });
+        }
+      }
+
+      // 先淘汰并清理未被本轮复用的旧条目（释放多余 iframe 配额，以及释放未迁移的旧交互实例）
+      for (var cl = 0; cl < renderedEntries.length; cl++) {
+        var candidateOld = renderedEntries[cl];
+        if (candidateOld.type === 'component' && !reusedEntrySet.has(candidateOld)) {
+          if (candidateOld.interactionInstanceId && !transferredInstanceSet.has(candidateOld.interactionInstanceId)) {
+            unregisterInteractionEntry(candidateOld);
+          }
+          if (typeof candidateOld.cleanupFn === 'function') {
+            try { candidateOld.cleanupFn(); } catch (_) {}
+          }
+          if (candidateOld.iframeRecord) {
+            var rIdx = activeIframeRecords.indexOf(candidateOld.iframeRecord);
+            if (rIdx !== -1) activeIframeRecords.splice(rIdx, 1);
+            unregisterIframeRecord(candidateOld.iframeRecord);
+          }
+        }
+      }
+
+      if (newlyNeededIframeCount > 0) {
+        evictOldestActiveIframeIfNeeded(newlyNeededIframeCount);
+      }
+
+      var desiredDomNodes = [];
+      var nextIframeRecords = [];
+      var nextCleanupFns = [];
+      var nextInteractionIds = [];
+
+      for (var pIdx = 0; pIdx < plannedActions.length; pIdx++) {
+        var act = plannedActions[pIdx];
+        if (act.kind === 'markdown') {
+          var mdEl = act.reuse ? act.reuse.el : document.createElement('div');
+          if (!act.reuse || act.reuse.text !== act.text) {
+            mdEl.className = 'aiw-regex-md-chunk';
+            if (renderFallbackMarkdown) {
+              mdEl.innerHTML = renderFallbackMarkdown(act.text);
+            } else {
+              mdEl.textContent = act.text;
+            }
+          }
+          var mdEntry = { type: 'markdown', text: act.text, el: mdEl };
+          nextEntries.push(mdEntry);
+          desiredDomNodes.push(mdEl);
+        } else if (act.kind === 'component_reuse') {
+          var rEntry = act.entry;
+          if (typeof rEntry._refreshInteractionUi === 'function') {
+            try { rEntry._refreshInteractionUi(); } catch (_) {}
+          }
+          nextEntries.push(rEntry);
+          desiredDomNodes.push(rEntry.el);
+          if (rEntry.interactionInstanceId) nextInteractionIds.push(rEntry.interactionInstanceId);
+          if (rEntry.iframeRecord) nextIframeRecords.push(rEntry.iframeRecord);
+          if (typeof rEntry.cleanupFn === 'function') nextCleanupFns.push(rEntry.cleanupFn);
+        } else if (act.kind === 'component_new') {
+          var newEntry = createComponentDomEntry(
+            act.item,
+            currentStyleRev,
+            act.idKey,
+            act.slotKey,
+            act.carriedInstanceId,
+            activeMsgRevVal,
+            activeRuleEpochVal
+          );
+          nextEntries.push(newEntry);
+          desiredDomNodes.push(newEntry.el);
+          if (newEntry.interactionInstanceId) nextInteractionIds.push(newEntry.interactionInstanceId);
+          nextIframeRecords.push(newEntry.iframeRecord);
+          _activeIframeRegistry.push(newEntry.iframeRecord);
+          if (typeof newEntry.cleanupFn === 'function') nextCleanupFns.push(newEntry.cleanupFn);
+        }
+      }
+
+      if (tailText && !waitingInfo) {
+        if (!tailChunkEl) {
+          tailChunkEl = document.createElement('div');
+          tailChunkEl.className = 'aiw-regex-md-chunk aiw-regex-stream-tail';
+        }
+        if (tailChunkEl.getAttribute('data-tail-len') !== String(tailText.length) || tailChunkEl._lastTailText !== tailText) {
+          if (renderFallbackMarkdown) {
+            tailChunkEl.innerHTML = renderFallbackMarkdown(tailText);
+          } else {
+            tailChunkEl.textContent = tailText;
+          }
+          tailChunkEl._lastTailText = tailText;
+          tailChunkEl.setAttribute('data-tail-len', String(tailText.length));
+        }
+        desiredDomNodes.push(tailChunkEl);
+      } else {
+        tailChunkEl = null;
+      }
+
+      if (waitingInfo) {
+        if (!waitingSlotEl) {
+          waitingSlotEl = document.createElement('div');
+          waitingSlotEl.className = 'aiw-regex-stream-waiting';
+          waitingSlotEl.setAttribute('role', 'status');
+          waitingSlotEl.innerHTML = '<span class="aiw-pulse-dot"></span><span>组件正在生成…</span>';
+        }
+        desiredDomNodes.push(waitingSlotEl);
+      } else {
+        waitingSlotEl = null;
+      }
+
+      reconcileContainerNodes(desiredDomNodes);
+
+      renderedEntries = nextEntries;
+      activeIframeRecords = nextIframeRecords;
+      cleanupCallbacks = nextCleanupFns;
+      lastState.interactionInstanceIds = nextInteractionIds;
+
+      lastState.mode = neededCompCount > 0 ? 'mixed' : (waitingInfo ? 'waiting_component' : 'markdown');
+      lastState.lastStatus = isStreamingMode ? (waitingInfo ? 'waiting_component' : 'streaming') : 'ready';
+      lastState.fallbackReason = null;
+      lastState.componentCount = neededCompCount;
+      lastState.domNodeCount = totalDomNodes;
+      lastState.cssTotalLen = totalCssLen;
+      lastState.waitingComponent = !!waitingInfo;
+      lastState.warnings = allWarnings;
+
+      return {
+        rendered: true,
+        mode: lastState.mode,
+        componentCount: neededCompCount,
+        domNodeCount: totalDomNodes,
+        cssTotalLen: totalCssLen,
+        waitingComponent: !!waitingInfo,
+        interactionInstanceIds: nextInteractionIds.slice(),
+        warnings: allWarnings.slice()
+      };
     }
 
     function renderMessagePresentation(presentation) {
@@ -890,6 +1882,7 @@
         lastState.componentCount = 0;
         lastState.domNodeCount = 0;
         lastState.cssTotalLen = 0;
+        lastState.waitingComponent = false;
         lastState.warnings = [];
         return { rendered: true, mode: 'empty' };
       }
@@ -900,198 +1893,93 @@
         return { rendered: true, mode: 'fallback', reason: 'DISPLAY_INPUT_OVER_LIMIT' };
       }
 
+      if (presentation.ruleEpoch != null) {
+        currentRuleEpoch = Number(presentation.ruleEpoch) || 0;
+      } else {
+        var epochSvc = (global.AiWorkspaceRegex && typeof global.AiWorkspaceRegex.getRegexRuleEpoch === 'function')
+          ? global.AiWorkspaceRegex
+          : ((global.AiWorkspaceStorage && typeof global.AiWorkspaceStorage.getRegexRuleEpoch === 'function') ? global.AiWorkspaceStorage : null);
+        if (epochSvc) {
+          currentRuleEpoch = Number(epochSvc.getRegexRuleEpoch(cleanScope)) || currentRuleEpoch;
+        }
+      }
+      if (presentation.messageRevision != null) {
+        currentMessageRevision = String(presentation.messageRevision);
+      }
+
       var segments = parseMixedContentSegments(displayContent);
-      var componentSegments = segments.filter(function(s) { return s.type === 'component'; });
+      return reconcileSegmentsIntoContainer(segments, rawContent, {
+        isStreamingMode: false,
+        pendingComponent: null,
+        streamingTailText: '',
+        ruleEpoch: currentRuleEpoch,
+        messageRevision: currentMessageRevision
+      });
+    }
 
-      // 若完全是普通文本 / Markdown / 代码块，直接复用现有安全 Markdown 渲染
-      if (componentSegments.length === 0) {
+    function renderStreamingSnapshotView(streamRenderOpts) {
+      if (disposed) {
+        return { rendered: false, reason: 'CONTROLLER_DISPOSED' };
+      }
+      if (!containerEl) {
+        return { rendered: false, reason: 'MISSING_CONTAINER' };
+      }
+      if (containerEl.isConnected === false) {
+        return { rendered: false, reason: 'DETACHED_CONTAINER' };
+      }
+      var sOpts = streamRenderOpts && typeof streamRenderOpts === 'object' ? streamRenderOpts : {};
+      var rawContent = typeof sOpts.rawContent === 'string' ? sOpts.rawContent : '';
+      lastRawContent = rawContent;
+      var displayContent = typeof sOpts.displayContent === 'string' ? sOpts.displayContent : '';
+      var tailText = typeof sOpts.streamingTailText === 'string' ? sOpts.streamingTailText : '';
+      var verifiedPendingTags = Array.isArray(sOpts.verifiedPendingTags) ? sOpts.verifiedPendingTags : [];
+
+      if (sOpts.ruleEpoch != null) {
+        currentRuleEpoch = Number(sOpts.ruleEpoch) || 0;
+      } else {
+        var streamEpochSvc = (global.AiWorkspaceRegex && typeof global.AiWorkspaceRegex.getRegexRuleEpoch === 'function')
+          ? global.AiWorkspaceRegex
+          : ((global.AiWorkspaceStorage && typeof global.AiWorkspaceStorage.getRegexRuleEpoch === 'function') ? global.AiWorkspaceStorage : null);
+        if (streamEpochSvc) {
+          currentRuleEpoch = Number(streamEpochSvc.getRegexRuleEpoch(cleanScope)) || currentRuleEpoch;
+        }
+      }
+      if (sOpts.messageRevision != null) {
+        currentMessageRevision = String(sOpts.messageRevision);
+      }
+
+      if (displayContent === '' && !tailText) {
         clearControllerBindings();
-        if (renderFallbackMarkdown) {
-          containerEl.innerHTML = renderFallbackMarkdown(displayContent);
-        } else {
-          containerEl.textContent = displayContent;
-        }
-        lastState.mode = 'markdown';
-        lastState.lastStatus = 'ready';
-        lastState.fallbackReason = null;
+        containerEl.innerHTML = '';
+        lastState.mode = 'empty';
+        lastState.lastStatus = 'streaming';
+        lastState.waitingComponent = false;
         lastState.componentCount = 0;
-        lastState.domNodeCount = 0;
-        lastState.cssTotalLen = 0;
-        lastState.warnings = [];
-        return { rendered: true, mode: 'markdown' };
+        return { rendered: true, mode: 'empty', waitingComponent: false };
       }
 
-      if (componentSegments.length > RENDER_LIMITS.MAX_COMPONENTS_PER_MESSAGE) {
-        writeSafeFallbackDom(rawContent, 'COMPONENT_COUNT_OVER_LIMIT');
+      if (displayContent.length > RENDER_LIMITS.MAX_HTML_INPUT_LEN) {
+        writeSafeFallbackDom(rawContent, 'DISPLAY_INPUT_OVER_LIMIT');
         lastState.lastStatus = 'fallback';
-        return { rendered: true, mode: 'fallback', reason: 'COMPONENT_COUNT_OVER_LIMIT' };
+        return { rendered: true, mode: 'fallback', reason: 'DISPLAY_INPUT_OVER_LIMIT' };
       }
 
-      // 预先全部完成所有组件的安全净化与 mXSS 复核；任意一处超出安全边界立即整条回退，绝不半截渲染
-      var specs = [];
-      var totalDomNodes = 0;
-      var totalCssLen = 0;
-      var allWarnings = [];
-      var neededIframeCount = 0;
-
-      for (var si = 0; si < segments.length; si++) {
-        var seg = segments[si];
-        if (seg.type !== 'component') {
-          specs.push({ type: 'markdown', text: seg.text });
-          continue;
-        }
-        var compSpec = sanitizeAndBuildComponentSpec(seg.rawHtml, containerEl);
-        if (!compSpec.ok) {
-          writeSafeFallbackDom(rawContent, compSpec.reason || 'COMPONENT_SANITIZE_FAILED');
-          lastState.lastStatus = 'fallback';
-          lastState.warnings = compSpec.warnings || [];
-          return { rendered: true, mode: 'fallback', reason: lastState.fallbackReason };
-        }
-        totalDomNodes += compSpec.domNodeCount || 0;
-        totalCssLen += compSpec.cssTotalLen || 0;
-        if (totalDomNodes > RENDER_LIMITS.MAX_DOM_NODES) {
-          writeSafeFallbackDom(rawContent, 'MESSAGE_DOM_NODES_OVER_LIMIT');
-          lastState.lastStatus = 'fallback';
-          return { rendered: true, mode: 'fallback', reason: 'MESSAGE_DOM_NODES_OVER_LIMIT' };
-        }
-        if (totalCssLen > RENDER_LIMITS.MAX_CSS_TOTAL_LEN) {
-          writeSafeFallbackDom(rawContent, 'MESSAGE_CSS_OVER_LIMIT');
-          lastState.lastStatus = 'fallback';
-          return { rendered: true, mode: 'fallback', reason: 'MESSAGE_CSS_OVER_LIMIT' };
-        }
-        if (compSpec.warnings && compSpec.warnings.length) {
-          for (var w = 0; w < compSpec.warnings.length; w++) {
-            if (allWarnings.indexOf(compSpec.warnings[w]) === -1) {
-              allWarnings.push(compSpec.warnings[w]);
-            }
-          }
-        }
-        if (!compSpec.empty) {
-          neededIframeCount += 1;
-        }
-        specs.push({
-          type: 'component',
-          inlineCompact: !!seg.inlineCompact,
-          spec: compSpec
-        });
+      var analysis = analyzeStreamingContent(displayContent, verifiedPendingTags);
+      if (analysis.malformed) {
+        // 真正结构错乱时保守显示安全文本，不隐藏、不无限等待
+        var conservativeText = tailText ? (rawContent || displayContent) : displayContent;
+        writeSafeFallbackDom(conservativeText, 'STREAMING_MALFORMED_FALLBACK');
+        lastState.lastStatus = 'fallback';
+        return { rendered: true, mode: 'fallback', reason: 'STREAMING_MALFORMED_FALLBACK', waitingComponent: false };
       }
 
-      if (neededIframeCount > 0) {
-        evictOldestActiveIframeIfNeeded(neededIframeCount);
-      }
-
-      var frag = document.createDocumentFragment();
-      var newIframeRecords = [];
-      var newCleanupFns = [];
-
-      for (var k = 0; k < specs.length; k++) {
-        var item = specs[k];
-        if (item.type === 'markdown') {
-          var mdText = String(item.text || '');
-          if (!mdText.trim()) continue;
-          var mdWrap = document.createElement('div');
-          mdWrap.className = 'aiw-regex-md-chunk';
-          if (renderFallbackMarkdown) {
-            mdWrap.innerHTML = renderFallbackMarkdown(mdText);
-          } else {
-            mdWrap.textContent = mdText;
-          }
-          frag.appendChild(mdWrap);
-          continue;
-        }
-
-        if (item.spec.empty) {
-          continue;
-        }
-
-        var slot = document.createElement('div');
-        slot.className = 'aiw-regex-comp-slot' + (item.inlineCompact ? ' is-compact' : '');
-        slot.setAttribute('data-regex-comp-scope', cleanScope);
-
-        var frameWrap = document.createElement('div');
-        frameWrap.className = 'aiw-regex-comp-frame-wrap';
-
-        var iframe = document.createElement('iframe');
-        // 严格安全顺序：挂载前先锁定空 sandbox 与 referrerpolicy，禁止 scripts/same-origin/popups/forms/downloads/top-navigation
-        iframe.setAttribute('sandbox', '');
-        iframe.setAttribute('referrerpolicy', 'no-referrer');
-        iframe.setAttribute('loading', 'lazy');
-        iframe.setAttribute('title', '消息美化组件展示区');
-        iframe.className = 'aiw-regex-comp-iframe' + (item.inlineCompact ? ' is-compact' : '');
-        iframe.setAttribute('data-regex-scope', cleanScope);
-        iframe.setAttribute('data-regex-msg-id', messageId);
-        iframe.srcdoc = item.spec.srcdoc;
-
-        frameWrap.appendChild(iframe);
-        slot.appendChild(frameWrap);
-
-        if (!item.inlineCompact) {
-          var bar = document.createElement('div');
-          bar.className = 'aiw-regex-comp-bar';
-          var label = document.createElement('span');
-          label.className = 'aiw-regex-comp-badge';
-          label.textContent = '隔离组件';
-          var toggleBtn = document.createElement('button');
-          toggleBtn.type = 'button';
-          toggleBtn.className = 'aiw-regex-comp-expand-btn';
-          toggleBtn.textContent = '展开高度';
-          toggleBtn.setAttribute('aria-expanded', 'false');
-
-          (function(targetSlot, targetBtn) {
-            function onToggleClick(evt) {
-              if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
-              var nextExpanded = !targetSlot.classList.contains('is-expanded');
-              targetSlot.classList.toggle('is-expanded', nextExpanded);
-              targetBtn.textContent = nextExpanded ? '收起高度' : '展开高度';
-              targetBtn.setAttribute('aria-expanded', nextExpanded ? 'true' : 'false');
-            }
-            targetBtn.addEventListener('click', onToggleClick);
-            newCleanupFns.push(function() {
-              try { targetBtn.removeEventListener('click', onToggleClick); } catch (_) {}
-            });
-          })(slot, toggleBtn);
-
-          bar.appendChild(label);
-          bar.appendChild(toggleBtn);
-          slot.appendChild(bar);
-        }
-
-        frag.appendChild(slot);
-
-        newIframeRecords.push({
-          controller: controllerApi,
-          scope: cleanScope,
-          messageId: messageId,
-          iframeEl: iframe
-        });
-      }
-
-      clearControllerBindings();
-      containerEl.innerHTML = '';
-      containerEl.appendChild(frag);
-
-      for (var r = 0; r < newIframeRecords.length; r++) {
-        activeIframeRecords.push(newIframeRecords[r]);
-        _activeIframeRegistry.push(newIframeRecords[r]);
-      }
-      cleanupCallbacks = newCleanupFns;
-
-      lastState.mode = neededIframeCount > 0 ? 'mixed' : 'empty';
-      lastState.lastStatus = 'ready';
-      lastState.fallbackReason = null;
-      lastState.componentCount = neededIframeCount;
-      lastState.domNodeCount = totalDomNodes;
-      lastState.cssTotalLen = totalCssLen;
-      lastState.warnings = allWarnings;
-
-      return {
-        rendered: true,
-        mode: lastState.mode,
-        componentCount: neededIframeCount,
-        domNodeCount: totalDomNodes,
-        cssTotalLen: totalCssLen,
-        warnings: allWarnings.slice()
-      };
+      return reconcileSegmentsIntoContainer(analysis.completedSegments, rawContent, {
+        isStreamingMode: true,
+        pendingComponent: analysis.pendingComponent,
+        streamingTailText: analysis.pendingComponent ? '' : tailText,
+        ruleEpoch: currentRuleEpoch,
+        messageRevision: currentMessageRevision
+      });
     }
 
     function updateContainer(nextContainer) {
@@ -1115,17 +2003,20 @@
       lastState.disposed = true;
       lastState.mode = 'disposed';
       lastState.componentCount = 0;
+      lastState.waitingComponent = false;
     }
 
     function getState() {
       return Object.assign({}, lastState, {
         activeIframeCount: activeIframeRecords.length,
+        interactionInstanceIds: lastState.interactionInstanceIds.slice(),
         warnings: lastState.warnings.slice()
       });
     }
 
     var controllerApi = {
       renderMessagePresentation: renderMessagePresentation,
+      renderStreamingSnapshotView: renderStreamingSnapshotView,
       renderSafeFallback: renderSafeFallback,
       updateContainer: updateContainer,
       markStale: markStale,
@@ -1159,6 +2050,8 @@
     onTestFlagsChanged: onTestFlagsChanged,
     offTestFlagsChanged: offTestFlagsChanged,
     parseMixedContentSegments: parseMixedContentSegments,
+    analyzeStreamingContent: analyzeStreamingContent,
+    getScopedGlobalCssSpec: getScopedGlobalCssSpec,
     sanitizeAndBuildComponentSpec: sanitizeAndBuildComponentSpec,
     createMessageRenderController: createMessageRenderController,
     getGlobalRuntimeMetrics: getGlobalRuntimeMetrics

@@ -9,6 +9,7 @@
   }
 
   var MAX_PATTERN_LEN = 16384;
+  var MAX_REPLACEMENT_LEN = 65536;
   var MAX_INPUT_LEN = 102400;
   var MAX_OUTPUT_LEN = 524288;
   var MAX_MATCH_ITEMS = 1000;
@@ -432,6 +433,7 @@
     var replacement = String(data.replacement != null ? data.replacement : '');
     var input = String(data.input != null ? data.input : '');
     var maxPatternLen = clampPositiveInt(data.maxPatternLen, MAX_PATTERN_LEN, MAX_PATTERN_LEN);
+    var maxReplacementLen = clampPositiveInt(data.maxReplacementLen, MAX_REPLACEMENT_LEN, MAX_REPLACEMENT_LEN);
     var maxInputLen = clampPositiveInt(data.maxInputLen, MAX_INPUT_LEN, MAX_INPUT_LEN);
 
     var startTime = Date.now();
@@ -453,6 +455,16 @@
           ok: false,
           status: 'error',
           error: { code: 'PATTERN_TOO_LONG', message: '正则表达式长度超过安全限制' },
+          durationMs: Date.now() - startTime
+        });
+        return;
+      }
+      if (replacement.length > maxReplacementLen) {
+        self.postMessage({
+          requestId: requestId,
+          ok: false,
+          status: 'error',
+          error: { code: 'REPLACEMENT_TOO_LONG', message: '替换模板长度超过安全限制' },
           durationMs: Date.now() - startTime
         });
         return;
