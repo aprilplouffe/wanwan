@@ -15892,3 +15892,125 @@
   background: rgba(100, 116, 139, 0.1);
   color: #475569;
 }
+
+/* ===== 10.4-A: 全局 CSS 预设管理 & CSS 参考手册 ===== */
+.aiw-gcss-preset-box {
+  margin: 10px 0 12px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: var(--aiw-card-bg, #ffffff);
+}
+.aiw-gcss-preset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.aiw-gcss-preset-select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: var(--aiw-bg, #ffffff);
+  color: var(--aiw-text, #1f2937);
+  font-size: 13px;
+  box-sizing: border-box;
+}
+.aiw-gcss-preset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.aiw-gcss-preset-status {
+  display: none;
+  margin-top: 8px;
+  font-size: 11px;
+  color: #b45309;
+}
+.aiw-gcss-ref-box {
+  margin-top: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 14px;
+  background: var(--aiw-card-bg, #ffffff);
+  overflow: hidden;
+}
+.aiw-gcss-ref-summary {
+  padding: 11px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+  color: var(--aiw-text, #1f2937);
+}
+.aiw-gcss-ref-body {
+  padding: 0 12px 12px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
+.aiw-gcss-ref-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 0 8px;
+}
+.aiw-gcss-ref-tab {
+  border: 1px solid transparent;
+  background: rgba(100, 116, 139, 0.08);
+  color: var(--aiw-hint, #64748b);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.aiw-gcss-ref-tab.is-active {
+  background: rgba(59, 130, 246, 0.14);
+  color: #2563eb;
+  font-weight: 600;
+}
+.aiw-gcss-ref-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: var(--aiw-bg, #ffffff);
+  color: var(--aiw-text, #1f2937);
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.aiw-gcss-ref-list {
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.aiw-gcss-ref-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(100, 116, 139, 0.05);
+}
+.aiw-gcss-ref-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2563eb;
+  word-break: break-all;
+}
+.aiw-gcss-ref-desc {
+  font-size: 11px;
+  color: var(--aiw-hint, #64748b);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+.aiw-gcss-ref-item-ops {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}

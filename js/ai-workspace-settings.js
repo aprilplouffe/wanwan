@@ -13791,6 +13791,24 @@
           '<strong>作用域隔离说明：</strong>当前编辑的是「<strong>' + escapeHtml(scopeLabel) + '</strong>」专属全局 CSS，与另一业务完全隔离；仅注入当前业务受控渲染的组件隔离沙箱，不会影响主界面样式，也不会随单条/批量正则 JSON 导出。' +
         '</div>' +
 
+        '<div class="aiw-gcss-preset-box" data-gcss="preset-box">' +
+          '<div class="aiw-gcss-preset-head">' +
+            '<strong>CSS 预设</strong>' +
+            '<span class="aiw-regex-hint">' + escapeHtml(scopeLabel) + '专属</span>' +
+          '</div>' +
+          '<select class="aiw-gcss-preset-select" data-gcss="preset-select" aria-label="选择 CSS 预设">' +
+            '<option value="">未选择预设（直接编辑全局 CSS）</option>' +
+          '</select>' +
+          '<div class="aiw-gcss-preset-actions">' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-gcss="preset-new">＋ 新建</button>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-gcss="preset-save">保存预设</button>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-gcss="preset-save-as">另存为</button>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-gcss="preset-rename">重命名</button>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-gcss="preset-delete">删除</button>' +
+          '</div>' +
+          '<div class="aiw-gcss-preset-status" data-gcss="preset-status"></div>' +
+        '</div>' +
+
         '<div class="aiw-gcss-head-row">' +
           '<label class="aiw-gcss-toggle-label">' +
             '<label class="aiw-switch" style="margin:0;">' +
@@ -13818,6 +13836,22 @@
         '<div data-gcss="save-error" class="aiw-regex-import-banner is-danger" style="display:none;"></div>' +
 
         '<div class="aiw-gcss-diag-panel" data-gcss="diag-panel"></div>' +
+
+        '<details class="aiw-gcss-ref-box" data-gcss="ref-box">' +
+          '<summary class="aiw-gcss-ref-summary">CSS 类名与样式参考</summary>' +
+          '<div class="aiw-gcss-ref-body">' +
+            '<div class="aiw-gcss-ref-tabs" data-gcss="ref-tabs">' +
+              '<button type="button" class="aiw-gcss-ref-tab is-active" data-ref-tab="components">组件类名</button>' +
+              '<button type="button" class="aiw-gcss-ref-tab" data-ref-tab="custom">自定义类名</button>' +
+              '<button type="button" class="aiw-gcss-ref-tab" data-ref-tab="variables">CSS 变量</button>' +
+              '<button type="button" class="aiw-gcss-ref-tab" data-ref-tab="selectors">选择器</button>' +
+              '<button type="button" class="aiw-gcss-ref-tab" data-ref-tab="properties">CSS 属性与示例</button>' +
+              '<button type="button" class="aiw-gcss-ref-tab" data-ref-tab="security">安全限制</button>' +
+            '</div>' +
+            '<input type="search" class="aiw-gcss-ref-search" data-gcss="ref-search" placeholder="搜索类名、变量、属性、来源正则或用途...">' +
+            '<div class="aiw-gcss-ref-list" data-gcss="ref-list"></div>' +
+          '</div>' +
+        '</details>' +
       '</div>';
 
     var footerHtml =
@@ -14014,9 +14048,289 @@
       };
     }
 
+    // ===== 10.4-A: CSS 预设管理与参考手册逻辑 =====
+    var presetApi = global.AiWorkspaceRegexCssPresets;
+    var presetSelectEl = q('preset-select');
+    var presetStatusEl = q('preset-status');
+    var presetNewBtn = q('preset-new');
+    var presetSaveBtn = q('preset-save');
+    var presetSaveAsBtn = q('preset-save-as');
+    var presetRenameBtn = q('preset-rename');
+    var presetDeleteBtn = q('preset-delete');
+    var refBoxEl = q('ref-box');
+    var refTabsEl = q('ref-tabs');
+    var refSearchEl = q('ref-search');
+    var refListEl = q('ref-list');
+
+    var presetState = {
+      list: [],
+      selectedId: '',
+      activeGlobalCss: draftState.css,
+      activeRefTab: 'components',
+      rulesForRef: []
+    };
+
+    function getSelectedPreset() {
+      for (var pi = 0; pi < presetState.list.length; pi++) {
+        if (presetState.list[pi].id === presetState.selectedId) return presetState.list[pi];
+      }
+      return null;
+    }
+
+    function updatePresetStatusUI() {
+      if (!presetStatusEl || !presetApi) return;
+      var curPreset = getSelectedPreset();
+      var st = presetApi.computeDraftStatus({
+        draftCss: taEl ? taEl.value : draftState.css,
+        selectedPreset: curPreset,
+        activeGlobalCss: presetState.activeGlobalCss
+      });
+      var msgs = [];
+      if (curPreset && st.dirtyVsPreset) msgs.push('当前预设草稿有未保存修改');
+      if (st.differsFromActiveGlobal) msgs.push('编辑器内容尚未应用为生效全局 CSS');
+      presetStatusEl.textContent = msgs.join(' · ');
+      presetStatusEl.style.display = msgs.length ? 'block' : 'none';
+      if (presetSaveBtn) presetSaveBtn.disabled = !curPreset;
+      if (presetRenameBtn) presetRenameBtn.disabled = !curPreset;
+      if (presetDeleteBtn) presetDeleteBtn.disabled = !curPreset;
+    }
+
+    function renderPresetSelect() {
+      if (!presetSelectEl) return;
+      var html = '<option value="">' + (presetState.list.length ? '未选择预设（直接编辑全局 CSS）' : '暂无 CSS 预设（直接编辑全局 CSS）') + '</option>';
+      for (var pi = 0; pi < presetState.list.length; pi++) {
+        var p = presetState.list[pi];
+        html += '<option value="' + escapeHtml(p.id) + '"' + (p.id === presetState.selectedId ? ' selected' : '') + '>' + escapeHtml(p.name) + '</option>';
+      }
+      presetSelectEl.innerHTML = html;
+      updatePresetStatusUI();
+    }
+
+    async function refreshPresetsFromStorage(preferId) {
+      if (!presetApi) return;
+      try {
+        presetState.list = await presetApi.listPresets(cleanScope);
+        var activeId = preferId !== undefined ? preferId : await presetApi.getActivePresetId(cleanScope);
+        var exists = presetState.list.some(function(p) { return p.id === activeId; });
+        presetState.selectedId = exists ? activeId : '';
+        renderPresetSelect();
+      } catch (_) {}
+    }
+
+    function confirmDiscardIfDirty(actionLabel) {
+      if (!presetApi) return true;
+      var st = presetApi.computeDraftStatus({
+        draftCss: taEl ? taEl.value : draftState.css,
+        selectedPreset: getSelectedPreset(),
+        activeGlobalCss: presetState.activeGlobalCss
+      });
+      if (!st.dirtyVsPreset) return true;
+      return global.confirm ? global.confirm('当前有未保存的 CSS 预设修改，确定继续「' + actionLabel + '」并放弃当前草稿吗？') : true;
+    }
+
+    if (taEl) {
+      taEl.addEventListener('input', updatePresetStatusUI);
+    }
+
+    if (presetSelectEl) {
+      presetSelectEl.onchange = async function() {
+        var nextId = String(presetSelectEl.value || '').trim();
+        if (nextId === presetState.selectedId) return;
+        if (!confirmDiscardIfDirty('切换预设')) {
+          presetSelectEl.value = presetState.selectedId;
+          return;
+        }
+        presetState.selectedId = nextId;
+        if (presetApi) await presetApi.setActivePresetId(cleanScope, nextId);
+        var chosen = getSelectedPreset();
+        if (chosen && taEl) {
+          taEl.value = chosen.css;
+          draftState.css = chosen.css;
+          draftState.dirty = true;
+          renderDiagnostics();
+          notifyToast('已将预设「' + chosen.name + '」载入编辑器草稿（点击底部「保存全局 CSS」后生效）');
+        }
+        updatePresetStatusUI();
+      };
+    }
+
+    if (presetNewBtn && presetApi) {
+      presetNewBtn.onclick = async function() {
+        if (!confirmDiscardIfDirty('新建预设')) return;
+        var name = global.prompt ? global.prompt('请输入新 CSS 预设名称：', '') : '';
+        if (!name || !name.trim()) return;
+        var copyCurrent = global.confirm ? global.confirm('是否基于当前编辑器中的 CSS 创建？（确定=复制当前 CSS，取消=创建空白预设）') : false;
+        try {
+          var created = await presetApi.createPreset(cleanScope, {
+            name: name.trim(),
+            css: copyCurrent ? (taEl ? taEl.value : draftState.css) : ''
+          });
+          if (taEl && !copyCurrent) {
+            taEl.value = '';
+            draftState.css = '';
+            renderDiagnostics();
+          }
+          await refreshPresetsFromStorage(created.id);
+          notifyToast('已新建 CSS 预设「' + created.name + '」');
+        } catch (err) {
+          notifyToast((err && err.message) || '新建预设失败');
+        }
+      };
+    }
+
+    if (presetSaveBtn && presetApi) {
+      presetSaveBtn.onclick = async function() {
+        var cur = getSelectedPreset();
+        if (!cur) {
+          notifyToast('尚未选择预设，请先点击「＋ 新建」或「另存为」');
+          return;
+        }
+        try {
+          var updated = await presetApi.savePreset(cleanScope, cur.id, {
+            css: taEl ? taEl.value : draftState.css
+          });
+          await refreshPresetsFromStorage(updated.id);
+          notifyToast('已保存至预设「' + updated.name + '」（未直接更改正式生效样式）');
+        } catch (err) {
+          notifyToast((err && err.message) || '保存预设失败');
+        }
+      };
+    }
+
+    if (presetSaveAsBtn && presetApi) {
+      presetSaveAsBtn.onclick = async function() {
+        var cur = getSelectedPreset();
+        var defaultName = cur ? (cur.name + ' 副本') : '';
+        var name = global.prompt ? global.prompt('另存为新 CSS 预设名称：', defaultName) : '';
+        if (!name || !name.trim()) return;
+        try {
+          var created = await presetApi.createPreset(cleanScope, {
+            name: name.trim(),
+            css: taEl ? taEl.value : draftState.css
+          });
+          await refreshPresetsFromStorage(created.id);
+          notifyToast('已另存为预设「' + created.name + '」');
+        } catch (err) {
+          notifyToast((err && err.message) || '另存为失败');
+        }
+      };
+    }
+
+    if (presetRenameBtn && presetApi) {
+      presetRenameBtn.onclick = async function() {
+        var cur = getSelectedPreset();
+        if (!cur) return;
+        var name = global.prompt ? global.prompt('重命名 CSS 预设：', cur.name) : '';
+        if (!name || !name.trim() || name.trim() === cur.name) return;
+        try {
+          var renamed = await presetApi.renamePreset(cleanScope, cur.id, name.trim());
+          await refreshPresetsFromStorage(renamed.id);
+          notifyToast('已重命名为「' + renamed.name + '」');
+        } catch (err) {
+          notifyToast((err && err.message) || '重命名失败');
+        }
+      };
+    }
+
+    if (presetDeleteBtn && presetApi) {
+      presetDeleteBtn.onclick = async function() {
+        var cur = getSelectedPreset();
+        if (!cur) return;
+        var ok = global.confirm ? global.confirm('确定删除 CSS 预设「' + cur.name + '」吗？此操作不会清空当前已生效的全局 CSS。') : false;
+        if (!ok) return;
+        try {
+          await presetApi.deletePreset(cleanScope, cur.id);
+          await refreshPresetsFromStorage('');
+          notifyToast('已删除预设「' + cur.name + '」，已生效全局 CSS 不受影响');
+        } catch (err) {
+          notifyToast((err && err.message) || '删除预设失败');
+        }
+      };
+    }
+
+    function renderReferenceList() {
+      if (!refListEl || !presetApi) return;
+      var entries = presetApi.getReferenceEntries(presetState.activeRefTab, cleanScope, presetState.rulesForRef);
+      var qStr = refSearchEl ? refSearchEl.value : '';
+      var filtered = presetApi.searchReferenceEntries(entries, qStr);
+      if (filtered.length === 0) {
+        refListEl.innerHTML = '<div class="aiw-regex-hint" style="padding:12px 4px;text-align:center;">未找到匹配的参考条目</div>';
+        return;
+      }
+      refListEl.innerHTML = filtered.map(function(item, idx) {
+        var copyVal = item.copyValue !== undefined ? item.copyValue : item.key;
+        var snippet = item.example || copyVal;
+        return '<div class="aiw-gcss-ref-item">' +
+          '<div class="aiw-gcss-ref-item-main">' +
+            '<div class="aiw-gcss-ref-key">' + escapeHtml(item.key) + (item.isDynamic ? ' <span class="aiw-regex-import-tag">动态</span>' : '') + '</div>' +
+            '<div class="aiw-gcss-ref-desc">' + escapeHtml(item.desc || item.label || '') + '</div>' +
+          '</div>' +
+          '<div class="aiw-gcss-ref-item-ops">' +
+            (copyVal ? '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-ref-copy="' + escapeHtml(copyVal) + '">复制</button>' : '') +
+            (snippet && !item.isDynamic && presetState.activeRefTab !== 'security' ? '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-ref-insert="' + idx + '">插入</button>' : '') +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      var copyBtns = refListEl.querySelectorAll('[data-ref-copy]');
+      for (var ci = 0; ci < copyBtns.length; ci++) {
+        copyBtns[ci].onclick = function(ev) {
+          copyTextSafely(ev.currentTarget.getAttribute('data-ref-copy') || '');
+        };
+      }
+      var insertBtns = refListEl.querySelectorAll('[data-ref-insert]');
+      for (var ii = 0; ii < insertBtns.length; ii++) {
+        insertBtns[ii].onclick = function(ev) {
+          var item = filtered[Number(ev.currentTarget.getAttribute('data-ref-insert'))];
+          if (item && taEl && presetApi) {
+            var txt = item.example || item.copyValue || item.key;
+            presetApi.insertTextAtCursor(taEl, txt + '\n');
+            draftState.css = taEl.value;
+            draftState.dirty = true;
+            renderDiagnostics();
+            updatePresetStatusUI();
+            taEl.focus();
+          }
+        };
+      }
+    }
+
+    if (refTabsEl) {
+      refTabsEl.onclick = function(ev) {
+        var btn = ev.target.closest('[data-ref-tab]');
+        if (!btn) return;
+        presetState.activeRefTab = btn.getAttribute('data-ref-tab') || 'components';
+        var allBtns = refTabsEl.querySelectorAll('[data-ref-tab]');
+        for (var bi = 0; bi < allBtns.length; bi++) {
+          allBtns[bi].classList.toggle('is-active', allBtns[bi] === btn);
+        }
+        renderReferenceList();
+      };
+    }
+    if (refSearchEl) {
+      refSearchEl.addEventListener('input', renderReferenceList);
+    }
+    if (refBoxEl) {
+      refBoxEl.addEventListener('toggle', function() {
+        if (refBoxEl.open && storage && typeof storage.listRegexRules === 'function' && presetState.rulesForRef.length === 0) {
+          storage.listRegexRules(cleanScope).then(function(list) {
+            if (draftState.closed) return;
+            presetState.rulesForRef = Array.isArray(list) ? list : [];
+            renderReferenceList();
+          }).catch(function() {});
+        } else if (refBoxEl.open) {
+          renderReferenceList();
+        }
+      });
+    }
+
+    refreshPresetsFromStorage();
+    renderReferenceList();
+
     if (cancelBtn) {
       cancelBtn.onclick = function() {
         if (draftState.saving) return;
+        if (!confirmDiscardIfDirty('关闭编辑器')) return;
         closeRegexSharedModal(modal);
       };
     }
