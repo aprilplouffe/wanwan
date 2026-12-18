@@ -2,7 +2,8 @@
 (function(global) {
   'use strict';
 
-  var MODULE_VERSION = '10.4-A';
+  var MODULE_VERSION = '12-F7';
+  var MAX_PRESET_NOTE_LEN = 200;
   var VALID_SCOPES = { zhiyu: true, dream: true };
   var MAX_CSS_LEN = 32768;
   var MAX_CSS_RULES = 400;
@@ -60,17 +61,61 @@
     return null;
   }
 
-  function normalizePresetRecord(raw, cleanScope) {
+  // 已启用样式库同步缓存（供渲染器无异步开销读取）
+  var _enabledLibraryCache = {
+    zhiyu: [],
+    dream: []
+  };
+
+  function syncEnabledLibraryCache(cleanScope, list) {
+    var src = Array.isArray(list) ? list : [];
+    var enabledList = src.filter(function(item) {
+      return item && item.scope === cleanScope && item.enabled === true;
+    }).sort(function(a, b) {
+      var oa = Number.isFinite(Number(a.order)) ? Number(a.order) : 0;
+      var ob = Number.isFinite(Number(b.order)) ? Number(b.order) : 0;
+      if (oa !== ob) return oa - ob;
+      return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
+    _enabledLibraryCache[cleanScope] = enabledList.map(function(item) {
+      return Object.assign({}, item);
+    });
+    try {
+      if (global.localStorage && typeof global.localStorage.setItem === 'function') {
+        global.localStorage.setItem(getPresetsKey(cleanScope), JSON.stringify(src));
+      }
+    } catch (_) {}
+  }
+
+  function notifyStyleLibraryChanged(cleanScope, reason) {
+    var stg = global.AiWorkspaceStorage;
+    if (stg && typeof stg.bumpRegexGlobalCssRevision === 'function') {
+      try {
+        stg.bumpRegexGlobalCssRevision(cleanScope, reason || 'library_update');
+      } catch (_) {}
+    }
+  }
+
+  function normalizePresetRecord(raw, cleanScope, fallbackOrder, activePresetIdForMigration) {
     if (!raw || typeof raw !== 'object') return null;
     var id = String(raw.id || '').trim();
     var name = String(raw.name || '').trim().slice(0, MAX_PRESET_NAME_LEN);
     if (!id || !name) return null;
     var nowIso = new Date().toISOString();
+    var hasExplicitEnabled = typeof raw.enabled === 'boolean';
+    var enabledVal = hasExplicitEnabled
+      ? raw.enabled === true
+      : (activePresetIdForMigration ? id === activePresetIdForMigration : false);
+    var orderNum = Number(raw.order);
+    var orderVal = Number.isFinite(orderNum) ? orderNum : (Number.isFinite(Number(fallbackOrder)) ? Number(fallbackOrder) : 0);
     return {
       id: id,
       scope: cleanScope,
       name: name,
+      note: raw.note != null ? String(raw.note).trim().slice(0, MAX_PRESET_NOTE_LEN) : '',
       css: raw.css != null ? String(raw.css) : '',
+      enabled: enabledVal,
+      order: orderVal,
       createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso,
       updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : nowIso
     };
@@ -85,13 +130,35 @@
     } else {
       rawList = _memoryStore[cleanScope].presets;
     }
-    if (!Array.isArray(rawList)) return [];
+    if (!Array.isArray(rawList)) {
+      syncEnabledLibraryCache(cleanScope, []);
+      return [];
+    }
+    var needsMigration = false;
+    for (var m = 0; m < rawList.length; m++) {
+      if (rawList[m] && typeof rawList[m] === 'object' && typeof rawList[m].enabled !== 'boolean') {
+        needsMigration = true;
+        break;
+      }
+    }
+    var activeIdForMigration = needsMigration ? await getActivePresetId(cleanScope) : '';
     var out = [];
     for (var i = 0; i < rawList.length; i++) {
-      var rec = normalizePresetRecord(rawList[i], cleanScope);
+      var rec = normalizePresetRecord(rawList[i], cleanScope, i, activeIdForMigration);
       if (rec && rec.scope === cleanScope) {
         out.push(rec);
       }
+    }
+    out.sort(function(a, b) {
+      var oa = Number.isFinite(Number(a.order)) ? Number(a.order) : 0;
+      var ob = Number.isFinite(Number(b.order)) ? Number(b.order) : 0;
+      if (oa !== ob) return oa - ob;
+      return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
+    if (needsMigration && out.length > 0) {
+      await persistPresets(cleanScope, out);
+    } else {
+      syncEnabledLibraryCache(cleanScope, out);
     }
     return out;
   }
@@ -103,6 +170,7 @@
     } else {
       _memoryStore[cleanScope].presets = list.slice();
     }
+    syncEnabledLibraryCache(cleanScope, list);
   }
 
   async function getActivePresetId(scope) {
@@ -154,7 +222,10 @@
       id: id,
       scope: cleanScope,
       name: name,
+      note: src.note != null ? String(src.note).trim().slice(0, MAX_PRESET_NOTE_LEN) : '',
       css: css,
+      enabled: src.enabled === true,
+      order: Number.isFinite(Number(src.order)) ? Number(src.order) : list.length,
       createdAt: nowIso,
       updatedAt: nowIso
     };
@@ -201,8 +272,23 @@
     if (src.name != null && String(src.name).trim()) {
       updated.name = String(src.name).trim().slice(0, MAX_PRESET_NAME_LEN);
     }
+    if (src.note !== undefined) {
+      updated.note = src.note != null ? String(src.note).trim().slice(0, MAX_PRESET_NOTE_LEN) : '';
+    }
+    if (typeof src.enabled === 'boolean') {
+      updated.enabled = src.enabled === true;
+    }
+    if (Number.isFinite(Number(src.order))) {
+      updated.order = Number(src.order);
+    }
+    var wasEnabled = list[idx].enabled === true;
+    var cssChanged = list[idx].css !== updated.css;
+    var enabledChanged = wasEnabled !== (updated.enabled === true);
     list[idx] = updated;
     await persistPresets(cleanScope, list);
+    if (enabledChanged || (updated.enabled && cssChanged)) {
+      notifyStyleLibraryChanged(cleanScope, enabledChanged ? (updated.enabled ? 'library_enable' : 'library_disable') : 'library_update');
+    }
     return Object.assign({}, updated);
   }
 
@@ -245,13 +331,176 @@
     var list = await listPresets(cleanScope);
     var nextList = list.filter(function(item) { return item.id !== rid; });
     if (nextList.length === list.length) return false;
+    var removedWasEnabled = list.some(function(item) { return item.id === rid && item.enabled === true; });
     await persistPresets(cleanScope, nextList);
     var activeId = await getActivePresetId(cleanScope);
     if (activeId === rid) {
       await setActivePresetId(cleanScope, '');
     }
-    // 不自动清空当前已生效的全局 CSS
+    if (removedWasEnabled) {
+      notifyStyleLibraryChanged(cleanScope, 'library_delete');
+    }
+    // 不自动清空当前已生效的基础全局 CSS
     return true;
+  }
+
+  async function setPresetEnabled(scope, presetId, enabled) {
+    var cleanScope = validateScope(scope);
+    var rid = String(presetId || '').trim();
+    if (!rid) return null;
+    var list = await listPresets(cleanScope);
+    var idx = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === rid) { idx = i; break; }
+    }
+    if (idx < 0) return null;
+    var nextEnabled = enabled === true;
+    if (list[idx].enabled === nextEnabled) return Object.assign({}, list[idx]);
+    list[idx] = Object.assign({}, list[idx], {
+      enabled: nextEnabled,
+      updatedAt: new Date().toISOString()
+    });
+    await persistPresets(cleanScope, list);
+    notifyStyleLibraryChanged(cleanScope, nextEnabled ? 'library_enable' : 'library_disable');
+    return Object.assign({}, list[idx]);
+  }
+
+  async function reorderPreset(scope, presetId, direction) {
+    var cleanScope = validateScope(scope);
+    var rid = String(presetId || '').trim();
+    var dir = direction === 'up' ? -1 : (direction === 'down' ? 1 : 0);
+    if (!rid || !dir) return false;
+    var list = await listPresets(cleanScope);
+    var idx = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === rid) { idx = i; break; }
+    }
+    var targetIdx = idx + dir;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= list.length) return false;
+    var tmp = list[idx];
+    list[idx] = list[targetIdx];
+    list[targetIdx] = tmp;
+    for (var k = 0; k < list.length; k++) {
+      list[k] = Object.assign({}, list[k], { order: k });
+    }
+    await persistPresets(cleanScope, list);
+    if (list[idx].enabled || list[targetIdx].enabled) {
+      notifyStyleLibraryChanged(cleanScope, 'library_reorder');
+    }
+    return true;
+  }
+
+  async function duplicatePreset(scope, presetId) {
+    var cleanScope = validateScope(scope);
+    var rid = String(presetId || '').trim();
+    if (!rid) return null;
+    var list = await listPresets(cleanScope);
+    var found = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === rid) { found = list[i]; break; }
+    }
+    if (!found) return null;
+    return createPreset(cleanScope, {
+      name: (found.name + ' 副本').slice(0, MAX_PRESET_NAME_LEN),
+      note: found.note || '',
+      css: found.css || '',
+      enabled: false,
+      select: false
+    });
+  }
+
+  function detectSimpleSelectorConflicts(enabledEntries) {
+    var selectorMap = Object.create(null);
+    var blockRe = /([^{}]+)\{[^{}]*\}/g;
+    for (var i = 0; i < enabledEntries.length; i++) {
+      var entry = enabledEntries[i];
+      var css = String(entry.css || '').replace(/\/\*[\s\S]*?\*\//g, '');
+      blockRe.lastIndex = 0;
+      var m;
+      while ((m = blockRe.exec(css)) !== null) {
+        var selRaw = m[1].trim();
+        if (!selRaw || selRaw.charAt(0) === '@') continue;
+        var parts = selRaw.split(',');
+        for (var p = 0; p < parts.length; p++) {
+          var sel = parts[p].trim();
+          if (!sel) continue;
+          if (!selectorMap[sel]) selectorMap[sel] = [];
+          if (selectorMap[sel].indexOf(entry.name) === -1) {
+            selectorMap[sel].push(entry.name);
+          }
+        }
+      }
+    }
+    var conflicts = [];
+    var keys = Object.keys(selectorMap);
+    for (var k = 0; k < keys.length; k++) {
+      if (selectorMap[keys[k]].length > 1) {
+        conflicts.push({ selector: keys[k], styles: selectorMap[keys[k]] });
+      }
+    }
+    return conflicts;
+  }
+
+  function buildLibraryCssFromEntries(entries) {
+    var list = Array.isArray(entries) ? entries.filter(function(item) {
+      return item && item.enabled === true;
+    }) : [];
+    list.sort(function(a, b) {
+      var oa = Number.isFinite(Number(a.order)) ? Number(a.order) : 0;
+      var ob = Number.isFinite(Number(b.order)) ? Number(b.order) : 0;
+      if (oa !== ob) return oa - ob;
+      return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
+    var chunks = [];
+    var sources = [];
+    var totalChars = 0;
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      var cssText = String(e.css || '');
+      if (!cssText.trim()) continue;
+      totalChars += cssText.length;
+      sources.push({ id: e.id, name: e.name, chars: cssText.length, order: e.order });
+      chunks.push('/* [style: ' + e.name.replace(/\*\//g, '') + '] */\n' + cssText);
+    }
+    var combined = chunks.join('\n\n');
+    return {
+      css: combined,
+      enabledCount: list.length,
+      totalChars: totalChars,
+      combinedChars: combined.length,
+      maxChars: MAX_CSS_LEN,
+      overBudget: totalChars > MAX_CSS_LEN || combined.length > MAX_CSS_LEN,
+      sources: sources,
+      conflicts: detectSimpleSelectorConflicts(list)
+    };
+  }
+
+  function getEnabledLibraryCssSync(scope) {
+    var cleanScope = validateScope(scope);
+    var cached = _enabledLibraryCache[cleanScope];
+    if ((!cached || cached.length === 0) && global.localStorage && typeof global.localStorage.getItem === 'function') {
+      try {
+        var raw = global.localStorage.getItem(getPresetsKey(cleanScope));
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            var norm = [];
+            for (var i = 0; i < parsed.length; i++) {
+              var rec = normalizePresetRecord(parsed[i], cleanScope, i, '');
+              if (rec && rec.scope === cleanScope) norm.push(rec);
+            }
+            syncEnabledLibraryCache(cleanScope, norm);
+            cached = _enabledLibraryCache[cleanScope];
+          }
+        }
+      } catch (_) {}
+    }
+    return buildLibraryCssFromEntries(cached || []);
+  }
+
+  async function buildEnabledLibraryCss(scope) {
+    var list = await listPresets(scope);
+    return buildLibraryCssFromEntries(list);
   }
 
   function computeDraftStatus(options) {
@@ -390,7 +639,10 @@
     { category: 'security', key: '@import / @font-face / url()', label: '禁止外部资源加载', desc: '外部样式导入、外部字体与未授权远程资源 URL 会被安全净化器拦截。', scope: '禁止', example: '/* 禁止：@import url("https://..."); */' },
     { category: 'security', key: 'expression() / javascript:', label: '禁止危险 CSS 函数', desc: '任何可执行脚本表达或危险协议均会被直接移除。', scope: '禁止', example: '/* 禁止：background: url(javascript:...) */' },
     { category: 'security', key: 'position: fixed / 超大尺寸', label: '限制破坏布局写法', desc: '固定定位、高开销滤镜及超大尺寸会触发净化或降级。', scope: '受限', example: '/* 避免使用 position: fixed 与无限循环动画 */' },
-    { category: 'security', key: '32768 字符 / 400 条规则', label: '联合预算上限', desc: '全局 CSS 与单组件局部 <style> / 内联样式共用 32768 字符与 400 条规则上限。', scope: '预算上限', example: '/* 建议保持精简，优先使用 CSS 变量复用 */' }
+    { category: 'security', key: '三层样式与层叠顺序', label: '多样式共存规则', desc: '顺序：宿主基础主题 → 基础全局 CSS → 已启用样式库（按排序）→ 当前正则专属 CSS → 组件 HTML <style> → 内联 style。', scope: '12-F7 架构', example: '/* 不同组件建议使用唯一根类名，例如 .heart-diary、.phone-chat、.weather-bar */' },
+    { category: 'security', key: '全局 vs 专属 CSS', label: '作用域区别', desc: '全局 CSS 与样式库可跨多个组件复用；正则专属 CSS 仅注入该条正则生成的组件，互不污染。', scope: '12-F7 架构', example: '.heart-diary .entry { padding: 8px 12px; }' },
+    { category: 'security', key: '@container aiw-regex', label: '响应式容器查询', desc: '系统组件容器已声明 container-name: aiw-regex，同一套正则可自动适配电脑、平板与手机。', scope: '12-F6 响应式', example: '@container aiw-regex (min-width: 600px) {\n  .grid { grid-template-columns: repeat(2, 1fr); }\n}' },
+    { category: 'security', key: '32768 字符 / 400 条规则', label: '联合预算上限', desc: '基础全局 CSS、已启用样式库、专属 CSS 与组件 <style> 共用 32768 字符与 400 条规则上限；超限时提示而不静默丢弃。', scope: '预算上限', example: '/* 建议保持精简，优先使用 CSS 变量复用 */' }
   ]);
 
   // ===== 10.4-A 静态安全提取自定义类名（绝不注入 DOM、绝不运行正则或 JS） =====
@@ -557,6 +809,13 @@
     savePreset: savePreset,
     renamePreset: renamePreset,
     deletePreset: deletePreset,
+    setPresetEnabled: setPresetEnabled,
+    togglePresetEnabled: setPresetEnabled,
+    reorderPreset: reorderPreset,
+    duplicatePreset: duplicatePreset,
+    buildLibraryCssFromEntries: buildLibraryCssFromEntries,
+    buildEnabledLibraryCss: buildEnabledLibraryCss,
+    getEnabledLibraryCssSync: getEnabledLibraryCssSync,
     computeDraftStatus: computeDraftStatus,
     extractCustomClassesFromRules: extractCustomClassesFromRules,
     invalidateClassCache: invalidateClassCache,

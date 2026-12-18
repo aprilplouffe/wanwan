@@ -11338,6 +11338,11 @@
       userVisible: existingRule ? (existingRule.userVisible === true) : false
     };
 
+    var localCssDraft = {
+      css: (existingRule && typeof existingRule.localCss === 'string') ? existingRule.localCss : '',
+      enabled: Boolean(existingRule && existingRule.localCssEnabled === true),
+      useGlobalCss: existingRule ? (existingRule.useGlobalCss !== false) : true
+    };
     var aiOutputMod = global.AiWorkspaceRegexAIOutput || null;
     var rawExistingAO = (existingRule && existingRule.aiOutput && typeof existingRule.aiOutput === 'object')
       ? existingRule.aiOutput
@@ -12038,6 +12043,45 @@
               '<div data-re="ao-diagnostics" style="display:none;flex-direction:column;gap:4px;"></div>' +
             '</div>' +
           '</div>' +
+
+          // 12-F7: 专属 CSS（默认折叠，工具模式与通用模式共用）
+          '<details class="aiw-regex-local-css-section" data-re="local-css-section" style="margin-bottom:12px;border:1px solid var(--aiw-border);border-radius:10px;padding:8px 12px;background:var(--aiw-surface-soft, rgba(148,163,184,0.06));">' +
+            '<summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--aiw-text);list-style-position:inside;user-select:none;">' +
+              '专属 CSS <span data-re="local-css-badge" style="color:var(--aiw-hint);font-weight:500;font-size:12px;">' + (localCssDraft.enabled ? '· 已启用' : '· 未启用') + '</span>' +
+            '</summary>' +
+            '<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">' +
+              '<label class="aiw-regex-switch-row" style="padding:4px 0;">' +
+                '<div>' +
+                  '<div class="aiw-regex-switch-title">启用本条正则专属 CSS</div>' +
+                  '<div class="aiw-regex-switch-sub">仅作用于本条正则生成的组件，不污染其他组件</div>' +
+                '</div>' +
+                '<span class="aiw-switch" style="margin:0;">' +
+                  '<input type="checkbox" data-re="local-css-enabled"' + (localCssDraft.enabled ? ' checked' : '') + '>' +
+                  '<span class="aiw-switch-track"></span>' +
+                '</span>' +
+              '</label>' +
+              '<label class="aiw-regex-switch-row" style="padding:4px 0;">' +
+                '<div>' +
+                  '<div class="aiw-regex-switch-title">叠加全局 CSS 与已启用样式库</div>' +
+                  '<div class="aiw-regex-switch-sub">关闭后此组件仅使用宿主基础主题与自身样式</div>' +
+                '</div>' +
+                '<span class="aiw-switch" style="margin:0;">' +
+                  '<input type="checkbox" data-re="local-css-use-global"' + (localCssDraft.useGlobalCss ? ' checked' : '') + '>' +
+                  '<span class="aiw-switch-track"></span>' +
+                '</span>' +
+              '</label>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+                '<span class="aiw-regex-hint" data-re="local-css-counter">' + localCssDraft.css.length + ' / 32768</span>' +
+                '<div style="display:flex;gap:6px;">' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="local-css-copy" style="padding:2px 8px;font-size:11px;">复制</button>' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="local-css-paste" style="padding:2px 8px;font-size:11px;">粘贴</button>' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="local-css-clear" style="padding:2px 8px;font-size:11px;">清空</button>' +
+                '</div>' +
+              '</div>' +
+              '<textarea data-re="local-css-ta" class="aiw-field-textarea aiw-mono-ta" rows="6" spellcheck="false" placeholder="例如：\n.heart-diary { border-radius: 14px; padding: 12px; }\n@container aiw-regex (min-width: 600px) { .heart-diary .grid { grid-template-columns: 1fr 1fr; } }">' + escapeHtml(localCssDraft.css) + '</textarea>' +
+              '<div class="aiw-regex-hint" data-re="local-css-diag" style="display:none;color:var(--aiw-danger, #dc2626);"></div>' +
+            '</div>' +
+          '</details>' +
 
           // Enable & Visibility Switches
           '<div class="aiw-regex-switch-list">' +
@@ -14134,6 +14178,18 @@
           replacement: active.replacement,
           enabled: currentMode === 'general' ? generalDraft.enabled : toolCommon.enabled,
           userVisible: currentMode === 'general' ? generalDraft.userVisible : toolCommon.userVisible,
+          localCss: (function() {
+            var lcTa = q('local-css-ta');
+            return lcTa ? String(lcTa.value || '') : localCssDraft.css;
+          })(),
+          localCssEnabled: (function() {
+            var lcChk = q('local-css-enabled');
+            return lcChk ? Boolean(lcChk.checked) : localCssDraft.enabled;
+          })(),
+          useGlobalCss: (function() {
+            var ugChk = q('local-css-use-global');
+            return ugChk ? Boolean(ugChk.checked) : localCssDraft.useGlobalCss;
+          })(),
           aiOutput: (function() {
             syncAIOutputDraftFromInputs();
             var nextAo = Object.assign({}, aiOutputDraft, {
@@ -14146,6 +14202,21 @@
           })()
         };
 
+        if (payload.localCssEnabled && payload.localCss.trim() && global.AiWorkspaceRegexPreview && typeof global.AiWorkspaceRegexPreview.inspectGlobalCss === 'function') {
+          var lcInsp = global.AiWorkspaceRegexPreview.inspectGlobalCss(payload.localCss);
+          if (!lcInsp.valid || lcInsp.overLimit) {
+            var lcErrMsg = (lcInsp.blockingErrors && lcInsp.blockingErrors[0]) || '专属 CSS 语法不合法或超出预算上限';
+            notifyToast(lcErrMsg);
+            var lcDiagEl = q('local-css-diag');
+            if (lcDiagEl) {
+              lcDiagEl.textContent = lcErrMsg;
+              lcDiagEl.style.display = 'block';
+            }
+            var lcSec = q('local-css-section');
+            if (lcSec) lcSec.open = true;
+            return;
+          }
+        }
         if (!payload.pattern) {
           notifyToast(currentMode === 'general' ? '请输入正则表达式' : '请先自动生成或填写正则表达式主体');
           var patEl = q(currentMode === 'general' ? 'general-pattern' : (currentCategory === 'component' ? 'comp-pattern' : (currentCategory === 'symbol' ? 'sym-pattern' : (currentCategory === 'textStyle' ? 'ts-pattern' : 'filter-pattern'))));
@@ -14186,6 +14257,62 @@
         }
       };
     }
+    // 12-F7: 专属 CSS 交互绑定
+    (function wireLocalCssControls() {
+      var lcChk = q('local-css-enabled');
+      var ugChk = q('local-css-use-global');
+      var lcTa = q('local-css-ta');
+      var lcBadge = q('local-css-badge');
+      var lcCounter = q('local-css-counter');
+      var lcDiag = q('local-css-diag');
+      var lcCopy = q('local-css-copy');
+      var lcPaste = q('local-css-paste');
+      var lcClear = q('local-css-clear');
+
+      function updateLcState() {
+        localCssDraft.enabled = lcChk ? Boolean(lcChk.checked) : localCssDraft.enabled;
+        localCssDraft.useGlobalCss = ugChk ? Boolean(ugChk.checked) : localCssDraft.useGlobalCss;
+        localCssDraft.css = lcTa ? String(lcTa.value || '') : localCssDraft.css;
+        if (lcBadge) lcBadge.textContent = localCssDraft.enabled ? '· 已启用' : '· 未启用';
+        if (lcCounter) lcCounter.textContent = localCssDraft.css.length + ' / 32768';
+        if (lcDiag) {
+          var errText = '';
+          if (localCssDraft.css.length > 32768) {
+            errText = '专属 CSS 超过 32768 字符上限';
+          } else if (localCssDraft.css.trim() && global.AiWorkspaceRegexPreview && typeof global.AiWorkspaceRegexPreview.inspectGlobalCss === 'function') {
+            var ins = global.AiWorkspaceRegexPreview.inspectGlobalCss(localCssDraft.css);
+            if (!ins.valid) {
+              errText = (ins.blockingErrors && ins.blockingErrors[0]) || 'CSS 语法或安全校验未通过';
+            }
+          }
+          lcDiag.textContent = errText;
+          lcDiag.style.display = errText ? 'block' : 'none';
+        }
+      }
+
+      if (lcChk) lcChk.addEventListener('change', updateLcState);
+      if (ugChk) ugChk.addEventListener('change', updateLcState);
+      if (lcTa) lcTa.addEventListener('input', updateLcState);
+      if (lcCopy) lcCopy.addEventListener('click', function() {
+        copyTextSafely(lcTa ? lcTa.value : localCssDraft.css);
+      });
+      if (lcPaste) lcPaste.addEventListener('click', async function() {
+        if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+          notifyToast('当前浏览器不支持读取剪贴板，请手动粘贴');
+          return;
+        }
+        try {
+          var clip = await navigator.clipboard.readText();
+          if (lcTa && clip) { lcTa.value = String(clip); updateLcState(); }
+        } catch (_) {
+          notifyToast('未获得剪贴板读取权限，请手动粘贴');
+        }
+      });
+      if (lcClear) lcClear.addEventListener('click', function() {
+        if (lcTa) { lcTa.value = ''; updateLcState(); }
+      });
+      updateLcState();
+    })();
   }
 
   global.openSharedRegexEditor = openSharedRegexEditor;
@@ -14288,6 +14415,8 @@
             '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-gcss="preset-delete">删除</button>' +
           '</div>' +
           '<div class="aiw-gcss-preset-status" data-gcss="preset-status"></div>' +
+          '<div class="aiw-gcss-lib-summary" data-gcss="lib-summary" style="margin-top:8px;font-size:11.5px;color:var(--aiw-hint);"></div>' +
+          '<div class="aiw-gcss-lib-list" data-gcss="lib-list" style="margin-top:6px;display:flex;flex-direction:column;gap:4px;max-height:180px;overflow-y:auto;"></div>' +
         '</div>' +
 
         '<div class="aiw-gcss-head-row">' +
@@ -14576,15 +14705,97 @@
       if (presetDeleteBtn) presetDeleteBtn.disabled = !curPreset;
     }
 
+    function renderStyleLibraryList() {
+      var libListEl = q('lib-list');
+      var libSummaryEl = q('lib-summary');
+      if (!libListEl || !presetApi) return;
+      var list = presetState.list || [];
+      if (list.length === 0) {
+        libListEl.innerHTML = '';
+        if (libSummaryEl) libSummaryEl.textContent = '样式库暂无条目（可点击「＋ 新建」或「另存为」创建可共存样式）';
+        return;
+      }
+      var libInfo = typeof presetApi.buildLibraryCssFromEntries === 'function'
+        ? presetApi.buildLibraryCssFromEntries(list)
+        : { enabledCount: 0, totalChars: 0, maxChars: maxCssLen, overBudget: false, conflicts: [] };
+      if (libSummaryEl) {
+        var summaryText = '样式库已启用 ' + libInfo.enabledCount + ' / ' + list.length + ' 个 · 合计 ' + libInfo.totalChars + ' / ' + maxCssLen + ' 字符';
+        if (libInfo.overBudget) summaryText += '（⚠ 超出联合预算，未自动截断）';
+        else if (libInfo.conflicts && libInfo.conflicts.length > 0) summaryText += '（检测到 ' + libInfo.conflicts.length + ' 处同名选择器覆盖，按排序靠后者生效）';
+        libSummaryEl.textContent = summaryText;
+        libSummaryEl.style.color = libInfo.overBudget ? 'var(--aiw-danger, #dc2626)' : 'var(--aiw-hint)';
+      }
+      libListEl.innerHTML = list.map(function(p, idx) {
+        var checkedAttr = p.enabled ? ' checked' : '';
+        var isEditing = p.id === presetState.selectedId;
+        return '<div class="aiw-gcss-lib-row" data-lib-id="' + escapeHtml(p.id) + '" style="display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:8px;border:1px solid ' + (isEditing ? 'var(--aiw-pink-deep, #db2777)' : 'var(--aiw-border)') + ';font-size:12px;">' +
+          '<input type="checkbox" data-lib-toggle="' + escapeHtml(p.id) + '"' + checkedAttr + ' aria-label="启用样式 ' + escapeHtml(p.name) + '">' +
+          '<span data-lib-pick="' + escapeHtml(p.id) + '" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;">' + escapeHtml(p.name) + '</span>' +
+          '<span style="color:var(--aiw-hint);font-size:11px;">' + (p.css ? p.css.length : 0) + '字</span>' +
+          '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-lib-up="' + escapeHtml(p.id) + '"' + (idx === 0 ? ' disabled' : '') + ' style="padding:1px 5px;font-size:10px;" title="上移">↑</button>' +
+          '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-lib-down="' + escapeHtml(p.id) + '"' + (idx === list.length - 1 ? ' disabled' : '') + ' style="padding:1px 5px;font-size:10px;" title="下移">↓</button>' +
+          '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-lib-dup="' + escapeHtml(p.id) + '" style="padding:1px 5px;font-size:10px;" title="复制">复制</button>' +
+        '</div>';
+      }).join('');
+
+      Array.prototype.forEach.call(libListEl.querySelectorAll('[data-lib-toggle]'), function(chk) {
+        chk.onchange = async function() {
+          var id = chk.getAttribute('data-lib-toggle');
+          if (typeof presetApi.setPresetEnabled === 'function') {
+            await presetApi.setPresetEnabled(cleanScope, id, !!chk.checked);
+            await refreshPresetsFromStorage(presetState.selectedId);
+          }
+        };
+      });
+      Array.prototype.forEach.call(libListEl.querySelectorAll('[data-lib-pick]'), function(el) {
+        el.onclick = function() {
+          var id = el.getAttribute('data-lib-pick');
+          if (presetSelectEl && id !== presetState.selectedId) {
+            presetSelectEl.value = id;
+            presetSelectEl.onchange();
+          }
+        };
+      });
+      Array.prototype.forEach.call(libListEl.querySelectorAll('[data-lib-up]'), function(btn) {
+        btn.onclick = async function() {
+          var id = btn.getAttribute('data-lib-up');
+          if (typeof presetApi.reorderPreset === 'function') {
+            await presetApi.reorderPreset(cleanScope, id, 'up');
+            await refreshPresetsFromStorage(presetState.selectedId);
+          }
+        };
+      });
+      Array.prototype.forEach.call(libListEl.querySelectorAll('[data-lib-down]'), function(btn) {
+        btn.onclick = async function() {
+          var id = btn.getAttribute('data-lib-down');
+          if (typeof presetApi.reorderPreset === 'function') {
+            await presetApi.reorderPreset(cleanScope, id, 'down');
+            await refreshPresetsFromStorage(presetState.selectedId);
+          }
+        };
+      });
+      Array.prototype.forEach.call(libListEl.querySelectorAll('[data-lib-dup]'), function(btn) {
+        btn.onclick = async function() {
+          var id = btn.getAttribute('data-lib-dup');
+          if (typeof presetApi.duplicatePreset === 'function') {
+            var dup = await presetApi.duplicatePreset(cleanScope, id);
+            await refreshPresetsFromStorage(dup ? dup.id : presetState.selectedId);
+            if (dup) notifyToast('已复制样式「' + dup.name + '」（默认未启用）');
+          }
+        };
+      });
+    }
+
     function renderPresetSelect() {
       if (!presetSelectEl) return;
-      var html = '<option value="">' + (presetState.list.length ? '未选择预设（直接编辑全局 CSS）' : '暂无 CSS 预设（直接编辑全局 CSS）') + '</option>';
+      var html = '<option value="">' + (presetState.list.length ? '未选择样式（直接编辑基础全局 CSS）' : '暂无样式库条目（直接编辑基础全局 CSS）') + '</option>';
       for (var pi = 0; pi < presetState.list.length; pi++) {
         var p = presetState.list[pi];
-        html += '<option value="' + escapeHtml(p.id) + '"' + (p.id === presetState.selectedId ? ' selected' : '') + '>' + escapeHtml(p.name) + '</option>';
+        html += '<option value="' + escapeHtml(p.id) + '"' + (p.id === presetState.selectedId ? ' selected' : '') + '>' + escapeHtml(p.name) + (p.enabled ? ' [已启用]' : '') + '</option>';
       }
       presetSelectEl.innerHTML = html;
       updatePresetStatusUI();
+      renderStyleLibraryList();
     }
 
     async function refreshPresetsFromStorage(preferId) {

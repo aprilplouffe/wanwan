@@ -1384,46 +1384,66 @@
       : (global.AiWorkspaceStorage && typeof global.AiWorkspaceStorage.getRegexGlobalCssSync === 'function'
         ? global.AiWorkspaceStorage
         : null);
-    if (!svc) {
-      return { enabled: false, css: '', rawLen: 0, sanitizedCss: '', ruleCount: 0, revision: 0, valid: true };
-    }
     var rec = null;
-    try {
-      rec = svc.getRegexGlobalCssSync(cleanScope);
-    } catch (_) {
-      rec = null;
+    if (svc && typeof svc.getRegexGlobalCssSync === 'function') {
+      try {
+        rec = svc.getRegexGlobalCssSync(cleanScope);
+      } catch (_) {
+        rec = null;
+      }
     }
-    if (!rec || rec.scope !== cleanScope) {
-      return { enabled: false, css: '', rawLen: 0, sanitizedCss: '', ruleCount: 0, revision: 0, valid: true };
+    var rev = (rec && rec.scope === cleanScope) ? (Number(rec.revision) || 0) : 0;
+    var baseEnabled = !!(rec && rec.scope === cleanScope && rec.enabled === true && rec.css && String(rec.css).trim());
+    var combinedParts = [];
+    if (baseEnabled) {
+      combinedParts.push(String(rec.css));
     }
-    var rev = Number(rec.revision) || 0;
-    if (rec.enabled !== true || !rec.css || !String(rec.css).trim()) {
-      return { enabled: false, css: '', rawLen: 0, sanitizedCss: '', ruleCount: 0, revision: rev, valid: true };
+    var libraryEnabledCount = 0;
+    var libraryConflicts = [];
+    var presetApi = global.AiWorkspaceRegexCssPresets;
+    if (presetApi && typeof presetApi.getEnabledLibraryCssSync === 'function') {
+      try {
+        var libRes = presetApi.getEnabledLibraryCssSync(cleanScope);
+        if (libRes && libRes.enabledCount > 0 && libRes.css && String(libRes.css).trim()) {
+          libraryEnabledCount = libRes.enabledCount;
+          libraryConflicts = Array.isArray(libRes.conflicts) ? libRes.conflicts : [];
+          combinedParts.push(String(libRes.css));
+        }
+      } catch (_) {}
+    }
+    var combinedCss = combinedParts.join('\n\n');
+    if (!combinedCss.trim()) {
+      return { enabled: false, css: '', rawLen: 0, sanitizedCss: '', ruleCount: 0, revision: rev, libraryEnabledCount: 0, conflicts: [], valid: true };
     }
     var previewMod = getPreviewModule();
     if (!previewMod || typeof previewMod.inspectGlobalCss !== 'function') {
-      return { enabled: false, css: '', rawLen: 0, sanitizedCss: '', ruleCount: 0, revision: rev, valid: false, invalidReason: 'PREVIEW_MODULE_UNAVAILABLE' };
+      return { enabled: false, css: '', rawLen: combinedCss.length, sanitizedCss: '', ruleCount: 0, revision: rev, libraryEnabledCount: libraryEnabledCount, conflicts: libraryConflicts, valid: false, invalidReason: 'PREVIEW_MODULE_UNAVAILABLE' };
     }
-    var insp = previewMod.inspectGlobalCss(rec.css);
+    var insp = previewMod.inspectGlobalCss(combinedCss);
     if (!insp.valid || insp.overLimit) {
       return {
         enabled: false,
         css: '',
-        rawLen: rec.css.length,
+        rawLen: combinedCss.length,
         sanitizedCss: '',
         ruleCount: insp.ruleCount || 0,
         revision: rev,
+        libraryEnabledCount: libraryEnabledCount,
+        conflicts: libraryConflicts,
         valid: false,
+        overLimit: !!insp.overLimit,
         invalidReason: insp.overLimit ? 'GLOBAL_CSS_OVER_LIMIT' : 'GLOBAL_CSS_INVALID'
       };
     }
     return {
       enabled: true,
-      css: rec.css,
-      rawLen: rec.css.length,
+      css: combinedCss,
+      rawLen: combinedCss.length,
       sanitizedCss: insp.sanitizedCss || '',
       ruleCount: insp.ruleCount || 0,
       revision: rev,
+      libraryEnabledCount: libraryEnabledCount,
+      conflicts: libraryConflicts,
       valid: true
     };
   }
@@ -1451,14 +1471,33 @@
     }
 
     var opts = options && typeof options === 'object' ? options : {};
-    var globalCssSpec = opts.globalCssSpec || (opts.scope ? getScopedGlobalCssSpec(opts.scope) : null);
+    var useGlobalCss = opts.useGlobalCss !== false;
+    var globalCssSpec = useGlobalCss
+      ? (opts.globalCssSpec || (opts.scope ? getScopedGlobalCssSpec(opts.scope) : null))
+      : null;
     var sanitizeOpts = null;
-    if (globalCssSpec && globalCssSpec.enabled !== false && globalCssSpec.sanitizedCss) {
+    if (useGlobalCss && globalCssSpec && globalCssSpec.enabled !== false && globalCssSpec.sanitizedCss) {
       sanitizeOpts = {
         sanitizedGlobalCss: globalCssSpec.sanitizedCss,
         globalCssRuleCount: globalCssSpec.ruleCount || 0,
         globalCssRawLen: globalCssSpec.rawLen || globalCssSpec.totalChars || globalCssSpec.sanitizedCss.length
       };
+    }
+    var ruleExclusiveCss = '';
+    var ruleExclusiveWarnings = [];
+    if (opts.localCssEnabled === true && typeof opts.localCss === 'string' && opts.localCss.trim()) {
+      if (typeof previewMod.inspectGlobalCss === 'function') {
+        var ruleInsp = previewMod.inspectGlobalCss(opts.localCss);
+        var usedLen = sanitizeOpts ? (sanitizeOpts.globalCssRawLen || 0) : 0;
+        var usedRules = sanitizeOpts ? (sanitizeOpts.globalCssRuleCount || 0) : 0;
+        if (!ruleInsp.valid) {
+          ruleExclusiveWarnings.push('RULE_CSS_INVALID');
+        } else if (usedLen + opts.localCss.length > RENDER_LIMITS.MAX_CSS_TOTAL_LEN || usedRules + (ruleInsp.ruleCount || 0) > RENDER_LIMITS.MAX_CSS_RULES) {
+          ruleExclusiveWarnings.push('RULE_CSS_OVER_LIMIT');
+        } else {
+          ruleExclusiveCss = ruleInsp.sanitizedCss || '';
+        }
+      }
     }
 
     var cleanRes;
@@ -1506,7 +1545,10 @@
       return { ok: false, reason: 'MXSS_GUARD_' + verifyRes.reason, warnings: cleanRes.warnings || [] };
     }
 
-    var safeResForDoc = Object.assign({}, cleanRes, { sanitizedStyles: cssGuard.styles });
+    var safeResForDoc = Object.assign({}, cleanRes, {
+      sanitizedStyles: cssGuard.styles,
+      sanitizedRuleCss: ruleExclusiveCss
+    });
     var themeInfo = typeof previewMod.resolvePreviewTheme === 'function'
       ? previewMod.resolvePreviewTheme('follow', hostContainerEl)
       : { mode: 'follow', isDark: false };
@@ -1741,6 +1783,11 @@
       var gRes = sanitizeShadowCssText(docSpec.sanitizedGlobalCss);
       if (!gRes.ok) return gRes;
       cssBlocks.push({ attr: 'data-aiw-global-css', css: gRes.css });
+    }
+    if (typeof docSpec.sanitizedRuleCss === 'string' && docSpec.sanitizedRuleCss.trim()) {
+      var rRes = sanitizeShadowCssText(docSpec.sanitizedRuleCss);
+      if (!rRes.ok) return rRes;
+      cssBlocks.push({ attr: 'data-aiw-rule-css', css: rRes.css });
     }
     var localStyles = Array.isArray(docSpec.sanitizedStyles) ? docSpec.sanitizedStyles : [];
     for (var si = 0; si < localStyles.length; si++) {

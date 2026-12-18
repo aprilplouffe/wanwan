@@ -5872,6 +5872,9 @@
       replacement: raw.replacement != null ? String(raw.replacement) : '',
       enabled: raw.enabled !== false,
       userVisible: raw.userVisible === true,
+      localCss: typeof raw.localCss === 'string' ? raw.localCss.slice(0, MAX_REGEX_GLOBAL_CSS_LEN) : '',
+      localCssEnabled: raw.localCssEnabled === true,
+      useGlobalCss: raw.useGlobalCss !== false,
       order: orderVal,
       createdAt: typeof raw.createdAt === 'string' && raw.createdAt.length > 10 ? raw.createdAt : new Date(createdAtVal).toISOString(),
       updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt.length > 10 ? raw.updatedAt : new Date(updatedAtVal).toISOString()
@@ -6438,6 +6441,17 @@
     getRegexGlobalCssSync: getRegexGlobalCssSync,
     saveRegexGlobalCss: saveRegexGlobalCss,
     setRegexGlobalCssEnabled: setRegexGlobalCssEnabled,
+    bumpRegexGlobalCssRevision: function(scope, reason) {
+      var cleanScope = validateScope(scope);
+      var nextRev = (Number(_regexGlobalCssRevisions[cleanScope]) || 0) + 1;
+      _regexGlobalCssRevisions[cleanScope] = nextRev;
+      var mem = _regexGlobalCssMemoryCache[cleanScope];
+      emitRegexGlobalCssChanged(cleanScope, reason || 'library_update', true, {
+        revision: nextRev,
+        enabled: !!(mem && mem.enabled)
+      });
+      return nextRev;
+    },
     getRegexGlobalCssRevision: getRegexGlobalCssRevision,
     onRegexGlobalCssChanged: onRegexGlobalCssChanged,
     offRegexGlobalCssChanged: offRegexGlobalCssChanged

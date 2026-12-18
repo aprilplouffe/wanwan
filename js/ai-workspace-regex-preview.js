@@ -1556,6 +1556,11 @@
       var safeGlobalCss = String(res.sanitizedGlobalCss).replace(/<\/\s*style/gi, '<\\/style');
       globalCssBlock = '<style data-aiw-global-css="true">\n' + safeGlobalCss + '\n</style>\n';
     }
+    var ruleCssBlock = '';
+    if (typeof res.sanitizedRuleCss === 'string' && res.sanitizedRuleCss.trim()) {
+      var safeRuleCss = String(res.sanitizedRuleCss).replace(/<\/\s*style/gi, '<\\/style');
+      ruleCssBlock = '<style data-aiw-rule-css="true">\n' + safeRuleCss + '\n</style>\n';
+    }
     var userCssBlocks = (res.sanitizedStyles || []).map(function(cssText) {
       var safeCss = String(cssText || '').replace(/<\/\s*style/gi, '<\\/style');
       return '<style data-aiw-local-css="true">\n' + safeCss + '\n</style>';
@@ -1581,6 +1586,7 @@
         '<meta name="referrer" content="no-referrer">\n' +
         '<style data-aiw-base-theme="true">\n' + baseCss + '\n</style>\n' +
         globalCssBlock +
+        ruleCssBlock +
         userCssBlocks +
         interactionCssBlock + '\n' +
       '</head>\n' +

@@ -49,7 +49,10 @@
     'toolOptions',
     'captures',
     'binding',
-    'aiOutput'
+    'aiOutput',
+    'localCss',
+    'localCssEnabled',
+    'useGlobalCss'
   ];
 
   var ALLOWED_IMPORT_KEYS_MAP = {};
@@ -276,7 +279,10 @@
       userVisible: typeof rawRule.userVisible === 'boolean' ? rawRule.userVisible : (rawRule.userVisible === true),
       order: orderVal,
       toolOptions: toolOptionsVal,
-      captures: sanitizeCapturesMetadata(rawRule.captures)
+      captures: sanitizeCapturesMetadata(rawRule.captures),
+      localCss: typeof rawRule.localCss === 'string' ? rawRule.localCss.slice(0, 32768) : '',
+      localCssEnabled: rawRule.localCssEnabled === true,
+      useGlobalCss: rawRule.useGlobalCss !== false
     };
     if (rawRule.binding && typeof rawRule.binding === 'object') {
       var bt = rawRule.binding.messageTargets && typeof rawRule.binding.messageTargets === 'object' ? rawRule.binding.messageTargets : {};
@@ -1451,6 +1457,16 @@
     } : null;
     if (normalizedRuleObj && importedBinding) normalizedRuleObj.binding = importedBinding;
     if (normalizedRuleObj && importedAIOutput) normalizedRuleObj.aiOutput = importedAIOutput;
+    if (normalizedRuleObj) {
+      var impLocalCss = typeof rawRecord.localCss === 'string' ? rawRecord.localCss.slice(0, 32768) : '';
+      var impLocalCssEnabled = false;
+      if (rawRecord.localCssEnabled === true && impLocalCss.trim()) {
+        warnings.push('导入规则包含已启用的专属 CSS，出于安全策略已默认设为关闭，需手动确认后开启');
+      }
+      normalizedRuleObj.localCss = impLocalCss;
+      normalizedRuleObj.localCssEnabled = impLocalCssEnabled;
+      normalizedRuleObj.useGlobalCss = rawRecord.useGlobalCss !== false;
+    }
     return {
       index: idx,
       valid: valid,
