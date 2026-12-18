@@ -124,6 +124,7 @@
     'aspect-ratio': true, 'overflow': true, 'overflow-x': true, 'overflow-y': true,
     'visibility': true, 'opacity': true, 'object-fit': true, 'object-position': true,
     // Flex & Grid
+    'container': true, 'container-type': true, 'container-name': true,
     'flex': true, 'flex-direction': true, 'flex-wrap': true, 'flex-flow': true,
     'flex-grow': true, 'flex-shrink': true, 'flex-basis': true, 'order': true,
     'grid': true, 'grid-template': true, 'grid-template-columns': true, 'grid-template-rows': true,
@@ -1437,6 +1438,7 @@
       '  overflow-x: hidden;',
       '}',
       'body { padding: ' + (isSeamless ? '0' : '12px 14px') + '; white-space: pre-wrap; }',
+      'body { container-type: inline-size; container-name: aiw-regex; }',
       'img { max-width: 100%; height: auto; }',
       'body > div, body > section, body > article, body > table, body > ul, body > ol, body > details, body > blockquote, body > form, body > nav, body > header, body > footer { white-space: normal; }',
       'pre, pre code { white-space: pre; }',

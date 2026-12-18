@@ -14602,6 +14602,9 @@
   border: 0;
   padding: 0;
   box-shadow: none;
+  box-sizing: border-box;
+  container-type: inline-size;
+  container-name: aiw-regex;
 }
 
 /* ===== 第 10.4 阶段：全局 CSS 入口、共享编辑器与多规则组合测试面板 ===== */
