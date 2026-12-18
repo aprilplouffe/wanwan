@@ -1400,8 +1400,9 @@
     "base-uri 'none'; " +
     "form-action 'none';";
 
-  function buildBasePreviewCss(isDark) {
-    var bg = isDark ? '#18181b' : '#ffffff';
+  function buildBasePreviewCss(isDark, opts) {
+    var isSeamless = !!(opts && opts.seamless);
+    var bg = isSeamless ? 'transparent' : (isDark ? '#18181b' : '#ffffff');
     var surface = isDark ? '#27272a' : '#f8fafc';
     var text = isDark ? '#f4f4f5' : '#1f2328';
     var sub = isDark ? '#a1a1aa' : '#64748b';
@@ -1424,15 +1425,19 @@
       'html, body {',
       '  margin: 0;',
       '  padding: 0;',
+      '  width: 100%;',
+      '  min-width: 0;',
       '  background: ' + bg + ';',
       '  color: ' + text + ';',
       '  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;',
       '  font-size: 14px;',
       '  line-height: 1.6;',
       '  word-break: break-word;',
+      '  overflow-wrap: anywhere;',
       '  overflow-x: hidden;',
       '}',
-      'body { padding: 12px 14px; white-space: pre-wrap; }',
+      'body { padding: ' + (isSeamless ? '0' : '12px 14px') + '; white-space: pre-wrap; }',
+      'img { max-width: 100%; height: auto; }',
       'body > div, body > section, body > article, body > table, body > ul, body > ol, body > details, body > blockquote, body > form, body > nav, body > header, body > footer { white-space: normal; }',
       'pre, pre code { white-space: pre; }',
       'p { margin: 0 0 8px 0; }',
@@ -1541,9 +1546,9 @@
     };
   }
 
-  function buildIsolatedPreviewSrcdoc(sanitizedResult, themeInfo, interactionProjection) {
+  function buildIsolatedPreviewSrcdoc(sanitizedResult, themeInfo, interactionProjection, renderOpts) {
     var res = sanitizedResult && typeof sanitizedResult === 'object' ? sanitizedResult : {};
-    var baseCss = buildBasePreviewCss(!!(themeInfo && themeInfo.isDark));
+    var baseCss = buildBasePreviewCss(!!(themeInfo && themeInfo.isDark), renderOpts);
     var globalCssBlock = '';
     if (typeof res.sanitizedGlobalCss === 'string' && res.sanitizedGlobalCss.trim()) {
       var safeGlobalCss = String(res.sanitizedGlobalCss).replace(/<\/\s*style/gi, '<\\/style');
@@ -1569,6 +1574,7 @@
       '<html lang="zh-CN" data-preview-theme="' + (themeInfo && themeInfo.isDark ? 'dark' : 'light') + '">\n' +
       '<head>\n' +
         '<meta charset="UTF-8">\n' +
+        '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n' +
         '<meta http-equiv="Content-Security-Policy" content="' + PREVIEW_CSP.replace(/"/g, '&quot;') + '">\n' +
         '<meta name="referrer" content="no-referrer">\n' +
         '<style data-aiw-base-theme="true">\n' + baseCss + '\n</style>\n' +

@@ -1510,7 +1510,7 @@
     var themeInfo = typeof previewMod.resolvePreviewTheme === 'function'
       ? previewMod.resolvePreviewTheme('follow', hostContainerEl)
       : { mode: 'follow', isDark: false };
-    var srcdoc = previewMod.buildIsolatedPreviewSrcdoc(safeResForDoc, themeInfo);
+    var srcdoc = previewMod.buildIsolatedPreviewSrcdoc(safeResForDoc, themeInfo, null, { seamless: true });
 
     var globalUsedLen = sanitizeOpts ? sanitizeOpts.globalCssRawLen : 0;
     var compTotalCssLen = cleanRes.cssTotalLen || 0;
@@ -1721,9 +1721,34 @@
       ].join('\u0000');
     }
 
+    function estimateSafeComponentHeightPx(spec, isCompact) {
+      var html = String((spec && spec.sanitizedBodyHtml) || '');
+      var css = Array.isArray(spec && spec.sanitizedStyles) ? spec.sanitizedStyles.join('\n') : '';
+      if (isCompact) {
+        var cLines = (html.match(/<br\s*\/?>/gi) || []).length + 1;
+        return Math.max(36, Math.min(120, Math.round(cLines * 26 + 10)));
+      }
+      var maxExplicitH = 0;
+      var hRegex = /(?:min-height|height)\s*:\s*([0-9]+(?:\.[0-9]+)?)px/gi;
+      var hm;
+      while ((hm = hRegex.exec(css)) !== null) {
+        var hv = Number(hm[1]);
+        if (isFinite(hv) && hv > maxExplicitH && hv <= 900) maxExplicitH = hv;
+      }
+      var blockTags = (html.match(/<(?:div|section|article|header|footer|p|li|tr|details|blockquote|h[1-6])\b/gi) || []).length;
+      var brTags = (html.match(/<br\s*\/?>/gi) || []).length;
+      var plainText = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      var textRows = Math.ceil(plainText.length / 28);
+      var est = Math.max(
+        maxExplicitH ? Math.round(maxExplicitH + 20) : 0,
+        Math.round(Math.max(blockTags * 28, textRows * 22) + brTags * 20 + 24)
+      );
+      return Math.max(56, Math.min(640, est));
+    }
+
     function createComponentDomEntry(item, revNum, identityKey, slotKey, existingInstanceId, msgRevVal, ruleEpochVal) {
       var slot = document.createElement('div');
-      slot.className = 'aiw-regex-comp-slot' + (item.inlineCompact ? ' is-compact' : '');
+      slot.className = 'aiw-regex-comp-slot is-seamless' + (item.inlineCompact ? ' is-compact' : '');
       slot.setAttribute('data-regex-comp-scope', cleanScope);
 
       var interactionInstanceId = existingInstanceId || null;
@@ -1775,7 +1800,8 @@
       iframe.setAttribute('referrerpolicy', 'no-referrer');
       iframe.setAttribute('loading', 'lazy');
       iframe.setAttribute('title', '消息美化组件展示区');
-      iframe.className = 'aiw-regex-comp-iframe' + (item.inlineCompact ? ' is-compact' : '');
+      iframe.className = 'aiw-regex-comp-iframe is-seamless' + (item.inlineCompact ? ' is-compact' : '');
+      iframe.style.height = estimateSafeComponentHeightPx(item && item.spec, !!(item && item.inlineCompact)) + 'px';
       iframe.setAttribute('data-regex-scope', cleanScope);
       iframe.setAttribute('data-regex-msg-id', messageId);
 
@@ -1805,7 +1831,7 @@
           declaredTabs: desc.tabs || [],
           expandedTargets: Array.isArray(liveState.expandedTargets) ? liveState.expandedTargets : [],
           activeTab: liveState.activeTab || null
-        });
+        }, { seamless: true });
       }
 
       var initialInst = getCurrentInstRecord();
@@ -1869,37 +1895,8 @@
         });
       }
 
+      // 12-F4：正式聊天采用无痕嵌入，不再渲染常驻「隔离组件 / 展开高度 / 收起高度」操作栏
       var barCleanupFn = null;
-      if (!item.inlineCompact) {
-        var bar = document.createElement('div');
-        bar.className = 'aiw-regex-comp-bar';
-        var label = document.createElement('span');
-        label.className = 'aiw-regex-comp-badge';
-        label.textContent = '隔离组件';
-        var toggleBtn = document.createElement('button');
-        toggleBtn.type = 'button';
-        toggleBtn.className = 'aiw-regex-comp-expand-btn';
-        toggleBtn.textContent = '展开高度';
-        toggleBtn.setAttribute('aria-expanded', 'false');
-
-        (function(targetSlot, targetBtn) {
-          function onToggleClick(evt) {
-            if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
-            var nextExpanded = !targetSlot.classList.contains('is-expanded');
-            targetSlot.classList.toggle('is-expanded', nextExpanded);
-            targetBtn.textContent = nextExpanded ? '收起高度' : '展开高度';
-            targetBtn.setAttribute('aria-expanded', nextExpanded ? 'true' : 'false');
-          }
-          targetBtn.addEventListener('click', onToggleClick);
-          barCleanupFn = function() {
-            try { targetBtn.removeEventListener('click', onToggleClick); } catch (_) {}
-          };
-        })(slot, toggleBtn);
-
-        bar.appendChild(label);
-        bar.appendChild(toggleBtn);
-        slot.appendChild(bar);
-      }
 
       var cleanupFn = function() {
         if (barCleanupFn) {

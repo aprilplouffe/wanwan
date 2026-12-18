@@ -14554,6 +14554,40 @@
   }
 }
 
+
+/* 12-F4: 正式聊天 HTML 组件无痕响应式嵌入（不改变隔离 sandbox 与用户组件自身样式） */
+.aiw-regex-comp-slot.is-seamless {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 6px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.aiw-regex-comp-slot.is-seamless .aiw-regex-comp-frame-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.aiw-regex-comp-slot.is-seamless .aiw-regex-comp-iframe {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  overflow-x: hidden;
+}
+
 /* ===== 第 10.4 阶段：全局 CSS 入口、共享编辑器与多规则组合测试面板 ===== */
 .aiw-st-card.aiw-gcss-entry-card {
   width: 100%;
