@@ -4,15 +4,15 @@
 
   var RENDERER_VERSION = '1.0.0';
 
-  // ===== 默认关闭的内部开发测试开关（真机/真实浏览器安全验收前绝不默认启用） =====
+  // ===== 正式聊天正则渲染作用域控制（默认开启；用户在各业务设置中启用规则后自动生效，互不串通） =====
   var DEFAULT_TEST_FLAGS = Object.freeze({
-    zhiyu: false,
-    dream: false
+    zhiyu: true,
+    dream: true
   });
 
   var _devTestFlags = {
-    zhiyu: false,
-    dream: false
+    zhiyu: true,
+    dream: true
   };
   var _testFlagListeners = [];
 

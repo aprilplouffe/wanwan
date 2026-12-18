@@ -13,11 +13,11 @@ test('10.7: 替换模板 131072 vs 65536 兼容性审计已明确提示且未提
   assert.ok(transferSrc.includes('超过正式执行引擎上限 65536 字符'), '导入兼容校验需明确提示超过 65536');
 });
 
-test('10.7: 正式聊天正则默认双关闭 & 系统记忆档案独立开关默认双关闭', () => {
+test('10.7 / 正式接入: 正式聊天正则默认双开启 & 系统记忆档案独立开关默认双关闭', () => {
   const rendererSrc = fs.readFileSync(path.join(ROOT, 'js/ai-workspace-regex-renderer.js'), 'utf8');
   const archiveSrc = fs.readFileSync(path.join(ROOT, 'js/ai-workspace-memory-archive.js'), 'utf8');
 
-  assert.ok(rendererSrc.includes('zhiyu: false') && rendererSrc.includes('dream: false'));
+  assert.ok(rendererSrc.includes('zhiyu: true') && rendererSrc.includes('dream: true'));
   assert.ok(archiveSrc.includes('var _archiveTestSwitches = {\n    zhiyu: false,\n    dream: false\n  };'));
 });
 
