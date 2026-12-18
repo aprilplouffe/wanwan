@@ -390,6 +390,478 @@
     return '<div class="aiw-md">' + parts.join('') + '</div>';
   }
 
+  // ===== 第 10.3 阶段：知屿/织梦聊天消息正式 HTML 组件受控接入与生命周期管理（默认关闭） =====
+  var _zhiyuRegexStage = {
+    contextId: 'zhiyu_chat_stage',
+    chatId: '',
+    generation: 0,
+    controllersByMsgId: Object.create(null),
+    ruleUnsub: null,
+    flagUnsub: null
+  };
+
+  var _dreamRegexStage = {
+    contextId: '',
+    storyId: '',
+    generation: 0,
+    controllersByMsgId: Object.create(null),
+    ruleUnsub: null,
+    flagUnsub: null
+  };
+
+  function getRegexPipelineMod() {
+    if (
+      global.AiWorkspaceRegexMessagePipeline &&
+      typeof global.AiWorkspaceRegexMessagePipeline.prepareMessagePresentation === 'function'
+    ) {
+      return global.AiWorkspaceRegexMessagePipeline;
+    }
+    return null;
+  }
+
+  function getRegexRendererMod() {
+    if (
+      global.AiWorkspaceRegexRenderer &&
+      typeof global.AiWorkspaceRegexRenderer.createMessageRenderController === 'function' &&
+      typeof global.AiWorkspaceRegexRenderer.isScopeRenderEnabled === 'function'
+    ) {
+      return global.AiWorkspaceRegexRenderer;
+    }
+    return null;
+  }
+
+  function isChatRegexEnabled(scope) {
+    var renderer = getRegexRendererMod();
+    var pipe = getRegexPipelineMod();
+    if (!renderer || !pipe) return false;
+    return renderer.isScopeRenderEnabled(scope) === true;
+  }
+
+  function findChildByAttr(rootEl, selector, attrName, targetVal) {
+    if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return null;
+    var nodes = rootEl.querySelectorAll(selector);
+    var want = String(targetVal == null ? '' : targetVal);
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].getAttribute(attrName) === want) {
+        return nodes[i];
+      }
+    }
+    return null;
+  }
+
+  function runBoundedRegexJobs(jobs, concurrency, shouldContinue) {
+    if (!Array.isArray(jobs) || jobs.length === 0) return Promise.resolve();
+    var limit = Math.max(1, Number(concurrency) || 4);
+    var nextIndex = 0;
+    var workers = [];
+
+    function workerLoop() {
+      if (typeof shouldContinue === 'function' && !shouldContinue()) {
+        return Promise.resolve();
+      }
+      if (nextIndex >= jobs.length) {
+        return Promise.resolve();
+      }
+      var jobFn = jobs[nextIndex++];
+      return Promise.resolve()
+        .then(function() {
+          if (typeof shouldContinue === 'function' && !shouldContinue()) return;
+          return jobFn();
+        })
+        .catch(function() {})
+        .then(workerLoop);
+    }
+
+    var workerCount = Math.min(limit, jobs.length);
+    for (var i = 0; i < workerCount; i++) {
+      workers.push(workerLoop());
+    }
+    return Promise.all(workers).then(function() {});
+  }
+
+  function clearStageControllersOnly(stageObj) {
+    if (!stageObj) return;
+    stageObj.generation += 1;
+    var map = stageObj.controllersByMsgId || Object.create(null);
+    var keys = Object.keys(map);
+    for (var i = 0; i < keys.length; i++) {
+      var rec = map[keys[i]];
+      if (rec && rec.controller && typeof rec.controller.disposeMessageRenderer === 'function') {
+        try { rec.controller.disposeMessageRenderer(); } catch (_) {}
+      }
+    }
+    stageObj.controllersByMsgId = Object.create(null);
+  }
+
+  function disposeZhiyuRegexStage(opts) {
+    clearStageControllersOnly(_zhiyuRegexStage);
+    var pipe = getRegexPipelineMod();
+    if (pipe && typeof pipe.disposeMessagePresentationContext === 'function') {
+      try { pipe.disposeMessagePresentationContext(_zhiyuRegexStage.contextId); } catch (_) {}
+    }
+    _zhiyuRegexStage.chatId = '';
+    if (!opts || !opts.keepSubscriptions) {
+      if (typeof _zhiyuRegexStage.ruleUnsub === 'function') {
+        try { _zhiyuRegexStage.ruleUnsub(); } catch (_) {}
+        _zhiyuRegexStage.ruleUnsub = null;
+      }
+      if (typeof _zhiyuRegexStage.flagUnsub === 'function') {
+        try { _zhiyuRegexStage.flagUnsub(); } catch (_) {}
+        _zhiyuRegexStage.flagUnsub = null;
+      }
+    }
+  }
+
+  function disposeDreamRegexStage(opts) {
+    clearStageControllersOnly(_dreamRegexStage);
+    var pipe = getRegexPipelineMod();
+    if (pipe && _dreamRegexStage.contextId && typeof pipe.disposeMessagePresentationContext === 'function') {
+      try { pipe.disposeMessagePresentationContext(_dreamRegexStage.contextId); } catch (_) {}
+    }
+    _dreamRegexStage.contextId = '';
+    _dreamRegexStage.storyId = '';
+    if (!opts || !opts.keepSubscriptions) {
+      if (typeof _dreamRegexStage.ruleUnsub === 'function') {
+        try { _dreamRegexStage.ruleUnsub(); } catch (_) {}
+        _dreamRegexStage.ruleUnsub = null;
+      }
+      if (typeof _dreamRegexStage.flagUnsub === 'function') {
+        try { _dreamRegexStage.flagUnsub(); } catch (_) {}
+        _dreamRegexStage.flagUnsub = null;
+      }
+    }
+  }
+
+  function invalidateZhiyuMessagePresentation(msgId, chatId, deleted) {
+    if (!msgId) return;
+    var rec = _zhiyuRegexStage.controllersByMsgId[msgId];
+    if (rec && rec.controller) {
+      try {
+        if (typeof rec.controller.markStale === 'function') rec.controller.markStale();
+        if (typeof rec.controller.disposeMessageRenderer === 'function') rec.controller.disposeMessageRenderer();
+      } catch (_) {}
+      delete _zhiyuRegexStage.controllersByMsgId[msgId];
+    }
+    var pipe = getRegexPipelineMod();
+    if (pipe && typeof pipe.invalidateMessagePresentation === 'function') {
+      try {
+        pipe.invalidateMessagePresentation({
+          scope: 'zhiyu',
+          contextId: _zhiyuRegexStage.contextId,
+          conversationId: String(chatId || ''),
+          messageId: String(msgId),
+          deleted: !!deleted
+        });
+      } catch (_) {}
+    }
+  }
+
+  function invalidateDreamMessagePresentation(msgId, storyId, deleted) {
+    if (!msgId) return;
+    var rec = _dreamRegexStage.controllersByMsgId[msgId];
+    if (rec && rec.controller) {
+      try {
+        if (typeof rec.controller.markStale === 'function') rec.controller.markStale();
+        if (typeof rec.controller.disposeMessageRenderer === 'function') rec.controller.disposeMessageRenderer();
+      } catch (_) {}
+      delete _dreamRegexStage.controllersByMsgId[msgId];
+    }
+    var pipe = getRegexPipelineMod();
+    if (pipe && _dreamRegexStage.contextId && typeof pipe.invalidateMessagePresentation === 'function') {
+      try {
+        pipe.invalidateMessagePresentation({
+          scope: 'dream',
+          contextId: _dreamRegexStage.contextId,
+          conversationId: String(storyId || ''),
+          messageId: String(msgId),
+          deleted: !!deleted
+        });
+      } catch (_) {}
+    }
+  }
+
+  function attachZhiyuRegexSubscriptions(page) {
+    if (typeof _zhiyuRegexStage.ruleUnsub === 'function') {
+      try { _zhiyuRegexStage.ruleUnsub(); } catch (_) {}
+      _zhiyuRegexStage.ruleUnsub = null;
+    }
+    if (typeof _zhiyuRegexStage.flagUnsub === 'function') {
+      try { _zhiyuRegexStage.flagUnsub(); } catch (_) {}
+      _zhiyuRegexStage.flagUnsub = null;
+    }
+
+    var svc = S();
+    if (svc && typeof svc.onRegexRulesChanged === 'function') {
+      _zhiyuRegexStage.ruleUnsub = svc.onRegexRulesChanged(function(evt) {
+        if (!evt || evt.scope !== 'zhiyu' || !evt.affectsExecution) return;
+        var curPage = document.getElementById(PAGE_ID);
+        if (!curPage || curPage !== page || !curPage.isConnected) return;
+        if (_state.isStreaming || !isChatRegexEnabled('zhiyu')) return;
+        scheduleZhiyuRegexPass(curPage);
+      });
+    }
+
+    var renderer = getRegexRendererMod();
+    if (renderer && typeof renderer.onTestFlagsChanged === 'function') {
+      _zhiyuRegexStage.flagUnsub = renderer.onTestFlagsChanged(function(evt) {
+        if (!evt || evt.scope !== 'zhiyu') return;
+        var curPage = document.getElementById(PAGE_ID);
+        if (!curPage || curPage !== page || !curPage.isConnected) return;
+        if (evt.enabled) {
+          if (!_state.isStreaming) {
+            scheduleZhiyuRegexPass(curPage);
+          }
+        } else {
+          disposeZhiyuRegexStage({ keepSubscriptions: true });
+          if (!_state.isStreaming && Array.isArray(_state.messages) && _state.messages.length > 0) {
+            updateMainStage(curPage, { preserveScroll: true });
+          }
+        }
+      });
+    }
+  }
+
+  function scheduleZhiyuRegexPass(page) {
+    if (!page || !page.isConnected) return;
+    if (!isChatRegexEnabled('zhiyu')) {
+      clearStageControllersOnly(_zhiyuRegexStage);
+      return;
+    }
+    var pipe = getRegexPipelineMod();
+    var renderer = getRegexRendererMod();
+    if (!pipe || !renderer) return;
+
+    var msgList = page.querySelector('#aiw-message-list');
+    if (!msgList || msgList.hidden || !Array.isArray(_state.messages) || _state.messages.length === 0) {
+      clearStageControllersOnly(_zhiyuRegexStage);
+      return;
+    }
+
+    var curChatId = String(_state.activeChatId || (_state.activeChat && _state.activeChat.id) || 'draft_chat');
+    if (_zhiyuRegexStage.chatId && _zhiyuRegexStage.chatId !== curChatId) {
+      pipe.cancelConversationPresentations('zhiyu', _zhiyuRegexStage.chatId, _zhiyuRegexStage.contextId);
+      clearStageControllersOnly(_zhiyuRegexStage);
+    }
+    _zhiyuRegexStage.chatId = curChatId;
+
+    var eligibleMap = Object.create(null);
+    var eligibleList = [];
+    for (var i = _state.messages.length - 1; i >= 0; i--) {
+      var m = _state.messages[i];
+      if (!m || m.role !== 'assistant' || m.streaming === true || typeof m.content !== 'string' || !m.content.length) {
+        continue;
+      }
+      var rowEl = findChildByAttr(msgList, '.aiw-msg-row', 'data-msg-id', m.id);
+      var bubbleEl = rowEl ? rowEl.querySelector('.aiw-msg-bubble') : null;
+      if (!bubbleEl || !bubbleEl.isConnected) continue;
+      eligibleMap[m.id] = true;
+      eligibleList.push({ msg: m, bubbleEl: bubbleEl });
+    }
+
+    var existingIds = Object.keys(_zhiyuRegexStage.controllersByMsgId);
+    for (var k = 0; k < existingIds.length; k++) {
+      var oldId = existingIds[k];
+      if (!eligibleMap[oldId]) {
+        var oldRec = _zhiyuRegexStage.controllersByMsgId[oldId];
+        if (oldRec && oldRec.controller) {
+          try { oldRec.controller.disposeMessageRenderer(); } catch (_) {}
+        }
+        delete _zhiyuRegexStage.controllersByMsgId[oldId];
+      }
+    }
+
+    if (eligibleList.length === 0) return;
+
+    _zhiyuRegexStage.generation += 1;
+    var passGen = _zhiyuRegexStage.generation;
+    var maxConcurrent = (renderer.RENDER_LIMITS && renderer.RENDER_LIMITS.MAX_CONCURRENT_RENDER_TASKS) || 4;
+
+    var jobs = eligibleList.map(function(item) {
+      return function() {
+        if (passGen !== _zhiyuRegexStage.generation || !isChatRegexEnabled('zhiyu')) return Promise.resolve();
+        var m = item.msg;
+        var liveMsg = (_state.messages || []).find(function(x) { return x && x.id === m.id; });
+        if (!liveMsg || liveMsg.streaming === true || typeof liveMsg.content !== 'string' || !liveMsg.content.length) {
+          return Promise.resolve();
+        }
+        if (!item.bubbleEl || !item.bubbleEl.isConnected) return Promise.resolve();
+
+        var adapted = pipe.adaptZhiyuMessage(liveMsg, { conversationId: curChatId });
+        if (!adapted || !adapted.supported) return Promise.resolve();
+
+        var rec = _zhiyuRegexStage.controllersByMsgId[liveMsg.id];
+        if (rec && rec.revision !== adapted.messageRevision) {
+          try { rec.controller.disposeMessageRenderer(); } catch (_) {}
+          rec = null;
+        }
+        if (!rec || (rec.controller && rec.controller.getState().disposed)) {
+          rec = {
+            revision: adapted.messageRevision,
+            controller: renderer.createMessageRenderController({
+              scope: 'zhiyu',
+              contextId: _zhiyuRegexStage.contextId,
+              conversationId: curChatId,
+              messageId: liveMsg.id,
+              messageRevision: adapted.messageRevision,
+              container: item.bubbleEl,
+              rawContent: liveMsg.content,
+              renderFallbackMarkdown: renderMarkdownHtml
+            })
+          };
+          _zhiyuRegexStage.controllersByMsgId[liveMsg.id] = rec;
+        } else {
+          rec.controller.updateContainer(item.bubbleEl);
+        }
+
+        return pipe.prepareMessagePresentation({
+          scope: 'zhiyu',
+          contextId: _zhiyuRegexStage.contextId,
+          conversationId: curChatId,
+          messageId: liveMsg.id,
+          messageRevision: adapted.messageRevision,
+          message: liveMsg
+        }).then(function(presentation) {
+          if (passGen !== _zhiyuRegexStage.generation || !isChatRegexEnabled('zhiyu')) return;
+          if (!rec || !rec.controller || rec.controller.getState().disposed) return;
+          if (!item.bubbleEl.isConnected) return;
+          var latestChatId = String(_state.activeChatId || (_state.activeChat && _state.activeChat.id) || 'draft_chat');
+          if (latestChatId !== curChatId) return;
+          rec.controller.renderMessagePresentation(presentation);
+        });
+      };
+    });
+
+    runBoundedRegexJobs(jobs, maxConcurrent, function() {
+      return passGen === _zhiyuRegexStage.generation && isChatRegexEnabled('zhiyu');
+    });
+  }
+
+  function scheduleDreamRegexPass(mainEl, storySession) {
+    if (!mainEl || !mainEl.isConnected || !storySession) return;
+    if (!isChatRegexEnabled('dream')) {
+      clearStageControllersOnly(_dreamRegexStage);
+      return;
+    }
+    var pipe = getRegexPipelineMod();
+    var renderer = getRegexRendererMod();
+    if (!pipe || !renderer) return;
+
+    var curStoryId = String(storySession.id || 'draft');
+    var expectedCtxId = 'dream_story_stage_' + curStoryId;
+    if (_dreamRegexStage.contextId && _dreamRegexStage.contextId !== expectedCtxId) {
+      pipe.disposeMessagePresentationContext(_dreamRegexStage.contextId);
+      clearStageControllersOnly(_dreamRegexStage);
+    }
+    _dreamRegexStage.storyId = curStoryId;
+    _dreamRegexStage.contextId = expectedCtxId;
+
+    var messages = Array.isArray(storySession.messages) ? storySession.messages : [];
+    var eligibleMap = Object.create(null);
+    var eligibleList = [];
+    for (var i = messages.length - 1; i >= 0; i--) {
+      var m = messages[i];
+      if (!m || m.role !== 'assistant' || m.streaming === true || typeof m.content !== 'string' || !m.content.length) {
+        continue;
+      }
+      var rowEl = findChildByAttr(mainEl, '.aiw-msg-row', 'data-dream-msg-id', m.id);
+      var bubbleEl = rowEl ? rowEl.querySelector('.aiw-msg-bubble') : null;
+      if (!bubbleEl || !bubbleEl.isConnected) continue;
+      eligibleMap[m.id] = true;
+      eligibleList.push({ msg: m, bubbleEl: bubbleEl });
+    }
+
+    var existingIds = Object.keys(_dreamRegexStage.controllersByMsgId);
+    for (var k = 0; k < existingIds.length; k++) {
+      var oldId = existingIds[k];
+      if (!eligibleMap[oldId]) {
+        var oldRec = _dreamRegexStage.controllersByMsgId[oldId];
+        if (oldRec && oldRec.controller) {
+          try { oldRec.controller.disposeMessageRenderer(); } catch (_) {}
+        }
+        delete _dreamRegexStage.controllersByMsgId[oldId];
+      }
+    }
+
+    if (eligibleList.length === 0) return;
+
+    _dreamRegexStage.generation += 1;
+    var passGen = _dreamRegexStage.generation;
+    var maxConcurrent = (renderer.RENDER_LIMITS && renderer.RENDER_LIMITS.MAX_CONCURRENT_RENDER_TASKS) || 4;
+
+    var jobs = eligibleList.map(function(item) {
+      return function() {
+        if (
+          passGen !== _dreamRegexStage.generation ||
+          _activeDreamSession !== storySession ||
+          !isChatRegexEnabled('dream')
+        ) {
+          return Promise.resolve();
+        }
+        var m = item.msg;
+        var liveMsg = (storySession.messages || []).find(function(x) { return x && x.id === m.id; });
+        if (!liveMsg || liveMsg.streaming === true || typeof liveMsg.content !== 'string' || !liveMsg.content.length) {
+          return Promise.resolve();
+        }
+        if (!item.bubbleEl || !item.bubbleEl.isConnected) return Promise.resolve();
+
+        var adapted = pipe.adaptDreamMessage(liveMsg, { conversationId: curStoryId });
+        if (!adapted || !adapted.supported) return Promise.resolve();
+
+        var rec = _dreamRegexStage.controllersByMsgId[liveMsg.id];
+        if (rec && rec.revision !== adapted.messageRevision) {
+          try { rec.controller.disposeMessageRenderer(); } catch (_) {}
+          rec = null;
+        }
+        if (!rec || (rec.controller && rec.controller.getState().disposed)) {
+          rec = {
+            revision: adapted.messageRevision,
+            controller: renderer.createMessageRenderController({
+              scope: 'dream',
+              contextId: expectedCtxId,
+              conversationId: curStoryId,
+              messageId: liveMsg.id,
+              messageRevision: adapted.messageRevision,
+              container: item.bubbleEl,
+              rawContent: liveMsg.content,
+              renderFallbackMarkdown: renderMarkdownHtml
+            })
+          };
+          _dreamRegexStage.controllersByMsgId[liveMsg.id] = rec;
+        } else {
+          rec.controller.updateContainer(item.bubbleEl);
+        }
+
+        return pipe.prepareMessagePresentation({
+          scope: 'dream',
+          contextId: expectedCtxId,
+          conversationId: curStoryId,
+          messageId: liveMsg.id,
+          messageRevision: adapted.messageRevision,
+          message: liveMsg
+        }).then(function(presentation) {
+          if (
+            passGen !== _dreamRegexStage.generation ||
+            _activeDreamSession !== storySession ||
+            !isChatRegexEnabled('dream')
+          ) {
+            return;
+          }
+          if (!rec || !rec.controller || rec.controller.getState().disposed) return;
+          if (!item.bubbleEl.isConnected || !mainEl.isConnected) return;
+          rec.controller.renderMessagePresentation(presentation);
+        });
+      };
+    });
+
+    runBoundedRegexJobs(jobs, maxConcurrent, function() {
+      return (
+        passGen === _dreamRegexStage.generation &&
+        _activeDreamSession === storySession &&
+        isChatRegexEnabled('dream')
+      );
+    });
+  }
+
   // ===== 外观与主题兼容 =====
   function resolveEffectiveDarkMode(mode) {
     if (mode === 'dark') return true;
@@ -5105,6 +5577,7 @@
 
   function openDreamStorySettingsPage(page, storySession) {
     if (!page || !storySession) return;
+    disposeDreamRegexStage({ keepSubscriptions: false });
     _activeDreamSession = storySession;
     hydrateDreamStorySessionRole(storySession);
 
@@ -19096,7 +19569,10 @@
   function openDreamStoryChatPage(page, storySession) {
     if (!page || !storySession) return;
     abortDreamStreamIfRunning();
+    disposeDreamRegexStage({ keepSubscriptions: false });
     _activeDreamSession = storySession;
+    _dreamRegexStage.storyId = String(storySession.id || 'draft');
+    _dreamRegexStage.contextId = 'dream_story_stage_' + _dreamRegexStage.storyId;
     hydrateDreamStorySessionRole(storySession);
 
     var layer = page.querySelector('#aiw-dream-layer');
@@ -19433,6 +19909,7 @@
 
     function refreshDreamMessageListDom(preserveScroll) {
       if (!mainEl || !mainEl.isConnected) return;
+      clearStageControllersOnly(_dreamRegexStage);
       var prevScroll = mainEl.scrollTop;
       mainEl.innerHTML = renderStoryMessagesHtml();
       applyDreamAppearanceStyles(layer, storySession.appearanceConfig);
@@ -19440,6 +19917,9 @@
         mainEl.scrollTop = prevScroll;
       } else {
         mainEl.scrollTop = mainEl.scrollHeight;
+      }
+      if (isChatRegexEnabled('dream') && storySession.messages.length > 0) {
+        scheduleDreamRegexPass(mainEl, storySession);
       }
     }
 
@@ -19898,6 +20378,11 @@
       var replacedAssistantIds = replacedMessages
         .filter(function(m) { return m && m.role === 'assistant' && m.id; })
         .map(function(m) { return m.id; });
+      replacedMessages.forEach(function(rm) {
+        if (rm && rm.id) {
+          invalidateDreamMessagePresentation(rm.id, storySession.id || 'draft', true);
+        }
+      });
       if (cleanupDreamMemoriesForReplacedMessages(storySession, replacedAssistantIds)) {
         if (_activeDreamSession === storySession) {
           refreshDreamMemoryCardsDom();
@@ -20123,6 +20608,7 @@
           }
         }
         closeInlineModal(page);
+        invalidateDreamMessagePresentation(target.id, storySession.id || 'draft', false);
         refreshDreamMessageListDom(true);
         notifyToast('已更新消息内容');
         if (andRegen) {
@@ -20169,6 +20655,7 @@
         if (storySession.activeTranslationLangMap) delete storySession.activeTranslationLangMap[msg.id];
         await persistDreamStorySession(storySession);
         closeInlineModal(page);
+        invalidateDreamMessagePresentation(msg.id, storySession.id || 'draft', true);
         refreshDreamMessageListDom(true);
         notifyToast('已删除消息');
       });
@@ -20623,6 +21110,39 @@
       sendBtn.addEventListener('click', handleSendStoryMessage);
     }
 
+    if (S() && typeof S().onRegexRulesChanged === 'function') {
+      _dreamRegexStage.ruleUnsub = S().onRegexRulesChanged(function(evt) {
+        if (!evt || evt.scope !== 'dream' || !evt.affectsExecution) return;
+        if (_activeDreamSession !== storySession || !mainEl || !mainEl.isConnected) return;
+        if (storySession.isStreaming || !isChatRegexEnabled('dream')) return;
+        scheduleDreamRegexPass(mainEl, storySession);
+      });
+    }
+
+    var dreamRendererMod = getRegexRendererMod();
+    if (dreamRendererMod && typeof dreamRendererMod.onTestFlagsChanged === 'function') {
+      _dreamRegexStage.flagUnsub = dreamRendererMod.onTestFlagsChanged(function(evt) {
+        if (!evt || evt.scope !== 'dream') return;
+        if (_activeDreamSession !== storySession || !mainEl || !mainEl.isConnected) return;
+        if (evt.enabled) {
+          if (!storySession.isStreaming) {
+            scheduleDreamRegexPass(mainEl, storySession);
+          }
+        } else {
+          disposeDreamRegexStage({ keepSubscriptions: true });
+          _dreamRegexStage.storyId = String(storySession.id || 'draft');
+          _dreamRegexStage.contextId = 'dream_story_stage_' + _dreamRegexStage.storyId;
+          if (!storySession.isStreaming) {
+            refreshDreamMessageListDom(true);
+          }
+        }
+      });
+    }
+
+    if (isChatRegexEnabled('dream') && storySession.messages.length > 0 && mainEl) {
+      scheduleDreamRegexPass(mainEl, storySession);
+    }
+
     requestAnimationFrame(function() {
       layer.classList.add('open');
     });
@@ -20631,6 +21151,7 @@
   async function openDreamWeavePage(page) {
     if (!page) return;
     abortDreamStreamIfRunning();
+    disposeDreamRegexStage({ keepSubscriptions: false });
     _activeDreamSession = null;
 
     var layer = page.querySelector('#aiw-dream-layer');
@@ -22568,6 +23089,7 @@
         }
       }
       closeInlineModal(page);
+      invalidateZhiyuMessagePresentation(target.id, _state.activeChatId || 'draft_chat', false);
       updateMainStage(page, { preserveScroll: true });
       notifyToast('已更新消息内容');
       if (andRegen) {
@@ -22614,6 +23136,7 @@
       if (_state.activeTranslationLangMap) delete _state.activeTranslationLangMap[msg.id];
       await persistCurrentChatMessages();
       closeInlineModal(page);
+      invalidateZhiyuMessagePresentation(msg.id, _state.activeChatId || 'draft_chat', true);
       updateMainStage(page, { preserveScroll: true });
       notifyToast('已删除消息');
     });
@@ -23897,6 +24420,7 @@
       notifyToast('请先停止当前回答再切换项目');
       return;
     }
+    disposeZhiyuRegexStage({ keepSubscriptions: true });
     var proj = S() && typeof S().getProject === 'function' ? await S().getProject(projectId) : null;
     if (!proj) {
       notifyToast('项目不存在或已被删除');
@@ -23966,6 +24490,7 @@
     syncComposerPlaceholder(page);
 
     if (_state.messages.length === 0 && _state.activeProjectHomeId && !_state.activeChat) {
+      clearStageControllersOnly(_zhiyuRegexStage);
       if (emptyStage) emptyStage.hidden = true;
       if (msgList) {
         msgList.hidden = true;
@@ -23985,6 +24510,7 @@
     }
 
     if (_state.messages.length === 0) {
+      clearStageControllersOnly(_zhiyuRegexStage);
       if (emptyStage) emptyStage.hidden = false;
       if (msgList) {
         msgList.hidden = true;
@@ -24014,6 +24540,7 @@
 
     if (emptyStage) emptyStage.hidden = true;
     if (msgList) {
+      clearStageControllersOnly(_zhiyuRegexStage);
       msgList.hidden = false;
       var total = _state.messages.length;
       msgList.innerHTML = _state.messages.map(function(m, idx) {
@@ -24023,6 +24550,10 @@
 
     if (scrollEl) {
       scrollEl.scrollTop = preserveScroll ? prevScrollTop : scrollEl.scrollHeight;
+    }
+
+    if (isChatRegexEnabled('zhiyu')) {
+      scheduleZhiyuRegexPass(page);
     }
   }
 
@@ -25659,6 +26190,12 @@
       streaming: true
     };
 
+    var replacedZhiyuMsgs = _state.messages.slice(userIdx + 1);
+    replacedZhiyuMsgs.forEach(function(rm) {
+      if (rm && rm.id) {
+        invalidateZhiyuMessagePresentation(rm.id, _state.activeChatId || 'draft_chat', true);
+      }
+    });
     _state.messages = _state.messages.slice(0, userIdx + 1);
     _state.messages.push(assistantMsg);
     updateMainStage(page);
@@ -25675,6 +26212,7 @@
     if (_state.isStreaming && _state.abortController) {
       try { _state.abortController.abort(); } catch (_) {}
     }
+    disposeZhiyuRegexStage({ keepSubscriptions: true });
     _state.activeChatId = null;
     _state.activeChat = null;
     _state.messages = [];
@@ -25948,6 +26486,8 @@
       _state.abortController = null;
     }
     detachAppearanceMediaListener();
+    disposeZhiyuRegexStage({ keepSubscriptions: false });
+    disposeDreamRegexStage({ keepSubscriptions: false });
     var page = document.getElementById(PAGE_ID);
     if (!page) return;
     if (typeof global.closePage === 'function') {
@@ -26023,6 +26563,7 @@
     syncComposerButtons(page);
     syncSidebarAccountDom(page);
     syncContextStrip(page);
+    attachZhiyuRegexSubscriptions(page);
     updateMainStage(page);
     bindEvents(page);
     if (global.AiWorkspaceLibrary && typeof global.AiWorkspaceLibrary.shouldRestoreOnLoad === 'function' && global.AiWorkspaceLibrary.shouldRestoreOnLoad()) {
@@ -26037,6 +26578,7 @@
     if (_state.isStreaming && _state.abortController) {
       try { _state.abortController.abort(); } catch (_) {}
     }
+    disposeZhiyuRegexStage({ keepSubscriptions: true });
     var proj = S() ? await S().getProject(projectId) : null;
     var preset = null;
     if (proj && proj.defaultPresetId && S()) {
@@ -26083,6 +26625,7 @@
     if (_state.isStreaming && _state.abortController) {
       try { _state.abortController.abort(); } catch (_) {}
     }
+    disposeZhiyuRegexStage({ keepSubscriptions: true });
     var chat = S() ? await S().getChat(chatId) : null;
     if (!chat) {
       notifyToast('未找到该对话记录');
@@ -26175,6 +26718,22 @@
     handleChatFilesSelected: handleChatFilesSelected,
     removePendingAttachment: removePendingAttachment,
     syncAfterProjectChange: syncAfterProjectChange,
-    reloadChatList: reloadChatList
+    reloadChatList: reloadChatList,
+    getRegexRenderState: function() {
+      return {
+        zhiyu: {
+          contextId: _zhiyuRegexStage.contextId,
+          chatId: _zhiyuRegexStage.chatId,
+          generation: _zhiyuRegexStage.generation,
+          controllerIds: Object.keys(_zhiyuRegexStage.controllersByMsgId)
+        },
+        dream: {
+          contextId: _dreamRegexStage.contextId,
+          storyId: _dreamRegexStage.storyId,
+          generation: _dreamRegexStage.generation,
+          controllerIds: Object.keys(_dreamRegexStage.controllersByMsgId)
+        }
+      };
+    }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
