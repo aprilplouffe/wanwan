@@ -1535,6 +1535,285 @@
     };
   }
 
+
+  // ===== 12-F5：受控静态 HTML 组件 Shadow DOM 混合渲染引擎（零 innerHTML / 零用户 JS / 自然文档流） =====
+  var SHADOW_SAFE_TAGS = Object.freeze({
+    div: true, section: true, article: true, aside: true, header: true, footer: true,
+    nav: true, main: true, details: true, summary: true, p: true, span: true,
+    mark: true, strong: true, em: true, small: true, q: true, cite: true,
+    b: true, i: true, u: true, s: true, del: true, code: true, pre: true,
+    sub: true, sup: true, br: true, hr: true, ul: true, ol: true, li: true,
+    dl: true, dt: true, dd: true, table: true, thead: true, tbody: true,
+    tfoot: true, tr: true, th: true, td: true, h1: true, h2: true, h3: true,
+    h4: true, h5: true, h6: true, figure: true, figcaption: true, blockquote: true
+  });
+
+  var SHADOW_SAFE_ATTRS = Object.freeze({
+    'class': true,
+    title: true,
+    role: true,
+    'aria-label': true,
+    'aria-hidden': true,
+    'aria-expanded': true
+  });
+
+  var SHADOW_FORBIDDEN_CSS_RE = /@import|@font-face|@charset|@namespace|url\s*\(|image-set\s*\(|expression\s*\(|behavior\s*:|-moz-binding|javascript\s*:|vbscript\s*:|data\s*:|[<>]/i;
+
+  function sanitizeShadowCssText(rawCss) {
+    var css = String(rawCss || '');
+    if (!css.trim()) return { ok: true, css: '' };
+    if (SHADOW_FORBIDDEN_CSS_RE.test(css)) {
+      return { ok: false, reason: 'SHADOW_CSS_FORBIDDEN_TOKEN' };
+    }
+    if (/position\s*:\s*(?:fixed|sticky)\b/i.test(css)) {
+      return { ok: false, reason: 'SHADOW_CSS_FORBIDDEN_POSITION' };
+    }
+    // 将顶层 html / body / :root 选择器安全重写为 :host，防止越界
+    var scoped = css
+      .replace(/(^|[},\s])(:root|html|body)(?=[\s{,:.#\[])/gi, '$1:host')
+      .replace(/z-index\s*:\s*(-?\d+)/gi, function(_m, numStr) {
+        var z = parseInt(numStr, 10);
+        if (!isFinite(z)) return 'z-index: 0';
+        return 'z-index: ' + Math.max(-10, Math.min(10, z));
+      });
+    return { ok: true, css: scoped };
+  }
+
+  function validateShadowInlineDecl(rawProp, rawVal) {
+    var prop = String(rawProp || '').trim().toLowerCase();
+    var val = String(rawVal || '').trim();
+    if (!prop || !val) return { ok: false };
+    if (!/^[a-z-]+$/.test(prop)) return { ok: false };
+    if (SHADOW_FORBIDDEN_CSS_RE.test(val) || /!important/i.test(val)) return { ok: false };
+    if (prop === 'position' && /^(?:fixed|sticky)$/i.test(val)) return { ok: false };
+    if (prop === 'z-index') {
+      var z = parseInt(val, 10);
+      if (!isFinite(z)) return { ok: false };
+      return { ok: true, prop: prop, value: String(Math.max(-10, Math.min(10, z))) };
+    }
+    if (prop === 'behavior' || prop === '-moz-binding' || prop === 'content') return { ok: false };
+    return { ok: true, prop: prop, value: val };
+  }
+
+  function buildShadowBaseThemeCss(isDark) {
+    var text = isDark ? '#f4f4f5' : '#1f2328';
+    var sub = isDark ? '#a1a1aa' : '#64748b';
+    var surface = isDark ? '#27272a' : '#f8fafc';
+    var border = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.10)';
+    var accent = isDark ? '#f472b6' : '#db2777';
+    return [
+      ':host {',
+      '  display: block;',
+      '  width: 100%;',
+      '  max-width: 100%;',
+      '  min-width: 0;',
+      '  contain: layout style;',
+      '  background: transparent;',
+      '  color: ' + text + ';',
+      '  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;',
+      '  font-size: 14px;',
+      '  line-height: 1.55;',
+      '  overflow-wrap: anywhere;',
+      '  word-break: break-word;',
+      '  --aiw-pv-bg: transparent;',
+      '  --aiw-pv-surface: ' + surface + ';',
+      '  --aiw-pv-text: ' + text + ';',
+      '  --aiw-pv-sub: ' + sub + ';',
+      '  --aiw-pv-border: ' + border + ';',
+      '  --aiw-pv-accent: ' + accent + ';',
+      '}',
+      '*, *::before, *::after { box-sizing: border-box; }',
+      'p { margin: 0 0 8px 0; }',
+      'p:last-child { margin-bottom: 0; }',
+      'details { border: 1px solid ' + border + '; border-radius: 8px; padding: 8px 12px; background: ' + surface + '; margin: 6px 0; }',
+      'summary { cursor: pointer; font-weight: 600; }',
+      'table { border-collapse: collapse; max-width: 100%; }',
+      'th, td { border: 1px solid ' + border + '; padding: 6px 8px; text-align: left; }',
+      'pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12.5px; }',
+      '.aiw-rt-collapsed, .aiw-rt-tab-inactive { display: none !important; }'
+    ].join('\n');
+  }
+
+  function cloneInertSubtreeToSafeNodes(sourceParent, targetParent, doc, state, maxNodes) {
+    var children = sourceParent.childNodes || [];
+    for (var i = 0; i < children.length; i++) {
+      if (state.count >= maxNodes) {
+        return { ok: false, reason: 'SHADOW_MAX_NODES_EXCEEDED' };
+      }
+      var node = children[i];
+      if (!node) continue;
+      if (node.nodeType === 3) {
+        // 文本节点：严格使用 createTextNode
+        targetParent.appendChild(doc.createTextNode(node.nodeValue || ''));
+        continue;
+      }
+      if (node.nodeType === 8) {
+        // 忽略注释节点
+        continue;
+      }
+      if (node.nodeType !== 1) {
+        return { ok: false, reason: 'SHADOW_UNSUPPORTED_NODE_TYPE' };
+      }
+      var tag = String(node.tagName || '').toLowerCase();
+      if (!tag || tag.indexOf('-') !== -1 || !SHADOW_SAFE_TAGS[tag]) {
+        return { ok: false, reason: 'SHADOW_DISALLOWED_TAG:' + tag };
+      }
+      // 严禁非 HTML 命名空间（防御 svg/math mXSS）
+      if (node.namespaceURI && node.namespaceURI !== 'http://www.w3.org/1999/xhtml') {
+        return { ok: false, reason: 'SHADOW_DISALLOWED_NS' };
+      }
+      state.count += 1;
+      var el = doc.createElement(tag);
+
+      var attrs = node.attributes || [];
+      for (var ai = 0; ai < attrs.length; ai++) {
+        var attr = attrs[ai];
+        var aName = String(attr.name || '').toLowerCase();
+        var aVal = String(attr.value == null ? '' : attr.value);
+        if (!aName) continue;
+        // 严禁事件处理器、导航/资源加载属性、以及 id/name（防 DOM Clobbering）
+        if (aName.indexOf('on') === 0) {
+          return { ok: false, reason: 'SHADOW_EVENT_ATTR:' + aName };
+        }
+        if (aName === 'id' || aName === 'name') {
+          continue;
+        }
+        if (aName === 'style') {
+          var decls = parseCssDeclarationsIntoList(aVal);
+          for (var di = 0; di < decls.length; di++) {
+            var vd = validateShadowInlineDecl(decls[di].prop, decls[di].value);
+            if (!vd.ok) {
+              return { ok: false, reason: 'SHADOW_UNSAFE_INLINE_STYLE:' + decls[di].prop };
+            }
+            el.style.setProperty(vd.prop, vd.value);
+          }
+          continue;
+        }
+        if (aName === 'open' && tag === 'details') {
+          el.setAttribute('open', '');
+          continue;
+        }
+        if ((aName === 'colspan' || aName === 'rowspan') && (tag === 'td' || tag === 'th')) {
+          var spanNum = parseInt(aVal, 10);
+          if (isFinite(spanNum) && spanNum >= 1 && spanNum <= 20) {
+            el.setAttribute(aName, String(spanNum));
+          }
+          continue;
+        }
+        if (SHADOW_SAFE_ATTRS[aName]) {
+          el.setAttribute(aName, aVal);
+          continue;
+        }
+        if (aName.indexOf('data-') === 0 && aName.indexOf('data-aiw-') !== 0) {
+          if (/javascript\s*:|url\s*\(|<script/i.test(aVal)) {
+            return { ok: false, reason: 'SHADOW_UNSAFE_DATA_ATTR' };
+          }
+          el.setAttribute(aName, aVal);
+          continue;
+        }
+        // 其他未知属性（如 href/src/formaction 等）直接回退 iframe
+        return { ok: false, reason: 'SHADOW_DISALLOWED_ATTR:' + aName };
+      }
+
+      var subRes = cloneInertSubtreeToSafeNodes(node, el, doc, state, maxNodes);
+      if (!subRes.ok) return subRes;
+      targetParent.appendChild(el);
+    }
+    return { ok: true };
+  }
+
+  function tryRenderIntoShadowRoot(shadowRoot, spec, opts) {
+    if (!shadowRoot || typeof document === 'undefined' || !spec) {
+      return { ok: false, reason: 'SHADOW_UNAVAILABLE' };
+    }
+    var docSpec = spec.safeDocSpec || spec;
+    var rawBodyHtml = String(docSpec.sanitizedBodyHtml || spec.sanitizedBodyHtml || '');
+    if (!rawBodyHtml.trim()) {
+      return { ok: false, reason: 'SHADOW_EMPTY_BODY' };
+    }
+
+    // 1. 先校验并净化全局 CSS 与局部 CSS
+    var cssBlocks = [];
+    if (typeof docSpec.sanitizedGlobalCss === 'string' && docSpec.sanitizedGlobalCss.trim()) {
+      var gRes = sanitizeShadowCssText(docSpec.sanitizedGlobalCss);
+      if (!gRes.ok) return gRes;
+      cssBlocks.push({ attr: 'data-aiw-global-css', css: gRes.css });
+    }
+    var localStyles = Array.isArray(docSpec.sanitizedStyles) ? docSpec.sanitizedStyles : [];
+    for (var si = 0; si < localStyles.length; si++) {
+      var lRes = sanitizeShadowCssText(localStyles[si]);
+      if (!lRes.ok) return lRes;
+      if (lRes.css) cssBlocks.push({ attr: 'data-aiw-local-css', css: lRes.css });
+    }
+
+    // 2. 在惰性文档中解析净化后的 HTML，绝不把原始字符串赋值给宿主或 ShadowRoot 的 innerHTML
+    var inertDoc;
+    try {
+      inertDoc = document.implementation.createHTMLDocument('');
+    } catch (_) {
+      return { ok: false, reason: 'SHADOW_NO_INERT_DOC' };
+    }
+    var inertContainer = inertDoc.createElement('div');
+    inertContainer.innerHTML = rawBodyHtml;
+
+    var frag = document.createDocumentFragment();
+    var nodeState = { count: 0 };
+    var cloneRes = cloneInertSubtreeToSafeNodes(inertContainer, frag, document, nodeState, RENDER_LIMITS.MAX_DOM_NODES);
+    if (!cloneRes.ok) {
+      return cloneRes;
+    }
+
+    // 3. 安全构建 ShadowRoot 内容（全走 createElement + textContent）
+    while (shadowRoot.firstChild) {
+      shadowRoot.removeChild(shadowRoot.firstChild);
+    }
+    var baseStyle = document.createElement('style');
+    baseStyle.setAttribute('data-aiw-base-theme', 'true');
+    baseStyle.textContent = buildShadowBaseThemeCss(!!(spec.themeInfo ? spec.themeInfo.isDark : spec.isDark));
+    shadowRoot.appendChild(baseStyle);
+
+    for (var bi = 0; bi < cssBlocks.length; bi++) {
+      var stEl = document.createElement('style');
+      stEl.setAttribute(cssBlocks[bi].attr, 'true');
+      stEl.textContent = cssBlocks[bi].css;
+      shadowRoot.appendChild(stEl);
+    }
+
+    var wrapEl = document.createElement('div');
+    wrapEl.className = 'aiw-shadow-comp-root';
+    wrapEl.appendChild(frag);
+    shadowRoot.appendChild(wrapEl);
+
+    return { ok: true, nodeCount: nodeState.count };
+  }
+
+  function tryBuildShadowStaticComponent(spec) {
+    if (typeof document === 'undefined' || !spec) {
+      return { ok: false, reason: 'NO_DOM' };
+    }
+    var hostEl = document.createElement('div');
+    if (typeof hostEl.attachShadow !== 'function') {
+      return { ok: false, reason: 'SHADOW_NOT_SUPPORTED' };
+    }
+    hostEl.className = 'aiw-regex-shadow-host';
+    var shadowRoot;
+    try {
+      shadowRoot = hostEl.attachShadow({ mode: 'closed' });
+    } catch (_) {
+      return { ok: false, reason: 'SHADOW_ATTACH_FAILED' };
+    }
+    var renderRes = tryRenderIntoShadowRoot(shadowRoot, spec);
+    if (!renderRes.ok) {
+      return renderRes;
+    }
+    return {
+      ok: true,
+      hostEl: hostEl,
+      shadowRoot: shadowRoot,
+      nodeCount: renderRes.nodeCount
+    };
+  }
+
   // ===== 全局活跃 iframe 登记与上限控制 =====
   function unregisterIframeRecord(record) {
     if (!record) return;
@@ -1791,58 +2070,85 @@
         slot.setAttribute('data-regex-comp-instance-id', interactionInstanceId);
       }
 
-      var frameWrap = document.createElement('div');
-      frameWrap.className = 'aiw-regex-comp-frame-wrap';
-
-      var iframe = document.createElement('iframe');
-      // 严格安全顺序：挂载前先锁定空 sandbox 与 referrerpolicy，禁止 scripts/same-origin/popups/forms/downloads/top-navigation
-      iframe.setAttribute('sandbox', '');
-      iframe.setAttribute('referrerpolicy', 'no-referrer');
-      iframe.setAttribute('loading', 'lazy');
-      iframe.setAttribute('title', '消息美化组件展示区');
-      iframe.className = 'aiw-regex-comp-iframe is-seamless' + (item.inlineCompact ? ' is-compact' : '');
-      iframe.style.height = estimateSafeComponentHeightPx(item && item.spec, !!(item && item.inlineCompact)) + 'px';
-      iframe.setAttribute('data-regex-scope', cleanScope);
-      iframe.setAttribute('data-regex-msg-id', messageId);
-
       function getCurrentInstRecord() {
         if (!iMod || !interactionInstanceId || typeof iMod.getComponentInstance !== 'function') return null;
         return iMod.getComponentInstance(interactionInstanceId);
       }
 
-      function applyProjectedSrcdoc(liveState, liveDesc) {
-        if (!previewMod || typeof previewMod.buildIsolatedPreviewSrcdoc !== 'function' || !item || !item.spec) {
-          return;
-        }
-        var docSpec = item.spec.safeDocSpec || { sanitizedBodyHtml: item.spec.sanitizedBodyHtml || '', sanitizedStyles: [] };
-        var themeInfo = item.spec.themeInfo || { mode: 'follow', isDark: !!item.spec.isDark };
-        var desc = liveDesc || preDescriptor;
-        var hasInteractiveDecl = !!(
-          desc &&
-          ((Array.isArray(desc.controlledTargets) && desc.controlledTargets.length > 0) ||
-           (Array.isArray(desc.tabs) && desc.tabs.length > 0))
-        );
-        if (!hasInteractiveDecl || !liveState) {
-          iframe.srcdoc = item.spec.srcdoc;
-          return;
-        }
-        iframe.srcdoc = previewMod.buildIsolatedPreviewSrcdoc(docSpec, themeInfo, {
-          controlledTargets: desc.controlledTargets || [],
-          declaredTabs: desc.tabs || [],
-          expandedTargets: Array.isArray(liveState.expandedTargets) ? liveState.expandedTargets : [],
-          activeTab: liveState.activeTab || null
-        }, { seamless: true });
-      }
-
       var initialInst = getCurrentInstRecord();
-      if (initialInst && initialInst.state) {
-        applyProjectedSrcdoc(initialInst.state, initialInst.descriptor || preDescriptor);
-      } else {
-        iframe.srcdoc = item.spec.srcdoc;
-      }
+      var hasInteractiveDeclInitial = !!(
+        ((initialInst && initialInst.descriptor) || preDescriptor) &&
+        ((Array.isArray(((initialInst && initialInst.descriptor) || preDescriptor).controlledTargets) && ((initialInst && initialInst.descriptor) || preDescriptor).controlledTargets.length > 0) ||
+         (Array.isArray(((initialInst && initialInst.descriptor) || preDescriptor).tabs) && ((initialInst && initialInst.descriptor) || preDescriptor).tabs.length > 0))
+      );
 
-      frameWrap.appendChild(iframe);
-      slot.appendChild(frameWrap);
+      // 12-F5 混合渲染路径 C：纯静态安全 HTML 组件优先走受控 Shadow DOM（自然文档流、零滚动条、零固定高度）
+      var shadowBuilt = (!hasInteractiveDeclInitial)
+        ? tryBuildShadowStaticComponent(item && item.spec)
+        : { ok: false, reason: 'INTERACTIVE_DECLARATIVE_USES_PROJECTION' };
+
+      var iframe = null;
+      var applyProjectedSrcdoc = function() {};
+      var rec = null;
+
+      if (shadowBuilt && shadowBuilt.ok) {
+        slot.className = 'aiw-regex-comp-slot is-seamless is-shadow-static' + (item.inlineCompact ? ' is-compact' : '');
+        slot.setAttribute('data-regex-render-path', 'shadow-static');
+        slot.appendChild(shadowBuilt.hostEl);
+      } else {
+        // 兼容回退路径 D：复杂/声明式交互/不满足白名单的组件继续走严格 sandbox="" iframe
+        slot.setAttribute('data-regex-render-path', 'iframe-sandbox');
+        if (shadowBuilt && shadowBuilt.reason) {
+          slot.setAttribute('data-regex-fallback-reason', shadowBuilt.reason);
+        }
+
+        var frameWrap = document.createElement('div');
+        frameWrap.className = 'aiw-regex-comp-frame-wrap';
+
+        iframe = document.createElement('iframe');
+        // 严格安全顺序：挂载前先锁定空 sandbox 与 referrerpolicy，禁止 scripts/same-origin/popups/forms/downloads/top-navigation
+        iframe.setAttribute('sandbox', '');
+        iframe.setAttribute('referrerpolicy', 'no-referrer');
+        iframe.setAttribute('loading', 'lazy');
+        iframe.setAttribute('title', '消息美化组件展示区');
+        iframe.className = 'aiw-regex-comp-iframe is-seamless' + (item.inlineCompact ? ' is-compact' : '');
+        iframe.style.height = estimateSafeComponentHeightPx(item && item.spec, !!(item && item.inlineCompact)) + 'px';
+        iframe.setAttribute('data-regex-scope', cleanScope);
+        iframe.setAttribute('data-regex-msg-id', messageId);
+
+        applyProjectedSrcdoc = function(liveState, liveDesc) {
+          if (!previewMod || typeof previewMod.buildIsolatedPreviewSrcdoc !== 'function' || !item || !item.spec) {
+            return;
+          }
+          var docSpec = item.spec.safeDocSpec || { sanitizedBodyHtml: item.spec.sanitizedBodyHtml || '', sanitizedStyles: [] };
+          var themeInfo = item.spec.themeInfo || { mode: 'follow', isDark: !!item.spec.isDark };
+          var desc = liveDesc || preDescriptor;
+          var hasInteractiveDecl = !!(
+            desc &&
+            ((Array.isArray(desc.controlledTargets) && desc.controlledTargets.length > 0) ||
+             (Array.isArray(desc.tabs) && desc.tabs.length > 0))
+          );
+          if (!hasInteractiveDecl || !liveState) {
+            iframe.srcdoc = item.spec.srcdoc;
+            return;
+          }
+          iframe.srcdoc = previewMod.buildIsolatedPreviewSrcdoc(docSpec, themeInfo, {
+            controlledTargets: desc.controlledTargets || [],
+            declaredTabs: desc.tabs || [],
+            expandedTargets: Array.isArray(liveState.expandedTargets) ? liveState.expandedTargets : [],
+            activeTab: liveState.activeTab || null
+          }, { seamless: true });
+        };
+
+        if (initialInst && initialInst.state) {
+          applyProjectedSrcdoc(initialInst.state, initialInst.descriptor || preDescriptor);
+        } else {
+          iframe.srcdoc = item.spec.srcdoc;
+        }
+
+        frameWrap.appendChild(iframe);
+        slot.appendChild(frameWrap);
+      }
 
       var controlsHandle = null;
       var activeDesc = (initialInst && initialInst.descriptor) || preDescriptor;
@@ -1908,14 +2214,15 @@
         }
       };
 
-      var rec = {
-        controller: controllerApi,
-        scope: cleanScope,
-        messageId: messageId,
-        iframeEl: iframe
-      };
-
-      lastState.iframeCreateCount += 1;
+      if (iframe) {
+        rec = {
+          controller: controllerApi,
+          scope: cleanScope,
+          messageId: messageId,
+          iframeEl: iframe
+        };
+        lastState.iframeCreateCount += 1;
+      }
 
       return {
         type: 'component',
@@ -2509,6 +2816,9 @@
   }
 
   global.AiWorkspaceRegexRenderer = {
+    sanitizeShadowCssText: sanitizeShadowCssText,
+    tryRenderIntoShadowRoot: tryRenderIntoShadowRoot,
+    SHADOW_SAFE_TAGS: SHADOW_SAFE_TAGS,
     RENDERER_VERSION: RENDERER_VERSION,
     DEFAULT_TEST_FLAGS: DEFAULT_TEST_FLAGS,
     RENDER_LIMITS: RENDER_LIMITS,

@@ -14588,6 +14588,22 @@
   overflow-x: hidden;
 }
 
+/* 12-F5: 受控静态 Shadow DOM 组件宿主（自然文档流、零固定高度、零额外滚动条） */
+.aiw-regex-comp-slot.is-shadow-static,
+.aiw-regex-shadow-host {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
 /* ===== 第 10.4 阶段：全局 CSS 入口、共享编辑器与多规则组合测试面板 ===== */
 .aiw-st-card.aiw-gcss-entry-card {
   width: 100%;
