@@ -98,8 +98,475 @@
     small: true,
     q: true,
     cite: true,
+    b: true,
+    i: true,
+    u: true,
+    s: true,
+    del: true,
+    code: true,
+    sub: true,
+    sup: true,
     img: true
   });
+
+  var HOST_SAFE_INLINE_TAGS = Object.freeze({
+    span: true,
+    mark: true,
+    strong: true,
+    em: true,
+    small: true,
+    q: true,
+    cite: true,
+    b: true,
+    i: true,
+    u: true,
+    s: true,
+    del: true,
+    code: true,
+    sub: true,
+    sup: true
+  });
+
+  var HOST_SAFE_COLOR_KEYWORDS = Object.freeze({
+    transparent: true, currentcolor: true, inherit: true,
+    black: true, white: true, red: true, pink: true, purple: true,
+    blue: true, green: true, yellow: true, orange: true, gray: true,
+    grey: true, silver: true, gold: true, navy: true, teal: true,
+    coral: true, crimson: true, indigo: true, violet: true, plum: true,
+    salmon: true, tomato: true, lavender: true, rose: true, brown: true,
+    maroon: true, olive: true, lime: true, aqua: true, cyan: true,
+    magenta: true, fuchsia: true, beige: true, ivory: true, linen: true,
+    wheat: true, tan: true, khaki: true
+  });
+
+  var _hostInlineTokenSeq = 0;
+
+  function isSafeHostCssColor(rawVal) {
+    var v = String(rawVal || '').trim();
+    if (!v || v.length > 64) return false;
+    if (/^#[0-9a-fA-F]{3,4}$/.test(v) || /^#[0-9a-fA-F]{6}$/.test(v) || /^#[0-9a-fA-F]{8}$/.test(v)) {
+      return true;
+    }
+    if (/^(?:rgb|rgba|hsl|hsla)\(\s*[0-9.%\s,\/-]{3,48}\)$/i.test(v)) {
+      return true;
+    }
+    if (HOST_SAFE_COLOR_KEYWORDS[v.toLowerCase()]) {
+      return true;
+    }
+    return false;
+  }
+
+  function isSafeHostLength(rawVal, maxPx, maxEm, allowPercent, maxPct) {
+    var v = String(rawVal || '').trim().toLowerCase();
+    var m = v.match(/^([0-9]+(?:\.[0-9]+)?)(px|em|rem|%)$/);
+    if (!m) {
+      return v === '0';
+    }
+    var num = Number(m[1]);
+    var unit = m[2];
+    if (!isFinite(num) || num < 0) return false;
+    if (unit === 'px') return num <= maxPx;
+    if (unit === 'em' || unit === 'rem') return num <= maxEm;
+    if (unit === '%') return !!allowPercent && num <= (maxPct || 200);
+    return false;
+  }
+
+  function validateHostInlineDeclaration(rawProp, rawVal) {
+    var prop = String(rawProp || '').trim().toLowerCase();
+    var val = String(rawVal || '').trim();
+    if (!prop || !val) return { ok: false, reason: 'EMPTY_DECL' };
+    if (/!important|url\s*\(|image-set\s*\(|expression\s*\(|var\s*\(|javascript\s*:|@|<|>|\\|\/\*/i.test(val)) {
+      return { ok: false, reason: 'FORBIDDEN_CSS_TOKEN:' + prop };
+    }
+    if (prop === 'color' || prop === 'background-color' || prop === 'text-decoration-color') {
+      return isSafeHostCssColor(val) ? { ok: true, prop: prop, value: val } : { ok: false, reason: 'UNSAFE_COLOR:' + prop };
+    }
+    if (prop === 'background') {
+      return isSafeHostCssColor(val) ? { ok: true, prop: 'background-color', value: val } : { ok: false, reason: 'COMPLEX_BACKGROUND' };
+    }
+    if (prop === 'font-size') {
+      var mFs = val.toLowerCase().match(/^([0-9]+(?:\.[0-9]+)?)(px|em|rem|%)$/);
+      if (!mFs) return { ok: false, reason: 'UNSAFE_FONT_SIZE' };
+      var fn = Number(mFs[1]);
+      var fu = mFs[2];
+      var okFs = (fu === 'px' && fn >= 9 && fn <= 36) ||
+        ((fu === 'em' || fu === 'rem') && fn >= 0.6 && fn <= 2.2) ||
+        (fu === '%' && fn >= 60 && fn <= 220);
+      return okFs ? { ok: true, prop: prop, value: val } : { ok: false, reason: 'FONT_SIZE_OUT_OF_RANGE' };
+    }
+    if (prop === 'font-weight') {
+      return /^(?:normal|bold|bolder|lighter|[1-9]00)$/i.test(val)
+        ? { ok: true, prop: prop, value: val.toLowerCase() }
+        : { ok: false, reason: 'UNSAFE_FONT_WEIGHT' };
+    }
+    if (prop === 'font-style') {
+      return /^(?:normal|italic|oblique)$/i.test(val)
+        ? { ok: true, prop: prop, value: val.toLowerCase() }
+        : { ok: false, reason: 'UNSAFE_FONT_STYLE' };
+    }
+    if (prop === 'text-decoration' || prop === 'text-decoration-line') {
+      var tokens = val.toLowerCase().split(/\s+/);
+      var okTd = tokens.length > 0 && tokens.length <= 3 && tokens.every(function(t) {
+        return t === 'none' || t === 'underline' || t === 'line-through' || t === 'overline';
+      });
+      return okTd ? { ok: true, prop: prop, value: tokens.join(' ') } : { ok: false, reason: 'UNSAFE_TEXT_DECORATION' };
+    }
+    if (prop === 'text-decoration-style') {
+      return /^(?:solid|dashed|dotted|double|wavy)$/i.test(val)
+        ? { ok: true, prop: prop, value: val.toLowerCase() }
+        : { ok: false, reason: 'UNSAFE_TEXT_DECORATION_STYLE' };
+    }
+    if (prop === 'line-height') {
+      var lowLh = val.toLowerCase();
+      if (lowLh === 'inherit' || lowLh === 'normal') return { ok: true, prop: prop, value: lowLh };
+      if (/^[0-9]+(?:\.[0-9]+)?$/.test(lowLh)) {
+        var lhNum = Number(lowLh);
+        return (lhNum >= 0.8 && lhNum <= 3.0) ? { ok: true, prop: prop, value: lowLh } : { ok: false, reason: 'LINE_HEIGHT_OUT_OF_RANGE' };
+      }
+      return isSafeHostLength(lowLh, 48, 3, true, 300) ? { ok: true, prop: prop, value: lowLh } : { ok: false, reason: 'UNSAFE_LINE_HEIGHT' };
+    }
+    if (prop === 'border-radius') {
+      var brParts = val.trim().split(/\s+/);
+      var okBr = brParts.length >= 1 && brParts.length <= 4 && brParts.every(function(part) {
+        return isSafeHostLength(part, 24, 2, true, 50);
+      });
+      return okBr ? { ok: true, prop: prop, value: brParts.join(' ') } : { ok: false, reason: 'UNSAFE_BORDER_RADIUS' };
+    }
+    if (prop === 'padding' || prop === 'padding-top' || prop === 'padding-bottom' || prop === 'padding-left' || prop === 'padding-right') {
+      var pdParts = val.trim().split(/\s+/);
+      var maxAllowed = (prop === 'padding-top' || prop === 'padding-bottom') ? 16 : 24;
+      var okPd = pdParts.length >= 1 && pdParts.length <= 4 && pdParts.every(function(part) {
+        return isSafeHostLength(part, maxAllowed, 1.5, false, 0);
+      });
+      return okPd ? { ok: true, prop: prop, value: pdParts.join(' ') } : { ok: false, reason: 'UNSAFE_PADDING' };
+    }
+    if (prop === 'border-bottom') {
+      var bbParts = val.trim().split(/\s+/);
+      if (bbParts.length === 3 && isSafeHostLength(bbParts[0], 3, 0.25, false, 0) && /^(?:solid|dashed|dotted|double)$/i.test(bbParts[1]) && isSafeHostCssColor(bbParts[2])) {
+        return { ok: true, prop: prop, value: bbParts[0] + ' ' + bbParts[1].toLowerCase() + ' ' + bbParts[2] };
+      }
+      return { ok: false, reason: 'UNSAFE_BORDER_BOTTOM' };
+    }
+    return { ok: false, reason: 'DISALLOWED_PROP:' + prop };
+  }
+
+  function parseCssDeclarationsIntoList(rawStyle) {
+    var out = [];
+    var str = String(rawStyle || '').trim();
+    if (!str) return out;
+    var parts = str.split(';');
+    for (var i = 0; i < parts.length; i++) {
+      var seg = parts[i].trim();
+      if (!seg) continue;
+      var colonIdx = seg.indexOf(':');
+      if (colonIdx === -1) return null;
+      var prop = seg.slice(0, colonIdx).trim();
+      var val = seg.slice(colonIdx + 1).trim();
+      if (!prop || !val) return null;
+      out.push({ prop: prop, value: val });
+    }
+    return out;
+  }
+
+  function extractSimpleGlobalClassRules(globalCssSpec) {
+    var result = { simpleMap: Object.create(null), complexClasses: Object.create(null) };
+    if (!globalCssSpec || !globalCssSpec.enabled || !globalCssSpec.sanitizedCss) {
+      return result;
+    }
+    var css = String(globalCssSpec.sanitizedCss || '');
+    css = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    var blockRe = /([^{}]+)\{([^{}]*)\}/g;
+    var m;
+    while ((m = blockRe.exec(css)) !== null) {
+      var selRaw = m[1].trim();
+      var bodyRaw = m[2].trim();
+      if (!selRaw || selRaw.charAt(0) === '@') continue;
+      var selectors = selRaw.split(',');
+      for (var s = 0; s < selectors.length; s++) {
+        var sel = selectors[s].trim();
+        var singleClassM = sel.match(/^\.([a-zA-Z_-][a-zA-Z0-9_-]*)$/);
+        if (singleClassM) {
+          var clsName = singleClassM[1];
+          var decls = parseCssDeclarationsIntoList(bodyRaw);
+          if (!decls) {
+            result.complexClasses[clsName] = true;
+            continue;
+          }
+          if (!result.simpleMap[clsName]) result.simpleMap[clsName] = [];
+          for (var d = 0; d < decls.length; d++) {
+            result.simpleMap[clsName].push(decls[d]);
+          }
+        } else {
+          var refClasses = sel.match(/\.[a-zA-Z_-][a-zA-Z0-9_-]*/g);
+          if (refClasses) {
+            for (var rc = 0; rc < refClasses.length; rc++) {
+              result.complexClasses[refClasses[rc].slice(1)] = true;
+            }
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  function extractSafeHostInlineStyleMap(rawStyle, classNames, globalClassIndex) {
+    var combinedDecls = [];
+    if (Array.isArray(classNames) && classNames.length > 0) {
+      if (!globalClassIndex) {
+        return { ok: false, reason: 'NO_GLOBAL_CSS_INDEX' };
+      }
+      for (var c = 0; c < classNames.length; c++) {
+        var cls = classNames[c];
+        if (!/^[a-zA-Z_-][a-zA-Z0-9_-]*$/.test(cls)) {
+          return { ok: false, reason: 'INVALID_CLASS_NAME' };
+        }
+        if (globalClassIndex.complexClasses && globalClassIndex.complexClasses[cls]) {
+          return { ok: false, reason: 'COMPLEX_GLOBAL_CSS_RULE:' + cls };
+        }
+        var clsDecls = globalClassIndex.simpleMap && globalClassIndex.simpleMap[cls];
+        if (!clsDecls || clsDecls.length === 0) {
+          return { ok: false, reason: 'UNRESOLVED_CLASS:' + cls };
+        }
+        for (var cd = 0; cd < clsDecls.length; cd++) {
+          combinedDecls.push(clsDecls[cd]);
+        }
+      }
+    }
+    if (rawStyle && String(rawStyle).trim()) {
+      var inlineDecls = parseCssDeclarationsIntoList(rawStyle);
+      if (!inlineDecls) {
+        return { ok: false, reason: 'MALFORMED_INLINE_STYLE' };
+      }
+      for (var id = 0; id < inlineDecls.length; id++) {
+        combinedDecls.push(inlineDecls[id]);
+      }
+    }
+    var styleMap = Object.create(null);
+    var styleCount = 0;
+    for (var i = 0; i < combinedDecls.length; i++) {
+      var checked = validateHostInlineDeclaration(combinedDecls[i].prop, combinedDecls[i].value);
+      if (!checked.ok) {
+        return { ok: false, reason: checked.reason };
+      }
+      if (!Object.prototype.hasOwnProperty.call(styleMap, checked.prop)) {
+        styleCount += 1;
+      }
+      styleMap[checked.prop] = checked.value;
+    }
+    return { ok: true, styles: styleMap, styleCount: styleCount };
+  }
+
+  function parseAllowedHostInlineAttrs(attrRaw) {
+    var raw = String(attrRaw || '').trim();
+    if (!raw) return { ok: true, styleAttr: '', classNames: [] };
+    var attrRe = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\`]+))/g;
+    var cursor = 0;
+    var m;
+    var styleAttr = '';
+    var classNames = [];
+    while ((m = attrRe.exec(raw)) !== null) {
+      var gap = raw.slice(cursor, m.index);
+      if (gap.trim() !== '') return { ok: false, reason: 'UNSUPPORTED_ATTR_SYNTAX' };
+      cursor = attrRe.lastIndex;
+      var name = m[1].toLowerCase();
+      var val = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : (m[4] || ''));
+      if (name === 'style') {
+        styleAttr = styleAttr ? (styleAttr + ';' + val) : val;
+      } else if (name === 'class') {
+        var parts = val.trim().split(/\s+/).filter(Boolean);
+        for (var p = 0; p < parts.length; p++) classNames.push(parts[p]);
+      } else {
+        return { ok: false, reason: 'DISALLOWED_HOST_ATTR:' + name };
+      }
+    }
+    if (raw.slice(cursor).trim() !== '') {
+      return { ok: false, reason: 'UNSUPPORTED_ATTR_SYNTAX' };
+    }
+    return { ok: true, styleAttr: styleAttr, classNames: classNames };
+  }
+
+  function decodeBasicHtmlEntities(str) {
+    return String(str == null ? '' : str)
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&apos;/g, "'")
+      .replace(/&nbsp;/g, '\u00a0')
+      .replace(/&amp;/g, '&');
+  }
+
+  function tokenizeHostSafeInlineHtml(rawText, globalCssSpec) {
+    var text = String(rawText == null ? '' : rawText);
+    if (text.indexOf('<') === -1) {
+      return { ok: true, tokenizedText: text, tokens: [], nonce: '', hasTokens: false };
+    }
+    var protectedRanges = computeProtectedCodeRanges(text);
+    var globalClassIndex = globalCssSpec ? extractSimpleGlobalClassRules(globalCssSpec) : null;
+    _hostInlineTokenSeq += 1;
+    var nonce = '__AIW_RXI_' + _hostInlineTokenSeq + '_' + Math.random().toString(36).slice(2, 10) + '_';
+    var tokens = [];
+    var outParts = [];
+    var cursor = 0;
+    var n = text.length;
+    var i = 0;
+
+    while (i < n) {
+      var prot = findRangeContaining(protectedRanges, i);
+      if (prot) {
+        i = prot.end;
+        continue;
+      }
+      var ltIdx = text.indexOf('<', i);
+      if (ltIdx === -1) break;
+      var ltProt = findRangeContaining(protectedRanges, ltIdx);
+      if (ltProt) {
+        i = ltProt.end;
+        continue;
+      }
+      var tagInfo = parseOpenTagAt(text, ltIdx, n);
+      if (tagInfo && INLINE_COMPONENT_TAGS[tagInfo.tagName]) {
+        if (tagInfo.tagName === 'img') {
+          return { ok: false, reason: 'IMG_REQUIRES_IFRAME', tokens: [], hasTokens: false };
+        }
+        if (hasInlineHtmlAttributes(tagInfo.attrRaw)) {
+          var endPos = findBalancedElementEnd(text, tagInfo, n, protectedRanges);
+          if (endPos === -1) {
+            return { ok: false, reason: 'UNCLOSED_INLINE_TAG', tokens: [], hasTokens: false };
+          }
+          var openEndPos = tagInfo.tagEnd;
+          var closeLtPos = text.lastIndexOf('<', endPos - 1);
+          var innerRaw = closeLtPos >= openEndPos ? text.slice(openEndPos, closeLtPos) : '';
+          if (innerRaw.indexOf('<') !== -1) {
+            return { ok: false, reason: 'NESTED_INLINE_HTML', tokens: [], hasTokens: false };
+          }
+          if (!HOST_SAFE_INLINE_TAGS[tagInfo.tagName]) {
+            return { ok: false, reason: 'TAG_REQUIRES_IFRAME:' + tagInfo.tagName, tokens: [], hasTokens: false };
+          }
+          var attrRes = parseAllowedHostInlineAttrs(tagInfo.attrRaw);
+          if (!attrRes.ok) {
+            return { ok: false, reason: attrRes.reason, tokens: [], hasTokens: false };
+          }
+          var styleRes = extractSafeHostInlineStyleMap(attrRes.styleAttr, attrRes.classNames, globalClassIndex);
+          if (!styleRes.ok) {
+            return { ok: false, reason: styleRes.reason, tokens: [], hasTokens: false };
+          }
+          var tokenStr = nonce + tokens.length + '__';
+          tokens.push({
+            token: tokenStr,
+            tagName: tagInfo.tagName,
+            styles: styleRes.styles,
+            textContent: decodeBasicHtmlEntities(innerRaw)
+          });
+          outParts.push(text.slice(cursor, ltIdx));
+          outParts.push(tokenStr);
+          cursor = endPos;
+          i = endPos;
+          continue;
+        }
+      }
+      i = ltIdx + 1;
+    }
+
+    if (tokens.length === 0) {
+      return { ok: true, tokenizedText: text, tokens: [], nonce: nonce, hasTokens: false };
+    }
+    outParts.push(text.slice(cursor));
+    return {
+      ok: true,
+      tokenizedText: outParts.join(''),
+      tokens: tokens,
+      nonce: nonce,
+      hasTokens: true
+    };
+  }
+
+  function applyHostInlineTokensToDom(targetEl, tokens, nonce) {
+    if (!targetEl || !Array.isArray(tokens) || tokens.length === 0 || !nonce) return;
+    var tokenMap = Object.create(null);
+    for (var t = 0; t < tokens.length; t++) {
+      tokenMap[tokens[t].token] = tokens[t];
+    }
+    var doc = targetEl.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    if (!doc || typeof doc.createElement !== 'function' || typeof doc.createTextNode !== 'function') return;
+
+    function walkAndReplace(node) {
+      if (!node || !node.childNodes) return;
+      var children = Array.prototype.slice.call(node.childNodes);
+      for (var ci = 0; ci < children.length; ci++) {
+        var child = children[ci];
+        if (child.nodeType === 3) {
+          var val = child.nodeValue || '';
+          if (val.indexOf(nonce) === -1) continue;
+          var frag = doc.createDocumentFragment();
+          var pos = 0;
+          var hitIdx;
+          var matchedAny = false;
+          while ((hitIdx = val.indexOf(nonce, pos)) !== -1) {
+            var endIdx = val.indexOf('__', hitIdx + nonce.length);
+            if (endIdx === -1) break;
+            var candidate = val.slice(hitIdx, endIdx + 2);
+            var spec = tokenMap[candidate];
+            if (!spec) {
+              frag.appendChild(doc.createTextNode(val.slice(pos, endIdx + 2)));
+              pos = endIdx + 2;
+              continue;
+            }
+            matchedAny = true;
+            if (hitIdx > pos) {
+              frag.appendChild(doc.createTextNode(val.slice(pos, hitIdx)));
+            }
+            var el = doc.createElement(spec.tagName);
+            el.setAttribute('data-aiw-inline', '1');
+            var styleKeys = Object.keys(spec.styles || {});
+            for (var sk = 0; sk < styleKeys.length; sk++) {
+              var sProp = styleKeys[sk];
+              if (el.style && typeof el.style.setProperty === 'function') {
+                el.style.setProperty(sProp, spec.styles[sProp]);
+              }
+            }
+            el.textContent = spec.textContent;
+            frag.appendChild(el);
+            pos = endIdx + 2;
+          }
+          if (matchedAny) {
+            if (pos < val.length) {
+              frag.appendChild(doc.createTextNode(val.slice(pos)));
+            }
+            node.replaceChild(frag, child);
+          }
+        } else if (child.nodeType === 1) {
+          var cTag = String(child.tagName || '').toLowerCase();
+          if (cTag !== 'pre') {
+            walkAndReplace(child);
+          }
+        }
+      }
+    }
+
+    walkAndReplace(targetEl);
+  }
+
+  function renderMarkdownWithHostInlineIntoElement(targetEl, rawText, renderFallbackMarkdown, globalCssSpec) {
+    if (!targetEl) return { mode: 'empty', inlineTokenCount: 0 };
+    var text = String(rawText == null ? '' : rawText);
+    if (!text) {
+      targetEl.innerHTML = '';
+      return { mode: 'empty', inlineTokenCount: 0 };
+    }
+    var tokRes = tokenizeHostSafeInlineHtml(text, globalCssSpec);
+    if (tokRes.ok && tokRes.hasTokens && renderFallbackMarkdown) {
+      targetEl.innerHTML = renderFallbackMarkdown(tokRes.tokenizedText);
+      applyHostInlineTokensToDom(targetEl, tokRes.tokens, tokRes.nonce);
+      return { mode: 'markdown_inline', inlineTokenCount: tokRes.tokens.length };
+    }
+    if (renderFallbackMarkdown) {
+      targetEl.innerHTML = renderFallbackMarkdown(text);
+      return { mode: 'markdown', inlineTokenCount: 0 };
+    }
+    targetEl.textContent = text;
+    return { mode: 'text', inlineTokenCount: 0 };
+  }
 
   var VOID_HTML_TAGS = Object.freeze({
     area: true,
@@ -443,7 +910,7 @@
   }
 
   // ===== 普通文本、Markdown 与 HTML 组件混排分段解析（保持原顺序与代码保护）=====
-  function parseMixedContentSegments(rawDisplayText) {
+  function parseMixedContentSegments(rawDisplayText, optGlobalCssSpec) {
     var text = String(rawDisplayText == null ? '' : rawDisplayText);
     if (!text) return [];
 
@@ -520,11 +987,24 @@
         }
 
         if (hasInlineComponent) {
-          out.push({
-            type: 'component',
-            rawHtml: part.trim(),
-            inlineCompact: true
-          });
+          var hostInlineCheck = tokenizeHostSafeInlineHtml(part, optGlobalCssSpec || null);
+          if (hostInlineCheck.ok) {
+            if (out.length > 0 && out[out.length - 1].type === 'markdown') {
+              out[out.length - 1].text += part;
+            } else {
+              out.push({
+                type: 'markdown',
+                text: part,
+                hasSafeInline: hostInlineCheck.hasTokens
+              });
+            }
+          } else {
+            out.push({
+              type: 'component',
+              rawHtml: part.trim(),
+              inlineCompact: true
+            });
+          }
         } else {
           if (out.length > 0 && out[out.length - 1].type === 'markdown') {
             out[out.length - 1].text += part;
@@ -617,7 +1097,7 @@
   }
 
   // ===== 流式阶段可确认组件边界识别（不猜测任意正则，仅识别安全闭合栈尾部未完成块与已验证动态工具标签） =====
-  function analyzeStreamingContent(rawDisplayText, verifiedPendingTags) {
+  function analyzeStreamingContent(rawDisplayText, verifiedPendingTags, optGlobalCssSpec) {
     var text = String(rawDisplayText == null ? '' : rawDisplayText);
     if (!text) {
       return {
@@ -749,7 +1229,7 @@
 
     return {
       status: 'complete',
-      completedSegments: parseMixedContentSegments(text),
+      completedSegments: parseMixedContentSegments(text, optGlobalCssSpec || null),
       pendingComponent: null,
       malformed: false
     };
@@ -1500,7 +1980,7 @@
 
       var componentSegments = segments.filter(function(s) { return s.type === 'component'; });
 
-      // 若完全是普通文本 / Markdown / 代码块且无等待提示，复用现有安全 Markdown 渲染
+      // 若完全是普通文本 / Markdown / 安全行内样式 / 代码块且无等待提示，复用宿主安全渲染路径（零 iframe 配额占用、无多余边框）
       if (componentSegments.length === 0 && !waitingInfo && !tailText) {
         var plainText = segments.map(function(s) { return s.text || ''; }).join('');
         clearControllerBindings();
@@ -1516,12 +1996,9 @@
           lastState.warnings = [];
           return { rendered: true, mode: 'empty', waitingComponent: false };
         }
-        if (renderFallbackMarkdown) {
-          containerEl.innerHTML = renderFallbackMarkdown(plainText);
-        } else {
-          containerEl.textContent = plainText;
-        }
-        lastState.mode = 'markdown';
+        var mdGlobalCssSpec = getScopedGlobalCssSpec(cleanScope);
+        var hostRenderRes = renderMarkdownWithHostInlineIntoElement(containerEl, plainText, renderFallbackMarkdown, mdGlobalCssSpec);
+        lastState.mode = hostRenderRes.inlineTokenCount > 0 ? 'markdown_inline' : 'markdown';
         lastState.lastStatus = 'ready';
         lastState.fallbackReason = null;
         lastState.componentCount = 0;
@@ -1529,7 +2006,7 @@
         lastState.cssTotalLen = 0;
         lastState.waitingComponent = false;
         lastState.warnings = [];
-        return { rendered: true, mode: 'markdown', waitingComponent: false };
+        return { rendered: true, mode: lastState.mode, waitingComponent: false, inlineTokenCount: hostRenderRes.inlineTokenCount };
       }
 
       if (componentSegments.length > RENDER_LIMITS.MAX_COMPONENTS_PER_MESSAGE) {
@@ -1743,11 +2220,7 @@
           var mdEl = act.reuse ? act.reuse.el : document.createElement('div');
           if (!act.reuse || act.reuse.text !== act.text) {
             mdEl.className = 'aiw-regex-md-chunk';
-            if (renderFallbackMarkdown) {
-              mdEl.innerHTML = renderFallbackMarkdown(act.text);
-            } else {
-              mdEl.textContent = act.text;
-            }
+            renderMarkdownWithHostInlineIntoElement(mdEl, act.text, renderFallbackMarkdown, activeGlobalCssSpec);
           }
           var mdEntry = { type: 'markdown', text: act.text, el: mdEl };
           nextEntries.push(mdEntry);
@@ -1787,11 +2260,7 @@
           tailChunkEl.className = 'aiw-regex-md-chunk aiw-regex-stream-tail';
         }
         if (tailChunkEl.getAttribute('data-tail-len') !== String(tailText.length) || tailChunkEl._lastTailText !== tailText) {
-          if (renderFallbackMarkdown) {
-            tailChunkEl.innerHTML = renderFallbackMarkdown(tailText);
-          } else {
-            tailChunkEl.textContent = tailText;
-          }
+          renderMarkdownWithHostInlineIntoElement(tailChunkEl, tailText, renderFallbackMarkdown, activeGlobalCssSpec);
           tailChunkEl._lastTailText = tailText;
           tailChunkEl.setAttribute('data-tail-len', String(tailText.length));
         }
@@ -1907,7 +2376,8 @@
         currentMessageRevision = String(presentation.messageRevision);
       }
 
-      var segments = parseMixedContentSegments(displayContent);
+      var presGlobalCssSpec = getScopedGlobalCssSpec(cleanScope);
+      var segments = parseMixedContentSegments(displayContent, presGlobalCssSpec);
       return reconcileSegmentsIntoContainer(segments, rawContent, {
         isStreamingMode: false,
         pendingComponent: null,
@@ -1964,7 +2434,8 @@
         return { rendered: true, mode: 'fallback', reason: 'DISPLAY_INPUT_OVER_LIMIT' };
       }
 
-      var analysis = analyzeStreamingContent(displayContent, verifiedPendingTags);
+      var streamGlobalCssSpec = getScopedGlobalCssSpec(cleanScope);
+      var analysis = analyzeStreamingContent(displayContent, verifiedPendingTags, streamGlobalCssSpec);
       if (analysis.malformed) {
         // 真正结构错乱时保守显示安全文本，不隐藏、不无限等待
         var conservativeText = tailText ? (rawContent || displayContent) : displayContent;
@@ -2051,6 +2522,9 @@
     offTestFlagsChanged: offTestFlagsChanged,
     parseMixedContentSegments: parseMixedContentSegments,
     analyzeStreamingContent: analyzeStreamingContent,
+    extractSafeHostInlineStyleMap: extractSafeHostInlineStyleMap,
+    tokenizeHostSafeInlineHtml: tokenizeHostSafeInlineHtml,
+    renderMarkdownWithHostInlineIntoElement: renderMarkdownWithHostInlineIntoElement,
     getScopedGlobalCssSpec: getScopedGlobalCssSpec,
     sanitizeAndBuildComponentSpec: sanitizeAndBuildComponentSpec,
     createMessageRenderController: createMessageRenderController,
