@@ -11344,10 +11344,9 @@
     var isFilterExisting = !!(existingRule && existingRule.mode === 'tool' && existingRule.category === 'filter');
 
     var initialDynamicCaps = [];
+    var dynamicGeneratedPattern = null;
     if (isDynamicExistingComp) {
-      if (Array.isArray(existingRule.captures) && existingRule.captures.length > 0) {
-        initialDynamicCaps = existingRule.captures;
-      } else if (existingRule.target && global.AiWorkspaceRegexTools && typeof global.AiWorkspaceRegexTools.generateRegexFromTool === 'function') {
+      if (existingRule.target && global.AiWorkspaceRegexTools && typeof global.AiWorkspaceRegexTools.generateRegexFromTool === 'function') {
         var preComp = global.AiWorkspaceRegexTools.generateRegexFromTool({
           category: 'component',
           target: existingRule.target,
@@ -11355,7 +11354,32 @@
         });
         if (preComp && preComp.ok && preComp.pattern === existingRule.pattern) {
           initialDynamicCaps = preComp.captures || [];
+          dynamicGeneratedPattern = existingRule.pattern || '';
         }
+      } else if (Array.isArray(existingRule.captures) && existingRule.captures.length > 0) {
+        initialDynamicCaps = existingRule.captures;
+        dynamicGeneratedPattern = existingRule.pattern || '';
+      }
+    }
+
+    var initialSymbolCaps = [{ index: 1, fieldName: 'content', label: '符号内部内容' }];
+    var symbolGeneratedPattern = null;
+    if (isSymbolExisting) {
+      if (global.AiWorkspaceRegexTools && typeof global.AiWorkspaceRegexTools.generateRegexFromTool === 'function') {
+        var preSym = global.AiWorkspaceRegexTools.generateRegexFromTool({
+          category: 'symbol',
+          target: '',
+          options: Object.assign({}, existingRule.toolOptions || {}, { flags: existingRule.flags || 'g' })
+        });
+        if (preSym && preSym.ok && preSym.pattern === existingRule.pattern) {
+          initialSymbolCaps = Array.isArray(preSym.captures) && preSym.captures.length > 0 ? preSym.captures : initialSymbolCaps;
+          symbolGeneratedPattern = existingRule.pattern || '';
+        } else {
+          initialSymbolCaps = [];
+          symbolGeneratedPattern = null;
+        }
+      } else {
+        symbolGeneratedPattern = existingRule.pattern || '';
       }
     }
 
@@ -11375,7 +11399,7 @@
           flags: isDynamicExistingComp ? (existingRule.flags || 'g') : 'g',
           replacement: isDynamicExistingComp ? (existingRule.replacement || '') : '',
           captures: initialDynamicCaps,
-          generatedPattern: isDynamicExistingComp && initialDynamicCaps.length > 0 ? (existingRule.pattern || '') : null
+          generatedPattern: dynamicGeneratedPattern
         }
       },
       symbol: {
@@ -11386,10 +11410,8 @@
         pattern: isSymbolExisting ? (existingRule.pattern || '') : '',
         flags: isSymbolExisting ? (existingRule.flags || 'g') : 'g',
         replacement: isSymbolExisting ? (existingRule.replacement || '') : '',
-        captures: isSymbolExisting && Array.isArray(existingRule.captures) && existingRule.captures.length > 0
-          ? existingRule.captures
-          : [{ index: 1, fieldName: 'content', label: '符号内部内容' }],
-        generatedPattern: isSymbolExisting ? (existingRule.pattern || '') : null
+        captures: initialSymbolCaps,
+        generatedPattern: symbolGeneratedPattern
       },
       textStyle: {
         styleType: isTextStyleExisting && existingRule.toolOptions ? (existingRule.toolOptions.styleType || 'text') : 'text',
@@ -13481,12 +13503,533 @@
     global.AiWorkspaceRegex.openSharedRegexEditor = openSharedRegexEditor;
   }
 
+  var _regexMountTokenSeq = 0;
+
+  function formatRegexCategoryBadge(mode, category) {
+    if (mode !== 'tool') return '通用正则';
+    if (category === 'component') return '工具 · 代码组件';
+    if (category === 'symbol') return '工具 · 符号匹配';
+    if (category === 'textStyle') return '工具 · 文本样式';
+    if (category === 'filter') return '工具 · 内容过滤';
+    return '工具模式';
+  }
+
+  function formatImportConflictSummary(item) {
+    if (!item || !item.conflict) return '';
+    var c = item.conflict;
+    var parts = [];
+    if (c.localType === 'exact_duplicate') {
+      parts.push('与当前业务中 ' + (c.sameNameCandidates ? c.sameNameCandidates.length : 1) + ' 条本地规则完全一致');
+    } else if (c.localType === 'same_name_diff_content') {
+      parts.push('与当前业务中同名本地规则内容不同');
+    } else if (c.localType === 'diff_name_same_behavior') {
+      parts.push('与当前业务中不同名规则具有相同表达式及替换模板');
+    }
+    if (c.fileType === 'file_exact_duplicate') {
+      parts.push('与文件内前序规则完全重复');
+    } else if (c.fileType === 'file_same_name') {
+      parts.push('与文件内前序规则同名');
+    } else if (c.fileType === 'file_same_behavior') {
+      parts.push('与文件内前序规则同行为');
+    }
+    return parts.join('；');
+  }
+
+  function openRegexImportConfirmModal(opts) {
+    var transferApi = global.AiWorkspaceRegexTransfer;
+    if (!transferApi) {
+      notifyToast('正则导入模块尚未就绪');
+      return null;
+    }
+
+    var scope = String((opts && opts.scope) || '').trim();
+    if (scope !== 'zhiyu' && scope !== 'dream') {
+      notifyToast('非法的导入目标业务作用域');
+      return null;
+    }
+
+    var scopeLabel = scope === 'dream' ? '织梦' : '知屿';
+    var fileName = String((opts && opts.fileName) || 'import.json');
+    var byteLength = Number(opts && opts.byteLength) || 0;
+    var sourcePayload = opts && opts.sourcePayload ? opts.sourcePayload : null;
+    var isPageStale = opts && typeof opts.isPageStale === 'function' ? opts.isPageStale : function() { return false; };
+    var onCommitted = opts && typeof opts.onCommitted === 'function' ? opts.onCommitted : null;
+
+    var state = {
+      analysis: opts.analysis,
+      preserveEnabled: false,
+      preserveVisible: false,
+      importOnlyValid: false,
+      decisions: {},
+      committedIndexes: {},
+      committing: false,
+      closed: false,
+      staleBanner: '',
+      resultReport: null
+    };
+
+    function initDefaultDecisions(analysisObj) {
+      var nextDec = {};
+      var items = (analysisObj && analysisObj.items) || [];
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        var prev = state.decisions[it.index];
+        if (prev && (prev.resolution === 'copy' || prev.resolution === 'skip' || prev.resolution === 'overwrite')) {
+          var validPrevTarget = '';
+          var candsPrev = (it.conflict && it.conflict.overwriteCandidates) || [];
+          if (prev.overwriteTargetId && candsPrev.some(function(c) { return c.id === prev.overwriteTargetId; })) {
+            validPrevTarget = prev.overwriteTargetId;
+          }
+          nextDec[it.index] = {
+            resolution: (prev.resolution === 'overwrite' && candsPrev.length === 0) ? 'copy' : prev.resolution,
+            overwriteTargetId: validPrevTarget
+          };
+        } else {
+          nextDec[it.index] = {
+            resolution: 'copy',
+            overwriteTargetId: ''
+          };
+        }
+      }
+      state.decisions = nextDec;
+    }
+
+    initDefaultDecisions(state.analysis);
+
+    var modalEl = openRegexSharedModal({
+      title: '确认导入正则规则 · 目标：' + scopeLabel,
+      extraModalClass: 'aiw-regex-import-modal',
+      bodyHtml: '<div data-imp-body="true"></div>',
+      footerHtml:
+        '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-imp-cancel="true">取消</button>' +
+        '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-imp-confirm="true">确认导入</button>',
+      onClose: function() {
+        state.closed = true;
+      }
+    });
+
+    if (!modalEl) return null;
+
+    var bodyHost = modalEl.querySelector('[data-imp-body="true"]');
+    var cancelBtn = modalEl.querySelector('[data-imp-cancel="true"]');
+    var confirmBtn = modalEl.querySelector('[data-imp-confirm="true"]');
+
+    function computeCurrentPlan() {
+      try {
+        var p = transferApi.buildRegexImportPlan(scope, state.analysis, {
+          decisions: state.decisions,
+          preserveEnabled: state.preserveEnabled,
+          preserveVisible: state.preserveVisible,
+          importOnlyValid: state.importOnlyValid
+        });
+        return { ok: true, plan: p, error: null };
+      } catch (err) {
+        return { ok: false, plan: null, error: (err && err.message) || '导入方案存在未解决的配置' };
+      }
+    }
+
+    function renderModalContent() {
+      if (!modalEl || !bodyHost || state.closed) return;
+      var listWrap = bodyHost.querySelector('.aiw-regex-import-list');
+      var prevScrollTop = listWrap ? listWrap.scrollTop : 0;
+
+      var a = state.analysis;
+      var planCheck = computeCurrentPlan();
+      var plan = planCheck.plan;
+
+      var srcScopeText = a.sourceScope === 'zhiyu'
+        ? '知屿 (zhiyu)'
+        : (a.sourceScope === 'dream' ? '织梦 (dream)' : (a.sourceScopeRaw ? escapeHtml(a.sourceScopeRaw) : '未标注'));
+      var isCrossScope = !!(a.sourceScope && a.sourceScope !== scope);
+      var sizeText = byteLength >= 1024 ? ((byteLength / 1024).toFixed(1) + ' KB') : (byteLength + ' B');
+
+      var hasAnyFileEnabledTrue = a.items.some(function(it) {
+        return it.valid && it.rule && it.rule.fileEnabled === true;
+      });
+
+      var bannersHtml =
+        '<div class="aiw-regex-import-banner">' +
+          '<strong>安全提示：</strong>新导入的正则默认处于停用且用户不可见状态，请核对内容后再手动启用；建议仅导入可信来源文件，且导入阶段不会执行正则或渲染 HTML。' +
+        '</div>';
+
+      if (isCrossScope) {
+        var srcLabel = a.sourceScope === 'dream' ? '织梦' : '知屿';
+        bannersHtml +=
+          '<div class="aiw-regex-import-banner is-warn">' +
+            '该文件来自「' + srcLabel + '」，将导入当前「' + escapeHtml(scopeLabel) + '」规则库。导入后的规则将分配新 ID 并独立保存，不会修改「' + srcLabel + '」中的原始规则，后续编辑也不会同步至来源业务。' +
+          '</div>';
+      }
+
+      if (state.preserveEnabled && hasAnyFileEnabledTrue) {
+        bannersHtml +=
+          '<div class="aiw-regex-import-banner is-warn">' +
+            '<strong>注意：</strong>您已勾选「保留文件中的启用状态」，导入后相关规则将保持启用状态，请确认文件来源可信。' +
+          '</div>';
+      }
+
+      if (state.staleBanner) {
+        bannersHtml +=
+          '<div class="aiw-regex-import-banner is-danger">' + escapeHtml(state.staleBanner) + '</div>';
+      }
+
+      if (state.resultReport && state.resultReport.partialFailure) {
+        var failLines = (state.resultReport.failedItems || []).map(function(fi) {
+          return '<li>第 ' + (Number(fi.index) + 1) + ' 条「' + escapeHtml(fi.name || '') + '」：' + escapeHtml(fi.message || '写入失败') + '</li>';
+        }).join('');
+        bannersHtml +=
+          '<div class="aiw-regex-import-banner is-danger">' +
+            '<div><strong>部分写入失败：</strong>已新增 ' + state.resultReport.addedCount + ' 条，已覆盖 ' + state.resultReport.overwrittenCount + ' 条，跳过 ' + state.resultReport.skippedCount + ' 条，失败 ' + state.resultReport.failedCount + ' 条（浏览器端按条写入，已成功条目前置保留在库中，已标记避免重复写入）。</div>' +
+            (failLines ? '<ul style="margin:6px 0 0 18px;padding:0;">' + failLines + '</ul>' : '') +
+          '</div>';
+      }
+
+      var invalidConfirmHtml = '';
+      if (a.invalidCount > 0) {
+        invalidConfirmHtml =
+          '<label class="aiw-regex-import-chk" style="color:#b91c1c;font-weight:600;">' +
+            '<input type="checkbox" data-imp-only-valid="true"' + (state.importOnlyValid ? ' checked' : '') + (state.committing ? ' disabled' : '') + '>' +
+            '<span>忽略以上 ' + a.invalidCount + ' 条无效规则，仅导入有效规则' + (a.validCount === 0 ? '（当前无有效规则可导入）' : '') + '</span>' +
+          '</label>';
+      }
+
+      var conflictQuickToolbar = '';
+      if (a.conflictCount > 0) {
+        conflictQuickToolbar =
+          '<div class="aiw-regex-import-toolbar">' +
+            '<span style="font-size:12px;color:#b45309;font-weight:600;">检测到 ' + a.conflictCount + ' 条规则与当前业务或文件内存在重复/同名/同行为冲突</span>' +
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-imp-batch="copy"' + (state.committing ? ' disabled' : '') + '>冲突项全部保留副本</button>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-imp-batch="skip"' + (state.committing ? ' disabled' : '') + '>冲突项全部跳过</button>' +
+            '</div>' +
+          '</div>';
+      }
+
+      var cardsHtml = a.items.map(function(item) {
+        var idx = item.index;
+        var numLabel = '#' + (idx + 1);
+        if (!item.valid || !item.rule) {
+          var errBullets = (item.errors || []).map(function(e) {
+            return '<div>· ' + escapeHtml(e) + '</div>';
+          }).join('');
+          return (
+            '<div class="aiw-regex-import-card is-invalid">' +
+              '<div class="aiw-regex-import-card-head">' +
+                '<div class="aiw-regex-import-name">' + numLabel + ' ' + escapeHtml(item.rawName || '无效规则') + '</div>' +
+                '<div class="aiw-regex-import-tags"><span class="aiw-regex-import-tag is-err">校验未通过（不会写入）</span></div>' +
+              '</div>' +
+              '<div style="font-size:12px;color:#b91c1c;line-height:1.45;">' + errBullets + '</div>' +
+            '</div>'
+          );
+        }
+
+        var r = item.rule;
+        var dec = state.decisions[idx] || { resolution: 'copy', overwriteTargetId: '' };
+        var cInfo = item.conflict || {};
+        var hasConflict = !!cInfo.hasConflict;
+        var cands = Array.isArray(cInfo.overwriteCandidates) ? cInfo.overwriteCandidates : [];
+        var actionMeta = plan && plan.actionsByIndex ? plan.actionsByIndex[idx] : null;
+        var alreadyCommitted = !!state.committedIndexes[idx];
+
+        var tagsHtml = '<span class="aiw-regex-import-tag">' + escapeHtml(formatRegexCategoryBadge(r.mode, r.category)) + '</span>';
+        if (alreadyCommitted) {
+          tagsHtml += '<span class="aiw-regex-import-tag is-ok">本次已写入</span>';
+        } else if (hasConflict) {
+          tagsHtml += '<span class="aiw-regex-import-tag is-warn">存在冲突</span>';
+        } else {
+          tagsHtml += '<span class="aiw-regex-import-tag is-ok">校验通过</span>';
+        }
+
+        var patternLine = '/' + r.pattern + '/' + r.flags;
+        var replacementSummary = r.replacement === '' ? '(空字符串)' : r.replacement;
+        var conflictSummaryText = hasConflict ? formatImportConflictSummary(item) : '';
+        var warnSummaryHtml = '';
+        if (item.warnings && item.warnings.length > 0) {
+          warnSummaryHtml = '<div class="aiw-regex-import-note" style="color:#b45309;">提示：' + escapeHtml(item.warnings.join('；')) + '</div>';
+        }
+
+        var controlsHtml = '';
+        if (!alreadyCommitted) {
+          var canOverwrite = cands.length > 0;
+          var targetSelectHtml = '';
+          if (dec.resolution === 'overwrite' && canOverwrite) {
+            var optHtml = '<option value="">-- 请选择要覆盖的本地规则 --</option>';
+            optHtml += cands.map(function(c) {
+              var candKindLabel = c.matchKind === 'exact_duplicate'
+                ? '完全一致'
+                : (c.matchKind === 'same_name_diff_content' ? '同名' : '同行为');
+              var selectedAttr = dec.overwriteTargetId === c.id ? ' selected' : '';
+              return '<option value="' + escapeHtml(c.id) + '"' + selectedAttr + '>' +
+                escapeHtml(c.name) + ' [' + candKindLabel + '] (/' + escapeHtml(String(c.pattern || '').slice(0, 28)) + '/)' +
+              '</option>';
+            }).join('');
+            targetSelectHtml =
+              '<select class="aiw-regex-import-select" data-imp-target="' + idx + '"' + (state.committing ? ' disabled' : '') + '>' +
+                optHtml +
+              '</select>';
+          }
+
+          var outcomeNote = '';
+          if (dec.resolution === 'skip') {
+            outcomeNote = '将跳过此规则（不写入）';
+          } else if (dec.resolution === 'overwrite') {
+            if (!dec.overwriteTargetId) {
+              outcomeNote = '<span style="color:#dc2626;font-weight:600;">请选择要覆盖的本地规则目标</span>';
+            } else {
+              outcomeNote = '将覆盖选中本地规则（保留原 ID 与顺序，默认设为停用）';
+            }
+          } else if (actionMeta && actionMeta.action === 'copy') {
+            outcomeNote = actionMeta.renamedFromConflict
+              ? ('最终将保存为：「' + escapeHtml(actionMeta.finalName) + '」')
+              : ('将作为新规则保存：「' + escapeHtml(actionMeta.finalName) + '」');
+          }
+
+          controlsHtml =
+            '<div class="aiw-regex-import-controls">' +
+              '<select class="aiw-regex-import-select" data-imp-res="' + idx + '"' + (state.committing ? ' disabled' : '') + '>' +
+                '<option value="copy"' + (dec.resolution === 'copy' ? ' selected' : '') + '>保留副本（默认，新分配 ID）</option>' +
+                '<option value="skip"' + (dec.resolution === 'skip' ? ' selected' : '') + '>跳过此条（不导入）</option>' +
+                '<option value="overwrite"' + (dec.resolution === 'overwrite' ? ' selected' : '') + (!canOverwrite ? ' disabled' : '') + '>' +
+                  (canOverwrite ? '覆盖已有本地规则' : '覆盖已有本地规则（无冲突候选）') +
+                '</option>' +
+              '</select>' +
+              targetSelectHtml +
+              '<span class="aiw-regex-import-note">' + outcomeNote + '</span>' +
+            '</div>';
+        }
+
+        return (
+          '<div class="aiw-regex-import-card' + (hasConflict ? ' is-conflict' : '') + '">' +
+            '<div class="aiw-regex-import-card-head">' +
+              '<div class="aiw-regex-import-name">' + numLabel + ' ' + escapeHtml(r.name) + '</div>' +
+              '<div class="aiw-regex-import-tags">' + tagsHtml + '</div>' +
+            '</div>' +
+            (conflictSummaryText ? '<div class="aiw-regex-import-note" style="color:#b45309;font-weight:500;">冲突说明：' + escapeHtml(conflictSummaryText) + '</div>' : '') +
+            '<div class="aiw-regex-import-code"><strong>表达式：</strong>' + escapeHtml(patternLine) + '\n<strong>替换值：</strong>' + escapeHtml(replacementSummary.slice(0, 400)) + (replacementSummary.length > 400 ? ' …' : '') + '</div>' +
+            warnSummaryHtml +
+            controlsHtml +
+          '</div>'
+        );
+      }).join('');
+
+      var planSummaryLine = '';
+      if (plan) {
+        planSummaryLine =
+          '<div class="aiw-regex-import-note" style="font-weight:600;color:var(--aiw-text);">' +
+            '本次将执行：新增 ' + plan.toCreate.length + ' 条、覆盖 ' + plan.toOverwrite.length + ' 条、跳过 ' + plan.toSkip.length + ' 条' +
+            (plan.invalidItems.length > 0 ? ('、忽略无效 ' + plan.invalidItems.length + ' 条') : '') +
+          '</div>';
+      } else if (!planCheck.ok) {
+        planSummaryLine =
+          '<div class="aiw-regex-import-note" style="color:#dc2626;font-weight:600;">' + escapeHtml(planCheck.error) + '</div>';
+      }
+
+      bodyHost.innerHTML =
+        '<div class="aiw-regex-import-wrap">' +
+          '<div class="aiw-regex-import-meta">' +
+            '<div class="aiw-regex-import-meta-item"><span class="aiw-regex-import-meta-label">文件名</span><span class="aiw-regex-import-meta-val">' + escapeHtml(fileName) + ' (' + sizeText + ')</span></div>' +
+            '<div class="aiw-regex-import-meta-item"><span class="aiw-regex-import-meta-label">格式 / 版本</span><span class="aiw-regex-import-meta-val">' + escapeHtml(a.format) + ' v' + escapeHtml(String(a.schemaVersion)) + '</span></div>' +
+            '<div class="aiw-regex-import-meta-item"><span class="aiw-regex-import-meta-label">文件来源 / 本次目标</span><span class="aiw-regex-import-meta-val">' + srcScopeText + ' → ' + escapeHtml(scopeLabel) + '</span></div>' +
+            '<div class="aiw-regex-import-meta-item"><span class="aiw-regex-import-meta-label">规则统计</span><span class="aiw-regex-import-meta-val">共 ' + a.totalCount + ' 条（有效 ' + a.validCount + ' / 无效 ' + a.invalidCount + ' / 冲突 ' + a.conflictCount + '）</span></div>' +
+          '</div>' +
+          bannersHtml +
+          '<div class="aiw-regex-import-opts">' +
+            '<label class="aiw-regex-import-chk">' +
+              '<input type="checkbox" data-imp-preserve-enabled="true"' + (state.preserveEnabled ? ' checked' : '') + (state.committing ? ' disabled' : '') + '>' +
+              '<span>保留文件中的启用状态（默认不启用，取消勾选将以停用状态安全导入）</span>' +
+            '</label>' +
+            '<label class="aiw-regex-import-chk">' +
+              '<input type="checkbox" data-imp-preserve-visible="true"' + (state.preserveVisible ? ' checked' : '') + (state.committing ? ' disabled' : '') + '>' +
+              '<span>保留文件中的用户可见状态（默认设为不可见）</span>' +
+            '</label>' +
+            invalidConfirmHtml +
+          '</div>' +
+          conflictQuickToolbar +
+          '<div class="aiw-regex-import-list">' + cardsHtml + '</div>' +
+          planSummaryLine +
+        '</div>';
+
+      var newListWrap = bodyHost.querySelector('.aiw-regex-import-list');
+      if (newListWrap && prevScrollTop > 0) {
+        newListWrap.scrollTop = prevScrollTop;
+      }
+
+      if (confirmBtn) {
+        var canCommit = !!planCheck.ok && !!plan && (plan.plannedWriteCount > 0 || plan.toSkip.length > 0) && a.validCount > 0 && !state.committing;
+        confirmBtn.disabled = !canCommit;
+        confirmBtn.style.opacity = canCommit ? '1' : '0.55';
+        if (state.committing) {
+          confirmBtn.textContent = '正在导入...';
+        } else if (state.resultReport && state.resultReport.partialFailure) {
+          confirmBtn.textContent = '重试未完成项';
+        } else {
+          confirmBtn.textContent = '确认导入';
+        }
+      }
+      if (cancelBtn) {
+        cancelBtn.disabled = state.committing;
+        cancelBtn.textContent = (state.resultReport && state.resultReport.partialFailure) ? '关闭' : '取消';
+      }
+    }
+
+    modalEl.addEventListener('change', function(e) {
+      if (state.committing || state.closed) return;
+      var target = e && e.target;
+      if (!target) return;
+
+      if (target.hasAttribute('data-imp-preserve-enabled')) {
+        state.preserveEnabled = !!target.checked;
+        renderModalContent();
+        return;
+      }
+      if (target.hasAttribute('data-imp-preserve-visible')) {
+        state.preserveVisible = !!target.checked;
+        renderModalContent();
+        return;
+      }
+      if (target.hasAttribute('data-imp-only-valid')) {
+        state.importOnlyValid = !!target.checked;
+        renderModalContent();
+        return;
+      }
+      if (target.hasAttribute('data-imp-res')) {
+        var idx = Number(target.getAttribute('data-imp-res'));
+        var nextRes = target.value;
+        var item = state.analysis.items.find(function(it) { return it.index === idx; });
+        var cands = (item && item.conflict && item.conflict.overwriteCandidates) || [];
+        var autoSingleTarget = '';
+        if (nextRes === 'overwrite' && cands.length === 1) {
+          // 唯一候选时展示预选，但仍允许清空；多候选时留空强制显式选择
+          autoSingleTarget = cands[0].id;
+        }
+        state.decisions[idx] = {
+          resolution: nextRes,
+          overwriteTargetId: nextRes === 'overwrite' ? autoSingleTarget : ''
+        };
+        renderModalContent();
+        return;
+      }
+      if (target.hasAttribute('data-imp-target')) {
+        var tidx = Number(target.getAttribute('data-imp-target'));
+        if (!state.decisions[tidx]) state.decisions[tidx] = { resolution: 'overwrite', overwriteTargetId: '' };
+        state.decisions[tidx].overwriteTargetId = target.value || '';
+        renderModalContent();
+      }
+    });
+
+    modalEl.addEventListener('click', function(e) {
+      if (state.committing || state.closed) return;
+      var btn = e && e.target && e.target.closest ? e.target.closest('[data-imp-batch]') : null;
+      if (!btn) return;
+      var batchMode = btn.getAttribute('data-imp-batch');
+      if (batchMode !== 'copy' && batchMode !== 'skip') return;
+      for (var i = 0; i < state.analysis.items.length; i++) {
+        var it = state.analysis.items[i];
+        if (!it.valid || !it.conflict || !it.conflict.hasConflict) continue;
+        if (state.committedIndexes[it.index]) continue;
+        state.decisions[it.index] = { resolution: batchMode, overwriteTargetId: '' };
+      }
+      renderModalContent();
+    });
+
+    if (cancelBtn) {
+      cancelBtn.onclick = function() {
+        if (state.committing) return;
+        closeRegexSharedModal(modalEl);
+      };
+    }
+
+    if (confirmBtn) {
+      confirmBtn.onclick = async function() {
+        if (state.committing || state.closed) return;
+        if (isPageStale()) {
+          closeRegexSharedModal(modalEl);
+          notifyToast('当前页面或业务已切换，已中止本次导入');
+          return;
+        }
+        var planCheck = computeCurrentPlan();
+        if (!planCheck.ok || !planCheck.plan) {
+          notifyToast(planCheck.error || '请先完成导入配置');
+          return;
+        }
+
+        state.committing = true;
+        state.staleBanner = '';
+        renderModalContent();
+
+        try {
+          var res = await transferApi.commitRegexImportPlan(scope, planCheck.plan, {
+            committedIndexes: state.committedIndexes,
+            shouldAbort: function() {
+              return state.closed || isPageStale();
+            }
+          });
+          if (res && res.committedIndexes) {
+            state.committedIndexes = res.committedIndexes;
+          }
+
+          if (res && res.ok) {
+            closeRegexSharedModal(modalEl);
+            if (onCommitted) {
+              try { await onCommitted(res); } catch (_) {}
+            }
+            var summaryMsg = '导入完成：新增 ' + res.addedCount + ' 条，覆盖 ' + res.overwrittenCount + ' 条，跳过 ' + res.skippedCount + ' 条';
+            if (res.invalidCount > 0) {
+              summaryMsg += '，忽略无效 ' + res.invalidCount + ' 条';
+            }
+            notifyToast(summaryMsg);
+            return;
+          }
+
+          // 部分失败或写入失败：刷新后台列表，同时保留弹窗展示真实失败条目并防止重入
+          state.resultReport = res;
+          if (onCommitted && ((res && res.addedCount > 0) || (res && res.overwrittenCount > 0))) {
+            try { await onCommitted(res); } catch (_) {}
+          }
+          notifyToast('导入部分完成：成功 ' + ((res ? res.addedCount + res.overwrittenCount : 0)) + ' 条，失败 ' + (res ? res.failedCount : 0) + ' 条');
+        } catch (err) {
+          if (err && err.code === 'PLAN_STALE_CONFLICT_CHANGED' && sourcePayload) {
+            try {
+              var reValidated = transferApi.validateRegexImportPayload(sourcePayload);
+              var reAnalyzed = await transferApi.detectRegexImportConflicts(scope, reValidated);
+              state.analysis = reAnalyzed;
+              initDefaultDecisions(reAnalyzed);
+              state.staleBanner = (err.message || '本地规则在确认期间发生变化') + ' 已自动重新检测冲突，请复核后再确认。';
+            } catch (refreshErr) {
+              state.staleBanner = (err && err.message) || '本地规则在确认期间发生变更，请关闭弹窗后重试';
+            }
+          } else {
+            state.staleBanner = (err && err.message) || '导入规则写入失败';
+            notifyToast(state.staleBanner);
+          }
+        } finally {
+          state.committing = false;
+          if (!state.closed) {
+            renderModalContent();
+          }
+        }
+      };
+    }
+
+    renderModalContent();
+    return modalEl;
+  }
+
 
   function mountRegexManagementPage(containerEl, scope) {
     if (!containerEl) return;
+    if (typeof containerEl._aiwRegexCleanup === 'function') {
+      try { containerEl._aiwRegexCleanup(); } catch (_) {}
+    }
+    var mountToken = ++_regexMountTokenSeq;
+    containerEl._aiwRegexMountToken = mountToken;
     var explicitScope = String(scope || '').trim();
     var hasValidScope = (explicitScope === 'zhiyu' || explicitScope === 'dream');
     var cleanScope = hasValidScope ? explicitScope : 'zhiyu';
+    var scopeLabel = cleanScope === 'dream' ? '织梦' : '知屿';
+
+    var isMountStale = function() {
+      return !containerEl || containerEl._aiwRegexMountToken !== mountToken || containerEl.isConnected === false;
+    };
 
     var state = {
       rules: [],
@@ -13494,10 +14037,50 @@
       error: null,
       expanded: {},
       actionBusy: {},
-      exportAllBusy: false
+      exportAllBusy: false,
+      batchExportBusy: false,
+      batchDeleteBusy: false,
+      importBusy: false,
+      selectionMode: false,
+      selectedRuleIds: new Set()
+    };
+
+    containerEl._aiwRegexCleanup = function() {
+      state.selectionMode = false;
+      state.selectedRuleIds.clear();
     };
 
     var requestId = 0;
+
+    function syncSelectionAfterLoad() {
+      var validMap = {};
+      for (var i = 0; i < state.rules.length; i++) {
+        var r = state.rules[i];
+        if (r && r.id && (!r.scope || r.scope === cleanScope)) {
+          validMap[r.id] = true;
+        }
+      }
+      var nextSet = new Set();
+      state.selectedRuleIds.forEach(function(id) {
+        if (validMap[id]) nextSet.add(id);
+      });
+      state.selectedRuleIds = nextSet;
+      if (state.rules.length === 0) {
+        state.selectionMode = false;
+        state.selectedRuleIds.clear();
+      }
+    }
+
+    function getSelectedOrderedRules() {
+      var out = [];
+      for (var i = 0; i < state.rules.length; i++) {
+        var r = state.rules[i];
+        if (r && r.id && state.selectedRuleIds.has(r.id)) {
+          out.push(r);
+        }
+      }
+      return out;
+    }
 
     async function loadRules() {
       var currentReq = ++requestId;
@@ -13509,12 +14092,13 @@
         var list = await (global.AiWorkspaceStorage && typeof global.AiWorkspaceStorage.listRegexRules === 'function'
           ? global.AiWorkspaceStorage.listRegexRules(cleanScope)
           : Promise.resolve([]));
-        if (currentReq !== requestId) return;
+        if (currentReq !== requestId || isMountStale()) return;
         state.rules = Array.isArray(list) ? list : [];
         state.loading = false;
+        syncSelectionAfterLoad();
         render();
       } catch (err) {
-        if (currentReq !== requestId) return;
+        if (currentReq !== requestId || isMountStale()) return;
         state.loading = false;
         state.error = (err && err.message) || '加载正则规则失败';
         render();
@@ -13524,17 +14108,32 @@
     function render() {
       if (!containerEl) return;
 
+      var totalCount = state.rules.length;
+      var selectedCount = 0;
+      if (state.selectionMode && totalCount > 0) {
+        for (var sc = 0; sc < state.rules.length; sc++) {
+          if (state.selectedRuleIds.has(state.rules[sc].id)) selectedCount++;
+        }
+      }
+      var isBatchBusy = state.batchExportBusy || state.batchDeleteBusy;
+      var canEnterSelection = !state.loading && !state.error && totalCount > 0;
+      var disableTopSecondary = state.selectionMode || state.exportAllBusy || isBatchBusy;
+
       var topBarHtml =
         '<div class="aiw-pr-toolbar" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap;">' +
-          '<span class="aiw-pr-count">共 ' + state.rules.length + ' 条正则规则</span>' +
+          '<span class="aiw-pr-count">共 ' + totalCount + ' 条正则规则</span>' +
           '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-regex-export-btn-' + cleanScope + '" data-regex-action="export" title="导出当前业务全部正则规则 (JSON)"' + (state.exportAllBusy ? ' disabled style="opacity:0.6;"' : '') + '>' +
+            '<input type="file" id="aiw-regex-import-input-' + cleanScope + '" data-regex-import-input="true" accept=".json,application/json" style="display:none;">' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-regex-select-btn-' + cleanScope + '" data-regex-action="toggle-select" title="' + (state.selectionMode ? '退出批量选择模式' : (canEnterSelection ? '进入批量选择模式' : '暂无可选择的正则规则')) + '"' + ((!canEnterSelection && !state.selectionMode) || isBatchBusy ? ' disabled style="opacity:0.5;"' : '') + '>' +
+              '<i class="fa-solid ' + (state.selectionMode ? 'fa-xmark' : 'fa-check-double') + '"></i> ' + (state.selectionMode ? '取消' : '选择') +
+            '</button>' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-regex-export-btn-' + cleanScope + '" data-regex-action="export" title="' + (state.selectionMode ? '选择模式下请使用下方「导出选中」' : '导出当前业务全部正则规则 (JSON)') + '"' + (disableTopSecondary ? ' disabled style="opacity:0.5;"' : '') + '>' +
               '<i class="fa-solid fa-file-export"></i> ' + (state.exportAllBusy ? '导出中...' : '导出') +
             '</button>' +
-            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-regex-import-btn-' + cleanScope + '" data-regex-action="import" title="导入正则功能将在后续阶段开放">' +
-              '<i class="fa-solid fa-file-import"></i> 导入' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-regex-import-btn-' + cleanScope + '" data-regex-action="import" title="' + (state.selectionMode ? '请先退出选择模式再导入规则' : '从 JSON 文件导入正则规则到当前业务') + '"' + ((state.importBusy || state.selectionMode || isBatchBusy) ? ' disabled style="opacity:0.5;"' : '') + '>' +
+              '<i class="fa-solid fa-file-import"></i> ' + (state.importBusy ? '读取中...' : '导入') +
             '</button>' +
-            '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-regex-new-btn-' + cleanScope + '" data-regex-action="new" title="新建正则">' +
+            '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-regex-new-btn-' + cleanScope + '" data-regex-action="new" title="' + (state.selectionMode ? '请先退出选择模式再新建正则' : '新建正则') + '"' + ((state.selectionMode || isBatchBusy) ? ' disabled style="opacity:0.5;"' : '') + '>' +
               '<i class="fa-solid fa-plus"></i> 新建正则' +
             '</button>' +
           '</div>' +
@@ -13561,7 +14160,7 @@
         return;
       }
 
-      if (!state.rules.length) {
+      if (!totalCount) {
         containerEl.innerHTML = topBarHtml +
           '<div class="aiw-preset-empty" style="padding:48px 20px;text-align:center;">' +
             '<div class="aiw-preset-empty-icon" style="font-size:38px;color:var(--aiw-hint);margin-bottom:12px;"><i class="fa-solid fa-regex"></i></div>' +
@@ -13572,9 +14171,34 @@
         return;
       }
 
+      var batchBarHtml = '';
+      if (state.selectionMode) {
+        var allSelected = totalCount > 0 && selectedCount === totalCount;
+        var batchActionsDisabled = selectedCount === 0 || isBatchBusy;
+        batchBarHtml =
+          '<div class="aiw-regex-batch-bar" data-regex-batch-bar="true">' +
+            '<div class="aiw-regex-batch-left">' +
+              '<label class="aiw-regex-chk-wrap" data-regex-chk-ignore="true" title="全选或取消全选当前业务全部规则">' +
+                '<input type="checkbox" class="aiw-regex-row-chk" data-regex-select-all="true"' + (allSelected ? ' checked' : '') + (isBatchBusy ? ' disabled' : '') + '>' +
+                '<span style="font-weight:600;">全选</span>' +
+              '</label>' +
+              '<span data-regex-selected-summary="true" style="color:var(--aiw-sub);font-variant-numeric:tabular-nums;">已选 <strong>' + selectedCount + '</strong> / ' + totalCount + ' 条（含全部启用、停用与不可见规则）</span>' +
+            '</div>' +
+            '<div class="aiw-regex-batch-right">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-regex-batch-export="true"' + (batchActionsDisabled ? ' disabled style="opacity:0.5;"' : '') + '>' +
+                '<i class="fa-solid fa-file-export"></i> ' + (state.batchExportBusy ? '导出中...' : ('导出选中 (' + selectedCount + ')')) +
+              '</button>' +
+              '<button type="button" class="aiw-st-btn-danger aiw-st-btn-sm" data-regex-batch-delete="true"' + (batchActionsDisabled ? ' disabled style="opacity:0.5;"' : '') + '>' +
+                '<i class="fa-regular fa-trash-can"></i> ' + (state.batchDeleteBusy ? '删除中...' : ('删除选中 (' + selectedCount + ')')) +
+              '</button>' +
+            '</div>' +
+          '</div>';
+      }
+
       var cardsHtml = state.rules.map(function(rule, idx) {
-        var isExpanded = !!state.expanded[rule.id];
+        var isExpanded = !state.selectionMode && !!state.expanded[rule.id];
         var isBusy = !!state.actionBusy[rule.id];
+        var isSelected = state.selectionMode && state.selectedRuleIds.has(rule.id);
         var summary = '/' + (rule.pattern || '') + '/' + (rule.flags || 'g');
         var visIcon = rule.userVisible ? 'fa-regular fa-eye' : 'fa-regular fa-eye-slash';
         var visTitle = rule.userVisible ? '用户可见（点击设为不可见）' : '用户不可见（点击设为可见）';
@@ -13603,56 +14227,403 @@
             '</div>';
         }
 
+        var leftControlHtml = state.selectionMode
+          ? (
+            '<label class="aiw-regex-chk-wrap" data-regex-chk-ignore="true" aria-label="选择规则 ' + escapeHtml(rule.name) + '">' +
+              '<input type="checkbox" class="aiw-regex-row-chk" data-regex-select-id="' + escapeHtml(rule.id) + '"' + (isSelected ? ' checked' : '') + (isBatchBusy ? ' disabled' : '') + '>' +
+            '</label>'
+          )
+          : (
+            '<button type="button" class="aiw-circle-btn" style="width:28px;height:28px;font-size:12px;flex-shrink:0;" data-regex-toggle="' + escapeHtml(rule.id) + '" title="' + (isExpanded ? '收起详情' : '展开详情') + '" aria-label="展开或收起">' +
+              '<i class="fa-solid ' + (isExpanded ? 'fa-angle-down' : 'fa-angle-right') + '"></i>' +
+            '</button>'
+          );
+
+        var rightControlsHtml = state.selectionMode
+          ? (
+            '<div class="aiw-regex-row-status-tags">' +
+              '<span class="aiw-regex-import-tag' + (rule.enabled ? ' is-ok' : '') + '">' + (rule.enabled ? '已启用' : '已停用') + '</span>' +
+              '<span class="aiw-regex-import-tag">' + (rule.userVisible ? '用户可见' : '用户不可见') + '</span>' +
+            '</div>'
+          )
+          : (
+            '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+              '<button type="button" class="aiw-circle-btn" style="width:28px;height:28px;font-size:12px;' + (isFirst ? 'opacity:0.3;cursor:not-allowed;' : '') + '" data-regex-move-up="' + escapeHtml(rule.id) + '" ' + (isFirst ? 'disabled' : '') + ' title="上移规则" aria-label="上移">' +
+                '<i class="fa-solid fa-arrow-up"></i>' +
+              '</button>' +
+              '<button type="button" class="aiw-circle-btn" style="width:28px;height:28px;font-size:12px;' + (isLast ? 'opacity:0.3;cursor:not-allowed;' : '') + '" data-regex-move-down="' + escapeHtml(rule.id) + '" ' + (isLast ? 'disabled' : '') + ' title="下移规则" aria-label="下移">' +
+                '<i class="fa-solid fa-arrow-down"></i>' +
+              '</button>' +
+              '<button type="button" class="aiw-circle-btn" style="width:28px;height:28px;font-size:13px;' + (!rule.userVisible ? 'color:var(--aiw-hint);opacity:0.5;' : 'color:var(--aiw-text);') + '" data-regex-visibility="' + escapeHtml(rule.id) + '" title="' + visTitle + '" aria-label="用户可见性">' +
+                '<i class="' + visIcon + '"></i>' +
+              '</button>' +
+              '<label class="aiw-switch" title="' + enableTitle + '" style="margin:0 4px;">' +
+                '<input type="checkbox" data-regex-enable="' + escapeHtml(rule.id) + '"' + (rule.enabled ? ' checked' : '') + '>' +
+                '<span class="aiw-switch-track"></span>' +
+              '</label>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-regex-edit="' + escapeHtml(rule.id) + '" title="编辑正则">' +
+                '<i class="fa-regular fa-pen-to-square"></i> 编辑' +
+              '</button>' +
+              '<button type="button" class="aiw-st-btn-danger aiw-st-btn-sm" data-regex-delete="' + escapeHtml(rule.id) + '" title="删除正则">' +
+                '<i class="fa-regular fa-trash-can"></i> 删除' +
+              '</button>' +
+            '</div>'
+          );
+
+        var cardExtraCls = state.selectionMode
+          ? (' aiw-regex-selectable-row' + (isSelected ? ' is-selected' : ''))
+          : '';
+        var cardSelectableAttr = state.selectionMode
+          ? (' data-regex-select-row="' + escapeHtml(rule.id) + '"')
+          : '';
+
         return (
-          '<div class="aiw-st-card aiw-st-pad" style="margin-bottom:10px;' + (isBusy ? 'opacity:0.6;pointer-events:none;' : '') + '" data-regex-card-id="' + escapeHtml(rule.id) + '">' +
+          '<div class="aiw-st-card aiw-st-pad' + cardExtraCls + '" style="margin-bottom:10px;' + (isBusy ? 'opacity:0.6;pointer-events:none;' : '') + '" data-regex-card-id="' + escapeHtml(rule.id) + '"' + cardSelectableAttr + '>' +
             '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
               '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">' +
-                '<button type="button" class="aiw-circle-btn" style="width:28px;height:28px;font-size:12px;flex-shrink:0;" data-regex-toggle="' + escapeHtml(rule.id) + '" title="' + (isExpanded ? '收起详情' : '展开详情') + '" aria-label="展开或收起">' +
-                  '<i class="fa-solid ' + (isExpanded ? 'fa-angle-down' : 'fa-angle-right') + '"></i>' +
-                '</button>' +
+                leftControlHtml +
                 '<div style="min-width:0;flex:1;">' +
                   '<div style="font-size:14px;font-weight:600;color:var(--aiw-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="' + escapeHtml(rule.name) + '">' + escapeHtml(rule.name) + '</div>' +
                   '<div style="font-size:12px;color:var(--aiw-hint);font-family:monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;" title="' + escapeHtml(summary) + '">' + escapeHtml(summary) + '</div>' +
                 '</div>' +
               '</div>' +
-              '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
-                '<button type="button" class="aiw-circle-btn" style="width:28px;height:28px;font-size:12px;' + (isFirst ? 'opacity:0.3;cursor:not-allowed;' : '') + '" data-regex-move-up="' + escapeHtml(rule.id) + '" ' + (isFirst ? 'disabled' : '') + ' title="上移规则" aria-label="上移">' +
-                  '<i class="fa-solid fa-arrow-up"></i>' +
-                '</button>' +
-                '<button type="button" class="aiw-circle-btn" style="width:28px;height:28px;font-size:12px;' + (isLast ? 'opacity:0.3;cursor:not-allowed;' : '') + '" data-regex-move-down="' + escapeHtml(rule.id) + '" ' + (isLast ? 'disabled' : '') + ' title="下移规则" aria-label="下移">' +
-                  '<i class="fa-solid fa-arrow-down"></i>' +
-                '</button>' +
-                '<button type="button" class="aiw-circle-btn" style="width:28px;height:28px;font-size:13px;' + (!rule.userVisible ? 'color:var(--aiw-hint);opacity:0.5;' : 'color:var(--aiw-text);') + '" data-regex-visibility="' + escapeHtml(rule.id) + '" title="' + visTitle + '" aria-label="用户可见性">' +
-                  '<i class="' + visIcon + '"></i>' +
-                '</button>' +
-                '<label class="aiw-switch" title="' + enableTitle + '" style="margin:0 4px;">' +
-                  '<input type="checkbox" data-regex-enable="' + escapeHtml(rule.id) + '"' + (rule.enabled ? ' checked' : '') + '>' +
-                  '<span class="aiw-switch-track"></span>' +
-                '</label>' +
-                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-regex-edit="' + escapeHtml(rule.id) + '" title="编辑正则">' +
-                  '<i class="fa-regular fa-pen-to-square"></i> 编辑' +
-                '</button>' +
-                '<button type="button" class="aiw-st-btn-danger aiw-st-btn-sm" data-regex-delete="' + escapeHtml(rule.id) + '" title="删除正则">' +
-                  '<i class="fa-regular fa-trash-can"></i> 删除' +
-                '</button>' +
-              '</div>' +
+              rightControlsHtml +
             '</div>' +
             detailHtml +
           '</div>'
         );
       }).join('');
 
-      containerEl.innerHTML = topBarHtml + '<div class="aiw-regex-list">' + cardsHtml + '</div>';
+      containerEl.innerHTML = topBarHtml + batchBarHtml + '<div class="aiw-regex-list">' + cardsHtml + '</div>';
+      var selectAllChk = containerEl.querySelector('[data-regex-select-all="true"]');
+      if (selectAllChk) {
+        selectAllChk.indeterminate = selectedCount > 0 && selectedCount < totalCount;
+      }
       bindEvents();
+    }
+
+    function formatExportSuccessToast(res, isBatch) {
+      var prefix = isBatch
+        ? ('已触发下载所选 ' + res.ruleCount + ' 条规则')
+        : ('已触发下载（共 ' + res.ruleCount + ' 条规则）');
+      var notes = [];
+      if (res && res.syntaxWarningCount > 0) {
+        notes.push('含 ' + res.syntaxWarningCount + ' 条语法异常旧规则已原样保留');
+      }
+      if (res && res.compatWarningCount > 0) {
+        notes.push(res.compatWarningCount + ' 条旧规则字段超出导入安全上限，重导时将被拦截');
+      }
+      if (notes.length > 0) {
+        return prefix + '（' + notes.join('；') + '）：' + res.filename;
+      }
+      return prefix + '（请检查浏览器下载栏）：' + res.filename;
     }
 
     function bindEvents() {
       if (!containerEl) return;
 
+      var selectModeBtn = containerEl.querySelector('[data-regex-action="toggle-select"]');
+      if (selectModeBtn) {
+        selectModeBtn.onclick = function() {
+          if (state.batchExportBusy || state.batchDeleteBusy) return;
+          if (!state.selectionMode) {
+            if (!state.rules || state.rules.length === 0) {
+              notifyToast('当前暂无可选择的正则规则');
+              return;
+            }
+            state.selectionMode = true;
+            state.selectedRuleIds.clear();
+          } else {
+            state.selectionMode = false;
+            state.selectedRuleIds.clear();
+          }
+          render();
+        };
+      }
+
+      var selectAllChk = containerEl.querySelector('[data-regex-select-all="true"]');
+      if (selectAllChk) {
+        selectAllChk.onchange = function() {
+          if (!state.selectionMode || state.batchExportBusy || state.batchDeleteBusy) return;
+          if (selectAllChk.checked) {
+            state.rules.forEach(function(r) {
+              if (r && r.id && (!r.scope || r.scope === cleanScope)) {
+                state.selectedRuleIds.add(r.id);
+              }
+            });
+          } else {
+            state.selectedRuleIds.clear();
+          }
+          render();
+        };
+      }
+
+      containerEl.querySelectorAll('[data-regex-select-id]').forEach(function(chk) {
+        chk.onchange = function() {
+          if (!state.selectionMode || state.batchExportBusy || state.batchDeleteBusy) return;
+          var rid = chk.getAttribute('data-regex-select-id');
+          if (!rid) return;
+          if (chk.checked) {
+            state.selectedRuleIds.add(rid);
+          } else {
+            state.selectedRuleIds.delete(rid);
+          }
+          render();
+        };
+      });
+
+      containerEl.querySelectorAll('[data-regex-select-row]').forEach(function(rowEl) {
+        rowEl.onclick = function(e) {
+          if (!state.selectionMode || state.batchExportBusy || state.batchDeleteBusy) return;
+          var tgt = e && e.target;
+          if (tgt && tgt.closest && tgt.closest('[data-regex-chk-ignore="true"]')) return;
+          if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'LABEL' || tgt.tagName === 'BUTTON')) return;
+          var rid = rowEl.getAttribute('data-regex-select-row');
+          if (!rid) return;
+          if (state.selectedRuleIds.has(rid)) {
+            state.selectedRuleIds.delete(rid);
+          } else {
+            state.selectedRuleIds.add(rid);
+          }
+          render();
+        };
+      });
+
+      var batchExportBtn = containerEl.querySelector('[data-regex-batch-export="true"]');
+      if (batchExportBtn) {
+        batchExportBtn.onclick = async function() {
+          if (state.batchExportBusy || state.batchDeleteBusy) return;
+          if (!hasValidScope) {
+            notifyToast('缺少明确的业务作用域，无法执行批量导出');
+            return;
+          }
+          var selectedRules = getSelectedOrderedRules();
+          if (selectedRules.length === 0) {
+            notifyToast('请先选择要导出的正则规则');
+            return;
+          }
+          var transferApi = global.AiWorkspaceRegexTransfer;
+          if (!transferApi || typeof transferApi.exportSelectedRegexRules !== 'function') {
+            notifyToast('正则导出模块尚未加载');
+            return;
+          }
+          var taskMountToken = mountToken;
+          var targetIdsSnapshot = selectedRules.map(function(r) { return r.id; });
+          state.batchExportBusy = true;
+          render();
+          try {
+            var res = await transferApi.exportSelectedRegexRules(explicitScope, targetIdsSnapshot);
+            if (isMountStale() || taskMountToken !== containerEl._aiwRegexMountToken) return;
+            if (res && res.filename) {
+              notifyToast(formatExportSuccessToast(res, true));
+            }
+          } catch (err) {
+            if (!isMountStale() && taskMountToken === containerEl._aiwRegexMountToken) {
+              notifyToast((err && err.message) || '批量导出正则规则失败');
+              if (err && (err.code === 'SELECTION_OUTDATED' || err.code === 'RULE_NOT_FOUND')) {
+                loadRules();
+                return;
+              }
+            }
+          } finally {
+            state.batchExportBusy = false;
+            if (!isMountStale() && taskMountToken === containerEl._aiwRegexMountToken) {
+              render();
+            }
+          }
+        };
+      }
+
+      var batchDeleteBtn = containerEl.querySelector('[data-regex-batch-delete="true"]');
+      if (batchDeleteBtn) {
+        batchDeleteBtn.onclick = function() {
+          if (state.batchDeleteBusy || state.batchExportBusy) return;
+          if (!hasValidScope) {
+            notifyToast('缺少明确的业务作用域，无法执行批量删除');
+            return;
+          }
+          var selectedRules = getSelectedOrderedRules();
+          if (selectedRules.length === 0) {
+            notifyToast('请先选择要删除的正则规则');
+            return;
+          }
+          var transferApi = global.AiWorkspaceRegexTransfer;
+          if (!transferApi || typeof transferApi.batchDeleteRegexRules !== 'function') {
+            notifyToast('正则批量处理模块尚未加载');
+            return;
+          }
+
+          var snapshotById = {};
+          var targetIds = [];
+          for (var si = 0; si < selectedRules.length; si++) {
+            var sr = selectedRules[si];
+            targetIds.push(sr.id);
+            snapshotById[sr.id] = {
+              id: sr.id,
+              name: sr.name,
+              updatedAt: sr.updatedAt || '',
+              pattern: sr.pattern || ''
+            };
+          }
+
+          var modalState = {
+            busy: false,
+            closed: false,
+            report: null
+          };
+
+          var listItemsHtml = selectedRules.map(function(sr, idx) {
+            var patPreview = '/' + String(sr.pattern || '') + '/' + String(sr.flags || 'g');
+            return (
+              '<div class="aiw-regex-batch-del-item">' +
+                '<div style="font-weight:600;color:var(--aiw-text);">' + (idx + 1) + '. ' + escapeHtml(sr.name) + '</div>' +
+                '<div style="font-size:11.5px;color:var(--aiw-hint);font-family:monospace;margin-top:2px;">' + escapeHtml(patPreview.slice(0, 120)) + (patPreview.length > 120 ? ' …' : '') + '</div>' +
+              '</div>'
+            );
+          }).join('');
+
+          var modal = openRegexSharedModal({
+            title: '确认批量删除正则规则 · ' + scopeLabel,
+            bodyHtml:
+              '<div data-bdel-body="true">' +
+                '<p class="aiw-st-modal-msg" style="margin:0 0 8px;line-height:1.6;">确定要从「<strong>' + escapeHtml(scopeLabel) + '</strong>」删除以下 <strong>' + selectedRules.length + '</strong> 条正则规则吗？</p>' +
+                '<div class="aiw-regex-import-banner is-warn" style="margin-bottom:8px;">' +
+                  '删除后不可直接撤销，且会立即从当前业务规则库移除（不会影响另一业务的规则）。如需留存备份，建议先取消并在删除前使用「导出选中」。' +
+                '</div>' +
+                '<div class="aiw-regex-batch-del-list">' + listItemsHtml + '</div>' +
+                '<div data-bdel-feedback="true" style="margin-top:10px;"></div>' +
+              '</div>',
+            footerHtml:
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re-bdel-cancel="true">取消</button>' +
+              '<button type="button" class="aiw-st-btn-danger aiw-st-btn-sm" data-re-bdel-confirm="true">确认删除 (' + selectedRules.length + ')</button>',
+            onClose: function() {
+              modalState.closed = true;
+            }
+          });
+
+          if (!modal) return;
+
+          var cancelBtn = modal.querySelector('[data-re-bdel-cancel="true"]');
+          var confirmBtn = modal.querySelector('[data-re-bdel-confirm="true"]');
+          var feedbackHost = modal.querySelector('[data-bdel-feedback="true"]');
+
+          if (cancelBtn) {
+            cancelBtn.onclick = function() {
+              if (modalState.busy) return;
+              closeRegexSharedModal(modal);
+            };
+          }
+
+          if (confirmBtn) {
+            confirmBtn.onclick = async function() {
+              if (modalState.busy || modalState.closed) return;
+              if (isMountStale()) {
+                closeRegexSharedModal(modal);
+                notifyToast('当前页面或业务已切换，已取消批量删除');
+                return;
+              }
+              modalState.busy = true;
+              state.batchDeleteBusy = true;
+              confirmBtn.disabled = true;
+              confirmBtn.style.opacity = '0.6';
+              confirmBtn.textContent = '删除中...';
+              if (cancelBtn) cancelBtn.disabled = true;
+
+              var taskMountToken = mountToken;
+              try {
+                var remainingTargets = targetIds.filter(function(tid) {
+                  return state.selectedRuleIds.has(tid);
+                });
+                if (remainingTargets.length === 0) {
+                  remainingTargets = targetIds.slice();
+                }
+
+                var res = await transferApi.batchDeleteRegexRules(explicitScope, remainingTargets, {
+                  snapshotById: snapshotById,
+                  shouldAbort: function() {
+                    return modalState.closed || isMountStale() || taskMountToken !== containerEl._aiwRegexMountToken;
+                  }
+                });
+
+                if (isMountStale() || taskMountToken !== containerEl._aiwRegexMountToken) {
+                  return;
+                }
+
+                if (Array.isArray(res.deletedIds)) {
+                  res.deletedIds.forEach(function(did) {
+                    state.selectedRuleIds.delete(did);
+                  });
+                }
+
+                if (res.ok) {
+                  closeRegexSharedModal(modal);
+                  state.batchDeleteBusy = false;
+                  state.selectionMode = false;
+                  state.selectedRuleIds.clear();
+                  notifyToast('批量删除完成：成功删除 ' + res.deletedCount + ' 条正则规则');
+                  await loadRules();
+                  return;
+                }
+
+                // 部分失败或部分中止：保留失败项勾选以便重试，不虚假宣称回滚，后台刷新列表
+                modalState.busy = false;
+                state.batchDeleteBusy = false;
+                if (Array.isArray(res.failedIds)) {
+                  res.failedIds.forEach(function(fid) {
+                    state.selectedRuleIds.add(fid);
+                  });
+                }
+                if (feedbackHost) {
+                  var failListHtml = (res.failedItems || []).map(function(fi) {
+                    return '<li>「' + escapeHtml(fi.name || fi.id) + '」：' + escapeHtml(fi.message || '删除失败') + '</li>';
+                  }).join('');
+                  feedbackHost.innerHTML =
+                    '<div class="aiw-regex-import-banner is-danger">' +
+                      '<div><strong>部分删除未完成：</strong>实际成功 ' + res.deletedCount + ' 条，失败 ' + res.failedCount + ' 条（浏览器端按条删除，失败规则已在列表中保留勾选，可直接重试）。</div>' +
+                      (failListHtml ? '<ul style="margin:6px 0 0 18px;padding:0;">' + failListHtml + '</ul>' : '') +
+                    '</div>';
+                }
+                if (res.failedIds && res.failedIds.length > 0) {
+                  confirmBtn.disabled = false;
+                  confirmBtn.style.opacity = '1';
+                  confirmBtn.textContent = '重试失败项 (' + res.failedIds.length + ')';
+                } else {
+                  confirmBtn.style.display = 'none';
+                }
+                if (cancelBtn) {
+                  cancelBtn.disabled = false;
+                  cancelBtn.textContent = '关闭';
+                }
+                notifyToast('批量删除部分完成：成功 ' + res.deletedCount + ' 条，失败 ' + res.failedCount + ' 条');
+                await loadRules();
+              } catch (err) {
+                modalState.busy = false;
+                state.batchDeleteBusy = false;
+                if (isMountStale() || taskMountToken !== containerEl._aiwRegexMountToken) return;
+                if (err && err.code === 'DELETE_SELECTION_CHANGED') {
+                  closeRegexSharedModal(modal);
+                  notifyToast(err.message);
+                  await loadRules();
+                  return;
+                }
+                if (feedbackHost) {
+                  feedbackHost.innerHTML = '<div class="aiw-regex-import-banner is-danger">' + escapeHtml((err && err.message) || '批量删除失败') + '</div>';
+                }
+                confirmBtn.disabled = false;
+                confirmBtn.style.opacity = '1';
+                confirmBtn.textContent = '确认删除';
+                if (cancelBtn) cancelBtn.disabled = false;
+                notifyToast((err && err.message) || '批量删除正则规则失败');
+              }
+            };
+          }
+        };
+      }
+
       var exportBtn = containerEl.querySelector('[data-regex-action="export"]');
       if (exportBtn) {
         exportBtn.onclick = async function() {
-          if (state.exportAllBusy) return;
+          if (state.selectionMode || state.exportAllBusy || state.batchExportBusy || state.batchDeleteBusy) return;
           if (!hasValidScope) {
             notifyToast('缺少明确的业务作用域，无法执行导出');
             return;
@@ -13666,20 +14637,22 @@
             notifyToast('当前暂无可导出的正则规则');
             return;
           }
+          var taskMountToken = mountToken;
           state.exportAllBusy = true;
           render();
           try {
             var res = await transferApi.exportAllRegexRules(explicitScope);
-            if (res && res.syntaxWarningCount > 0) {
-              notifyToast('已触发下载 ' + res.ruleCount + ' 条规则（含 ' + res.syntaxWarningCount + ' 条语法异常旧规则已原样保留）：' + res.filename);
-            } else if (res && res.filename) {
-              notifyToast('已触发文件下载（共 ' + res.ruleCount + ' 条规则，请检查浏览器下载栏）：' + res.filename);
+            if (isMountStale() || taskMountToken !== containerEl._aiwRegexMountToken) return;
+            if (res && res.filename) {
+              notifyToast(formatExportSuccessToast(res, false));
             }
           } catch (err) {
-            notifyToast((err && err.message) || '导出正则规则失败');
+            if (!isMountStale() && taskMountToken === containerEl._aiwRegexMountToken) {
+              notifyToast((err && err.message) || '导出正则规则失败');
+            }
           } finally {
             state.exportAllBusy = false;
-            if (containerEl) render();
+            if (!isMountStale() && taskMountToken === containerEl._aiwRegexMountToken) render();
           }
         };
       }
@@ -13718,7 +14691,78 @@
       });
 
       var importBtn = containerEl.querySelector('[data-regex-action="import"]');
-      if (importBtn) importBtn.onclick = function() { notifyToast('导入正则功能将在后续阶段开放'); };
+      var importInput = containerEl.querySelector('[data-regex-import-input="true"]');
+      if (importBtn) {
+        importBtn.onclick = function() {
+          if (state.importBusy) return;
+          if (!hasValidScope) {
+            notifyToast('缺少明确的业务作用域，无法执行导入');
+            return;
+          }
+          var transferApi = global.AiWorkspaceRegexTransfer;
+          if (
+            !transferApi ||
+            typeof transferApi.parseRegexImportFile !== 'function' ||
+            typeof transferApi.validateRegexImportPayload !== 'function' ||
+            typeof transferApi.detectRegexImportConflicts !== 'function'
+          ) {
+            notifyToast('正则导入模块尚未加载');
+            return;
+          }
+          if (!importInput) {
+            notifyToast('文件选择组件尚未就绪');
+            return;
+          }
+          importInput.value = '';
+          importInput.click();
+        };
+      }
+      if (importInput) {
+        importInput.onchange = async function() {
+          var selectedFile = importInput.files && importInput.files[0];
+          importInput.value = '';
+          if (!selectedFile || state.importBusy) return;
+          if (!hasValidScope) {
+            notifyToast('缺少明确的业务作用域，无法执行导入');
+            return;
+          }
+          var transferApi = global.AiWorkspaceRegexTransfer;
+          if (!transferApi) {
+            notifyToast('正则导入模块尚未加载');
+            return;
+          }
+          state.importBusy = true;
+          render();
+          try {
+            var parsed = await transferApi.parseRegexImportFile(selectedFile);
+            if (isMountStale()) return;
+            var validated = transferApi.validateRegexImportPayload(parsed.payload);
+            var analysis = await transferApi.detectRegexImportConflicts(explicitScope, validated);
+            if (isMountStale()) return;
+            state.importBusy = false;
+            render();
+            openRegexImportConfirmModal({
+              scope: explicitScope,
+              fileName: parsed.fileName,
+              byteLength: parsed.byteLength,
+              analysis: analysis,
+              sourcePayload: parsed.payload,
+              isPageStale: isMountStale,
+              onCommitted: async function() {
+                if (!isMountStale()) {
+                  await loadRules();
+                }
+              }
+            });
+          } catch (err) {
+            state.importBusy = false;
+            if (!isMountStale()) {
+              render();
+              notifyToast((err && err.message) || '导入文件解析失败');
+            }
+          }
+        };
+      }
 
       var newBtn = containerEl.querySelector('[data-regex-action="new"]');
       if (newBtn) {

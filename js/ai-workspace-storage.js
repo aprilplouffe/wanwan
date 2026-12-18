@@ -5825,7 +5825,7 @@
       captures: normalizedCaptures,
       target: String(raw.target != null ? raw.target : '').trim(),
       pattern: raw.pattern != null ? String(raw.pattern) : '',
-      flags: String(raw.flags != null ? raw.flags : 'g').trim() || 'g',
+      flags: raw.flags != null ? String(raw.flags).trim() : 'g',
       replacement: raw.replacement != null ? String(raw.replacement) : '',
       enabled: raw.enabled !== false,
       userVisible: raw.userVisible === true,
@@ -5869,6 +5869,58 @@
     var norm = normalizeRegexRuleRecord(raw, cleanScope);
     if (!norm || norm.scope !== cleanScope) return null;
     return deepClone(norm);
+  }
+
+  var _regexRuleEpochs = {
+    zhiyu: 1,
+    dream: 1
+  };
+  var _regexRulesChangedListeners = [];
+
+  function getRegexRuleEpoch(scope) {
+    var cleanScope = validateScope(scope);
+    return Number(_regexRuleEpochs[cleanScope]) || 1;
+  }
+
+  function onRegexRulesChanged(listener) {
+    if (typeof listener !== 'function') {
+      return function() {};
+    }
+    if (_regexRulesChangedListeners.indexOf(listener) === -1) {
+      _regexRulesChangedListeners.push(listener);
+    }
+    return function unsubscribe() {
+      offRegexRulesChanged(listener);
+    };
+  }
+
+  function offRegexRulesChanged(listener) {
+    var idx = _regexRulesChangedListeners.indexOf(listener);
+    if (idx !== -1) {
+      _regexRulesChangedListeners.splice(idx, 1);
+    }
+  }
+
+  function emitRegexRulesChanged(cleanScope, reason, affectsExecution, extra) {
+    if (affectsExecution) {
+      _regexRuleEpochs[cleanScope] = (Number(_regexRuleEpochs[cleanScope]) || 1) + 1;
+    }
+    var payload = Object.freeze(Object.assign({
+      scope: cleanScope,
+      reason: String(reason || 'update'),
+      affectsExecution: !!affectsExecution,
+      epoch: Number(_regexRuleEpochs[cleanScope]) || 1,
+      timestamp: Date.now()
+    }, extra && typeof extra === 'object' ? extra : {}));
+
+    var snapshot = _regexRulesChangedListeners.slice();
+    for (var i = 0; i < snapshot.length; i++) {
+      try {
+        snapshot[i](payload);
+      } catch (cbErr) {
+        console.warn('[AiWorkspaceStorage] regex change listener error:', cbErr);
+      }
+    }
   }
 
   async function createRegexRule(scope, data) {
@@ -5923,6 +5975,7 @@
       } catch (_) {}
       throw indexErr;
     }
+    emitRegexRulesChanged(cleanScope, 'create', record.enabled === true, { ruleId: record.id });
     return deepClone(record);
   }
 
@@ -5959,6 +6012,20 @@
     var updatedRecord = normalizeRegexRuleRecord(mergedData, cleanScope);
     var ruleKey = getRegexRuleKey(rid);
     await dbPutConfig(ruleKey, updatedRecord);
+    var affectsExecution = (
+      existing.pattern !== updatedRecord.pattern ||
+      existing.flags !== updatedRecord.flags ||
+      existing.replacement !== updatedRecord.replacement ||
+      existing.enabled !== updatedRecord.enabled ||
+      Number(existing.order) !== Number(updatedRecord.order)
+    );
+    var reason = 'update';
+    if (existing.enabled !== updatedRecord.enabled) {
+      reason = updatedRecord.enabled ? 'enable' : 'disable';
+    } else if (!affectsExecution && existing.userVisible !== updatedRecord.userVisible) {
+      reason = 'visibility';
+    }
+    emitRegexRulesChanged(cleanScope, reason, affectsExecution, { ruleId: updatedRecord.id });
     return deepClone(updatedRecord);
   }
 
@@ -5983,6 +6050,7 @@
     } catch (indexErr) {
       console.warn('[AiWorkspaceStorage] deleteRegexRule index update failed:', indexErr);
     }
+    emitRegexRulesChanged(cleanScope, 'delete', existing.enabled === true, { ruleId: rid });
     return true;
   }
 
@@ -6034,6 +6102,7 @@
       nextIds.push(id);
     }
     await dbPutConfig(idsKey, nextIds);
+    emitRegexRulesChanged(cleanScope, 'reorder', true, { orderedIds: nextIds.slice() });
     return await listRegexRules(cleanScope);
   }
 
@@ -6079,7 +6148,10 @@
     setRegexRuleEnabled: setRegexRuleEnabled,
     setRegexRuleVisibility: setRegexRuleVisibility,
     reorderRegexRules: reorderRegexRules,
-    validateRegexPattern: validateRegexPattern
+    validateRegexPattern: validateRegexPattern,
+    getRegexRuleEpoch: getRegexRuleEpoch,
+    onRegexRulesChanged: onRegexRulesChanged,
+    offRegexRulesChanged: offRegexRulesChanged
   };
   global.AiWorkspaceRegex = regexApiService;
   global.validateRegexPattern = validateRegexPattern;
@@ -6094,6 +6166,9 @@
     setRegexRuleVisibility: setRegexRuleVisibility,
     reorderRegexRules: reorderRegexRules,
     validateRegexPattern: validateRegexPattern,
+    getRegexRuleEpoch: getRegexRuleEpoch,
+    onRegexRulesChanged: onRegexRulesChanged,
+    offRegexRulesChanged: offRegexRulesChanged,
     KEYS: KEYS,
     ACCENT_PRESETS: ACCENT_PRESETS,
     MEMORY_CATEGORIES: MEMORY_CATEGORIES,
