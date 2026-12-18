@@ -11056,17 +11056,17 @@
   function renderFlagCheckboxes(flagsStr) {
     var flg = String(flagsStr || 'g');
     var availableFlags = [
-      { id: 'g', label: 'g (全局)' },
-      { id: 'i', label: 'i (忽略大小写)' },
-      { id: 'm', label: 'm (多行)' },
-      { id: 's', label: 's (点号换行)' },
-      { id: 'u', label: 'u (Unicode)' },
-      { id: 'y', label: 'y (粘连)' }
+      { id: 'g', label: 'g', title: '全局匹配 (g)' },
+      { id: 'i', label: 'i', title: '忽略大小写 (i)' },
+      { id: 'm', label: 'm', title: '多行模式 (m)' },
+      { id: 's', label: 's', title: '点号匹配换行 (s)' },
+      { id: 'u', label: 'u', title: 'Unicode 模式 (u)' },
+      { id: 'y', label: 'y', title: '粘连匹配 (y)' }
     ];
     return availableFlags.map(function(item) {
       var checked = flg.indexOf(item.id) !== -1;
       return (
-        '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:12px;">' +
+        '<label class="aiw-regex-flag-btn' + (checked ? ' is-active' : '') + '" title="' + item.title + '">' +
           '<input type="checkbox" data-reg-flag-chk="' + item.id + '"' + (checked ? ' checked' : '') + '>' +
           '<span>' + item.label + '</span>' +
         '</label>'
@@ -11121,6 +11121,7 @@
           '<div class="aiw-regex-modal-title">' + escapeHtml(opts.title || '') + '</div>' +
           '<button type="button" class="aiw-regex-modal-close" data-re-modal-close="true" aria-label="关闭"><i class="fa-solid fa-xmark"></i></button>' +
         '</div>' +
+        (opts.subHeaderHtml ? '<div class="aiw-regex-modal-subheader">' + opts.subHeaderHtml + '</div>' : '') +
         '<div class="aiw-regex-modal-body">' + (opts.bodyHtml || '') + '</div>' +
         (opts.footerHtml ? '<div class="aiw-regex-modal-foot">' + opts.footerHtml + '</div>' : '') +
       '</div>';
@@ -11565,119 +11566,142 @@
     }
 
     var modalTitle = action === 'edit' ? '编辑正则规则' : '新建正则规则';
+    var hasInitialNote = Boolean((currentMode === 'general' ? generalDraft.description : toolCommon.description || '').trim());
+    var hasAttemptedValidate = (action === 'edit');
+    var activeTab = 'config';
+
+    var subHeaderHtml =
+      '<div class="aiw-regex-editor-tabs" role="tablist" aria-label="正则编辑器页签">' +
+        '<button type="button" class="aiw-regex-editor-tab is-active" role="tab" aria-selected="true" data-re-tab="config">规则配置</button>' +
+        '<button type="button" class="aiw-regex-editor-tab" role="tab" aria-selected="false" data-re-tab="test">正则测试</button>' +
+        '<button type="button" class="aiw-regex-editor-tab" role="tab" aria-selected="false" data-re-tab="preview">效果预览</button>' +
+      '</div>';
+
     var bodyHtml =
       '<div class="aiw-regex-editor-grid" data-re="root">' +
-        '<div class="aiw-regex-col">' +
+        // ===== Tab 1: 规则配置 =====
+        '<div class="aiw-regex-tab-pane is-active" data-re-pane="config" role="tabpanel">' +
           '<div>' +
-            '<label class="aiw-regex-label" for="' + idOf('name') + '">规则名称 <span style="color:#ef4444;">*</span></label>' +
-            '<input type="text" id="' + idOf('name') + '" data-re="ed-name" class="aiw-field-input" value="' + escapeHtml(currentMode === 'general' ? generalDraft.name : toolCommon.name) + '" placeholder="例如：高亮重要代码、清理思考过程...">' +
+            '<div class="aiw-regex-label-row">' +
+              '<label class="aiw-regex-label" style="margin-bottom:0;" for="' + idOf('name') + '">规则名称 <span style="color:#ef4444;">*</span></label>' +
+              '<button type="button" class="aiw-regex-note-toggle" data-re="note-toggle">' +
+                '<i class="fa-solid ' + (hasInitialNote ? 'fa-minus' : 'fa-plus') + '" data-re="note-toggle-icon" style="font-size:11px;"></i> ' +
+                '<span data-re="note-toggle-text">' + (hasInitialNote ? '收起备注' : '添加备注') + '</span>' +
+              '</button>' +
+            '</div>' +
+            '<input type="text" id="' + idOf('name') + '" data-re="ed-name" class="aiw-field-input" value="' + escapeHtml(currentMode === 'general' ? generalDraft.name : toolCommon.name) + '" placeholder="为这条规则起个名字">' +
           '</div>' +
 
-          '<div>' +
-            '<label class="aiw-regex-label" for="' + idOf('desc') + '">备注 / 描述</label>' +
+          '<div class="aiw-regex-note-wrap" data-re="note-wrap"' + (hasInitialNote ? '' : ' hidden') + '>' +
+            '<label class="aiw-regex-label" for="' + idOf('desc') + '">备注</label>' +
             '<textarea id="' + idOf('desc') + '" data-re="ed-desc" class="aiw-field-textarea" rows="2" placeholder="填写该规则的用途说明（可选）">' + escapeHtml(currentMode === 'general' ? generalDraft.description : toolCommon.description) + '</textarea>' +
           '</div>' +
 
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">' +
-            '<div>' +
-              '<label class="aiw-regex-label" for="' + idOf('mode') + '">创建模式</label>' +
-              '<select id="' + idOf('mode') + '" data-re="ed-mode" class="aiw-field-input">' +
-                '<option value="general"' + (currentMode === 'general' ? ' selected' : '') + '>通用模式 (General)</option>' +
-                '<option value="tool"' + (currentMode === 'tool' ? ' selected' : '') + '>工具模式 (Tool)</option>' +
-              '</select>' +
+          '<div>' +
+            '<label class="aiw-regex-label">创建模式</label>' +
+            '<div class="aiw-regex-seg-control" role="radiogroup" aria-label="创建模式">' +
+              '<button type="button" class="aiw-regex-seg-option' + (currentMode === 'general' ? ' is-active' : '') + '" data-re-mode-btn="general" aria-pressed="' + (currentMode === 'general' ? 'true' : 'false') + '">通用模式</button>' +
+              '<button type="button" class="aiw-regex-seg-option' + (currentMode === 'tool' ? ' is-active' : '') + '" data-re-mode-btn="tool" aria-pressed="' + (currentMode === 'tool' ? 'true' : 'false') + '">工具模式</button>' +
             '</div>' +
-            '<div data-re="ed-cat-wrap" style="' + (currentMode === 'tool' ? '' : 'display:none;') + '">' +
-              '<label class="aiw-regex-label" for="' + idOf('category') + '">工具分类</label>' +
-              '<select id="' + idOf('category') + '" data-re="ed-category" class="aiw-field-input">' +
-                '<option value="component"' + (currentCategory === 'component' ? ' selected' : '') + '>组件 (Component)</option>' +
-                '<option value="symbol"' + (currentCategory === 'symbol' ? ' selected' : '') + '>符号 (Symbol)</option>' +
-                '<option value="textStyle"' + (currentCategory === 'textStyle' ? ' selected' : '') + '>文字样式 (TextStyle)</option>' +
-                '<option value="filter"' + (currentCategory === 'filter' ? ' selected' : '') + '>过滤 (Filter)</option>' +
-              '</select>' +
+            '<select id="' + idOf('mode') + '" data-re="ed-mode" hidden aria-hidden="true" tabindex="-1">' +
+              '<option value="general"' + (currentMode === 'general' ? ' selected' : '') + '>通用模式</option>' +
+              '<option value="tool"' + (currentMode === 'tool' ? ' selected' : '') + '>工具模式</option>' +
+            '</select>' +
+          '</div>' +
+
+          '<div class="aiw-regex-field-group" data-re="ed-cat-wrap"' + (currentMode === 'tool' ? '' : ' hidden') + '>' +
+            '<label class="aiw-regex-label">工具类型</label>' +
+            '<div class="aiw-regex-cat-grid" role="radiogroup" aria-label="工具类型">' +
+              '<button type="button" class="aiw-regex-cat-btn' + (currentCategory === 'component' ? ' is-active' : '') + '" data-re-cat-btn="component" aria-pressed="' + (currentCategory === 'component' ? 'true' : 'false') + '"><i class="fa-solid fa-code"></i><span>代码组件</span></button>' +
+              '<button type="button" class="aiw-regex-cat-btn' + (currentCategory === 'symbol' ? ' is-active' : '') + '" data-re-cat-btn="symbol" aria-pressed="' + (currentCategory === 'symbol' ? 'true' : 'false') + '"><i class="fa-solid fa-quote-left"></i><span>符号匹配</span></button>' +
+              '<button type="button" class="aiw-regex-cat-btn' + (currentCategory === 'textStyle' ? ' is-active' : '') + '" data-re-cat-btn="textStyle" aria-pressed="' + (currentCategory === 'textStyle' ? 'true' : 'false') + '"><i class="fa-solid fa-font"></i><span>文本样式</span></button>' +
+              '<button type="button" class="aiw-regex-cat-btn' + (currentCategory === 'filter' ? ' is-active' : '') + '" data-re-cat-btn="filter" aria-pressed="' + (currentCategory === 'filter' ? 'true' : 'false') + '"><i class="fa-solid fa-filter"></i><span>内容过滤</span></button>' +
             '</div>' +
+            '<select id="' + idOf('category') + '" data-re="ed-category" hidden aria-hidden="true" tabindex="-1">' +
+              '<option value="component"' + (currentCategory === 'component' ? ' selected' : '') + '>代码组件</option>' +
+              '<option value="symbol"' + (currentCategory === 'symbol' ? ' selected' : '') + '>符号匹配</option>' +
+              '<option value="textStyle"' + (currentCategory === 'textStyle' ? ' selected' : '') + '>文本样式</option>' +
+              '<option value="filter"' + (currentCategory === 'filter' ? ' selected' : '') + '>内容过滤</option>' +
+            '</select>' +
           '</div>' +
 
           // General mode section
-          '<div data-re="general-section" class="aiw-regex-section-card" style="' + (currentMode === 'general' ? '' : 'display:none;') + '">' +
+          '<div data-re="general-section" class="aiw-regex-tool-group" style="display:flex;flex-direction:column;gap:12px;"' + (currentMode === 'general' ? '' : ' hidden') + '>' +
             '<div>' +
-              '<label class="aiw-regex-label" for="' + idOf('general-target') + '">目标字符 / 选择器</label>' +
-              '<input type="text" id="' + idOf('general-target') + '" data-re="general-target" class="aiw-field-input" value="' + escapeHtml(generalDraft.target) + '" placeholder="选填，匹配的目标选择器或特定作用对象">' +
+              '<label class="aiw-regex-label" for="' + idOf('general-pattern') + '">正则表达式</label>' +
+              '<textarea id="' + idOf('general-pattern') + '" data-re="general-pattern" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="输入 Pattern">' + escapeHtml(generalDraft.pattern) + '</textarea>' +
             '</div>' +
             '<div>' +
-              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;">' +
-                '<label class="aiw-regex-label" style="margin-bottom:0;" for="' + idOf('general-pattern') + '">正则表达式主体 (Pattern) <span style="color:#ef4444;">*</span></label>' +
-                '<span class="aiw-regex-hint">支持多行、反斜杠与特殊字符</span>' +
+              '<div class="aiw-regex-label-row">' +
+                '<label class="aiw-regex-label" style="margin-bottom:0;">修饰符</label>' +
+                '<input type="text" data-re="general-flags" class="aiw-field-input aiw-mono-ta" value="' + escapeHtml(generalDraft.flags) + '" placeholder="g" style="width:64px;height:28px;min-height:28px;text-align:center;padding:2px 6px;font-size:12px;" title="手动输入修饰符">' +
               '</div>' +
-              '<textarea id="' + idOf('general-pattern') + '" data-re="general-pattern" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="例如：\\btest\\b 或 <thoughts>[\\s\\S]*?<\\/thoughts>">' + escapeHtml(generalDraft.pattern) + '</textarea>' +
-            '</div>' +
-            '<div>' +
-              '<label class="aiw-regex-label">修饰符配置 (Flags)</label>' +
-              '<div data-re="flags-container" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--aiw-card);padding:8px 10px;border-radius:10px;border:1px solid var(--aiw-border);">' +
+              '<div data-re="flags-container" class="aiw-regex-flags-row">' +
                 renderFlagCheckboxes(generalDraft.flags) +
-                '<input type="text" data-re="general-flags" class="aiw-field-input aiw-mono-ta" value="' + escapeHtml(generalDraft.flags) + '" placeholder="g" style="width:72px;text-align:center;padding:5px 8px;" title="手动修饰符输入">' +
               '</div>' +
             '</div>' +
-            '<div>' +
-              '<label class="aiw-regex-label">完整表达式预览</label>' +
-              '<div data-re="general-preview" class="aiw-regex-code-box" style="max-height:72px;"></div>' +
-            '</div>' +
+            '<div data-re="general-preview" class="aiw-regex-expr-preview">/' + escapeHtml(generalDraft.pattern || '') + '/' + escapeHtml((generalDraft.flags || '').trim() || 'g') + '</div>' +
             '<div data-re="general-validation" style="font-size:12px;padding:7px 10px;border-radius:8px;display:none;"></div>' +
             '<div>' +
-              '<label class="aiw-regex-label" for="' + idOf('general-replacement') + '">替换字符串 (Replacement)</label>' +
-              '<textarea id="' + idOf('general-replacement') + '" data-re="general-replacement" class="aiw-field-textarea aiw-mono-ta" rows="4" placeholder="替换后的内容或模板（支持 $1、$2、$<name>、$&、$$ 等）">' + escapeHtml(generalDraft.replacement) + '</textarea>' +
+              '<label class="aiw-regex-label" for="' + idOf('general-replacement') + '">替换字符串</label>' +
+              '<textarea id="' + idOf('general-replacement') + '" data-re="general-replacement" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="输入替换文本，留空则过滤匹配内容">' + escapeHtml(generalDraft.replacement) + '</textarea>' +
+            '</div>' +
+            '<div>' +
+              '<label class="aiw-regex-label" for="' + idOf('general-target') + '">作用对象（选填）</label>' +
+              '<input type="text" id="' + idOf('general-target') + '" data-re="general-target" class="aiw-field-input" value="' + escapeHtml(generalDraft.target) + '" placeholder="选择器或目标说明">' +
             '</div>' +
           '</div>' +
 
-          // Tool mode section
-          '<div data-re="tool-section" style="' + (currentMode === 'tool' ? '' : 'display:none;') + 'display:flex;flex-direction:column;gap:12px;">' +
+          // Tool mode section (FIXED: uses hidden attribute instead of conflicting display:none;display:flex;)
+          '<div data-re="tool-section" class="aiw-regex-tool-group" style="display:flex;flex-direction:column;gap:12px;"' + (currentMode === 'tool' ? '' : ' hidden') + '>' +
 
             // Component section
-            '<div data-re="component-section" class="aiw-regex-section-card" style="' + (currentCategory === 'component' ? '' : 'display:none;') + '">' +
+            '<div data-re="component-section" class="aiw-regex-tool-group" style="display:flex;flex-direction:column;gap:12px;"' + (currentCategory === 'component' ? '' : ' hidden') + '>' +
               '<div>' +
-                '<label class="aiw-regex-label" for="' + idOf('comp-type') + '">代码组件类型</label>' +
+                '<label class="aiw-regex-label" for="' + idOf('comp-type') + '">组件类型</label>' +
                 '<select id="' + idOf('comp-type') + '" data-re="comp-type" class="aiw-field-input">' +
-                  '<option value="static"' + (currentComponentType === 'static' ? ' selected' : '') + '>静态组件 (Static)</option>' +
-                  '<option value="dynamic"' + (currentComponentType === 'dynamic' ? ' selected' : '') + '>动态组件 (Dynamic XML)</option>' +
+                  '<option value="static"' + (currentComponentType === 'static' ? ' selected' : '') + '>静态组件</option>' +
+                  '<option value="dynamic"' + (currentComponentType === 'dynamic' ? ' selected' : '') + '>动态组件 (XML)</option>' +
                 '</select>' +
               '</div>' +
               '<div>' +
-                '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;">' +
-                  '<label class="aiw-regex-label" style="margin-bottom:0;" for="' + idOf('comp-target') + '">目标字符 / 结构定义 <span style="color:#ef4444;">*</span></label>' +
-                  '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-re="comp-generate-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> 自动生成表达式</button>' +
+                '<div class="aiw-regex-label-row">' +
+                  '<label class="aiw-regex-label" style="margin-bottom:0;" for="' + idOf('comp-target') + '">目标结构 <span style="color:#ef4444;">*</span></label>' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="comp-generate-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> 生成表达式</button>' +
                 '</div>' +
-                '<textarea id="' + idOf('comp-target') + '" data-re="comp-target" class="aiw-field-textarea aiw-mono-ta" rows="4" placeholder="静态组件填写固定字面量（如 [悬浮球]），动态组件填写 XML 结构（如 <StatusBar><Time>时间</Time></StatusBar>）">' + escapeHtml(toolDrafts.component[currentComponentType].target) + '</textarea>' +
+                '<textarea id="' + idOf('comp-target') + '" data-re="comp-target" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="静态组件填写固定字面量（如 [悬浮球]），动态组件填写 XML（如 <StatusBar><Time>时间</Time></StatusBar>）">' + escapeHtml(toolDrafts.component[currentComponentType].target) + '</textarea>' +
               '</div>' +
-              '<div style="display:grid;grid-template-columns:1fr 90px;gap:10px;">' +
+              '<div style="display:grid;grid-template-columns:1fr 76px;gap:8px;">' +
                 '<div>' +
-                  '<label class="aiw-regex-label" for="' + idOf('comp-pattern') + '">正则表达式主体 (Pattern)</label>' +
-                  '<textarea id="' + idOf('comp-pattern') + '" data-re="comp-pattern" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="点击「自动生成表达式」后自动填充，也可手动修改">' + escapeHtml(toolDrafts.component[currentComponentType].pattern) + '</textarea>' +
+                  '<label class="aiw-regex-label" for="' + idOf('comp-pattern') + '">正则表达式</label>' +
+                  '<textarea id="' + idOf('comp-pattern') + '" data-re="comp-pattern" class="aiw-field-textarea aiw-mono-ta" rows="2" placeholder="点击「生成表达式」后自动填充">' + escapeHtml(toolDrafts.component[currentComponentType].pattern) + '</textarea>' +
                 '</div>' +
                 '<div>' +
-                  '<label class="aiw-regex-label" for="' + idOf('comp-flags') + '">Flags</label>' +
-                  '<input type="text" id="' + idOf('comp-flags') + '" data-re="comp-flags" class="aiw-field-input aiw-mono-ta" value="' + escapeHtml(toolDrafts.component[currentComponentType].flags) + '" placeholder="g">' +
+                  '<label class="aiw-regex-label" for="' + idOf('comp-flags') + '">修饰符</label>' +
+                  '<input type="text" id="' + idOf('comp-flags') + '" data-re="comp-flags" class="aiw-field-input aiw-mono-ta" value="' + escapeHtml(toolDrafts.component[currentComponentType].flags) + '" placeholder="g" style="text-align:center;">' +
                 '</div>' +
               '</div>' +
-              '<div data-re="comp-captures-container" style="' + (currentComponentType === 'dynamic' ? '' : 'display:none;') + '">' +
-                '<label class="aiw-regex-label">捕获字段与变量映射</label>' +
-                '<div data-re="comp-captures-box" class="aiw-regex-code-box" style="font-family:var(--font);max-height:130px;">' +
+              '<div data-re="comp-captures-container"' + (currentComponentType === 'dynamic' ? '' : ' hidden') + '>' +
+                '<label class="aiw-regex-label">字段映射</label>' +
+                '<div data-re="comp-captures-box" class="aiw-regex-expr-preview" style="font-family:inherit;max-height:110px;">' +
                   renderCapturesHtml(toolDrafts.component[currentComponentType].captures) +
                 '</div>' +
               '</div>' +
               '<div>' +
-                '<label class="aiw-regex-label" for="' + idOf('comp-replacement') + '">替换字符串 (Replacement)</label>' +
-                '<textarea id="' + idOf('comp-replacement') + '" data-re="comp-replacement" class="aiw-field-textarea aiw-mono-ta" rows="4" placeholder="填写 HTML 组件或替换模板（支持 $1, $2 等捕获引用）">' + escapeHtml(toolDrafts.component[currentComponentType].replacement) + '</textarea>' +
+                '<label class="aiw-regex-label" for="' + idOf('comp-replacement') + '">替换字符串</label>' +
+                '<textarea id="' + idOf('comp-replacement') + '" data-re="comp-replacement" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="填写 HTML 组件或替换模板（支持 $1, $2 等）">' + escapeHtml(toolDrafts.component[currentComponentType].replacement) + '</textarea>' +
               '</div>' +
             '</div>' +
 
             // Symbol section
-            '<div data-re="symbol-section" class="aiw-regex-section-card" style="' + (currentCategory === 'symbol' ? '' : 'display:none;') + '">' +
+            '<div data-re="symbol-section" class="aiw-regex-tool-group" style="display:flex;flex-direction:column;gap:12px;"' + (currentCategory === 'symbol' ? '' : ' hidden') + '>' +
               '<div>' +
-                '<label class="aiw-regex-label">常用符号预设</label>' +
-                '<div style="display:flex;gap:6px;flex-wrap:wrap;background:var(--aiw-card);padding:8px;border-radius:10px;border:1px solid var(--aiw-border);">' +
+                '<label class="aiw-regex-label">常用预设</label>' +
+                '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
                   renderSymbolPresetsHtml(SYMBOL_PRESETS, 'data-sym-preset') +
                 '</div>' +
               '</div>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
                 '<div>' +
                   '<label class="aiw-regex-label" for="' + idOf('sym-start') + '">开始符号 <span style="color:#ef4444;">*</span></label>' +
                   '<input type="text" id="' + idOf('sym-start') + '" data-re="sym-start" class="aiw-field-input" value="' + escapeHtml(toolDrafts.symbol.startSymbol || '“') + '" placeholder="例如：“ 或 [旁白]">' +
@@ -11687,105 +11711,99 @@
                   '<input type="text" id="' + idOf('sym-end') + '" data-re="sym-end" class="aiw-field-input" value="' + escapeHtml(toolDrafts.symbol.endSymbol || '”') + '" placeholder="例如：” 或 [/旁白]">' +
                 '</div>' +
               '</div>' +
-              '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">' +
-                '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;">' +
+              '<div class="aiw-regex-label-row" style="margin-bottom:0;">' +
+                '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;">' +
                   '<input type="checkbox" data-re="sym-multiline"' + (toolDrafts.symbol.allowMultiline ? ' checked' : '') + '>' +
                   '<span>允许跨行匹配</span>' +
                 '</label>' +
-                '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-re="sym-generate-btn" style="margin-left:auto;"><i class="fa-solid fa-wand-magic-sparkles"></i> 自动生成表达式</button>' +
+                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="sym-generate-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> 生成表达式</button>' +
               '</div>' +
-              '<div style="display:grid;grid-template-columns:1fr 90px;gap:10px;">' +
+              '<div style="display:grid;grid-template-columns:1fr 76px;gap:8px;">' +
                 '<div>' +
-                  '<label class="aiw-regex-label" for="' + idOf('sym-pattern') + '">正则表达式主体 (Pattern)</label>' +
-                  '<textarea id="' + idOf('sym-pattern') + '" data-re="sym-pattern" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="点击「自动生成表达式」后自动填充">' + escapeHtml(toolDrafts.symbol.pattern) + '</textarea>' +
+                  '<label class="aiw-regex-label" for="' + idOf('sym-pattern') + '">正则表达式</label>' +
+                  '<textarea id="' + idOf('sym-pattern') + '" data-re="sym-pattern" class="aiw-field-textarea aiw-mono-ta" rows="2" placeholder="点击「生成表达式」后自动填充">' + escapeHtml(toolDrafts.symbol.pattern) + '</textarea>' +
                 '</div>' +
                 '<div>' +
-                  '<label class="aiw-regex-label" for="' + idOf('sym-flags') + '">Flags</label>' +
-                  '<input type="text" id="' + idOf('sym-flags') + '" data-re="sym-flags" class="aiw-field-input aiw-mono-ta" value="' + escapeHtml(toolDrafts.symbol.flags) + '" placeholder="g">' +
+                  '<label class="aiw-regex-label" for="' + idOf('sym-flags') + '">修饰符</label>' +
+                  '<input type="text" id="' + idOf('sym-flags') + '" data-re="sym-flags" class="aiw-field-input aiw-mono-ta" value="' + escapeHtml(toolDrafts.symbol.flags) + '" placeholder="g" style="text-align:center;">' +
                 '</div>' +
+              '</div>' +
+              '<div data-re="sym-captures-box" class="aiw-regex-expr-preview" style="font-family:inherit;max-height:90px;">' +
+                renderCapturesHtml(toolDrafts.symbol.captures) +
               '</div>' +
               '<div>' +
-                '<label class="aiw-regex-label">捕获字段映射</label>' +
-                '<div data-re="sym-captures-box" class="aiw-regex-code-box" style="font-family:var(--font);max-height:110px;">' +
-                  renderCapturesHtml(toolDrafts.symbol.captures) +
-                '</div>' +
-              '</div>' +
-              '<div>' +
-                '<label class="aiw-regex-label" for="' + idOf('sym-replacement') + '">替换字符串 (Replacement)</label>' +
-                '<textarea id="' + idOf('sym-replacement') + '" data-re="sym-replacement" class="aiw-field-textarea aiw-mono-ta" rows="4" placeholder="支持 $1 引用内部内容，$& 引用完整匹配">' + escapeHtml(toolDrafts.symbol.replacement) + '</textarea>' +
+                '<label class="aiw-regex-label" for="' + idOf('sym-replacement') + '">替换字符串</label>' +
+                '<textarea id="' + idOf('sym-replacement') + '" data-re="sym-replacement" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="支持 $1 引用内部内容，$& 引用完整匹配">' + escapeHtml(toolDrafts.symbol.replacement) + '</textarea>' +
               '</div>' +
             '</div>' +
 
             // Text Style section
-            '<div data-re="textstyle-section" class="aiw-regex-section-card" style="' + (currentCategory === 'textStyle' ? '' : 'display:none;') + '">' +
+            '<div data-re="textstyle-section" class="aiw-regex-tool-group" style="display:flex;flex-direction:column;gap:12px;"' + (currentCategory === 'textStyle' ? '' : ' hidden') + '>' +
               '<div>' +
-                '<label class="aiw-regex-label" for="' + idOf('ts-type') + '">替换类型 (Style Type)</label>' +
+                '<label class="aiw-regex-label" for="' + idOf('ts-type') + '">替换类型</label>' +
                 '<select id="' + idOf('ts-type') + '" data-re="ts-type" class="aiw-field-input">' +
-                  '<option value="text"' + (toolDrafts.textStyle.styleType === 'text' ? ' selected' : '') + '>文字样式 (Text Style)</option>' +
-                  '<option value="emoji"' + (toolDrafts.textStyle.styleType === 'emoji' ? ' selected' : '') + '>表情替换 (Emoji)</option>' +
-                  '<option value="image"' + (toolDrafts.textStyle.styleType === 'image' ? ' selected' : '') + '>图片替换 (Image)</option>' +
+                  '<option value="text"' + (toolDrafts.textStyle.styleType === 'text' ? ' selected' : '') + '>文字样式</option>' +
+                  '<option value="emoji"' + (toolDrafts.textStyle.styleType === 'emoji' ? ' selected' : '') + '>表情替换</option>' +
+                  '<option value="image"' + (toolDrafts.textStyle.styleType === 'image' ? ' selected' : '') + '>图片替换</option>' +
                 '</select>' +
               '</div>' +
               '<div>' +
                 '<label class="aiw-regex-label" for="' + idOf('ts-keywords') + '">目标关键词（每行一个） <span style="color:#ef4444;">*</span></label>' +
-                '<textarea id="' + idOf('ts-keywords') + '" data-re="ts-keywords" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="例如：\n任务完成\n重要提示">' + escapeHtml(toolDrafts.textStyle.keywords) + '</textarea>' +
+                '<textarea id="' + idOf('ts-keywords') + '" data-re="ts-keywords" class="aiw-field-textarea aiw-mono-ta" rows="2" placeholder="例如：\n任务完成\n重要提示">' + escapeHtml(toolDrafts.textStyle.keywords) + '</textarea>' +
               '</div>' +
-              '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;">' +
+              '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;">' +
                 '<input type="checkbox" data-re="ts-casesensitive"' + (toolDrafts.textStyle.caseSensitive ? ' checked' : '') + '>' +
-                '<span>区分大小写 (Case Sensitive)</span>' +
+                '<span>区分大小写</span>' +
               '</label>' +
 
-              '<div data-re="ts-panel-text" style="' + (toolDrafts.textStyle.styleType === 'text' ? 'display:flex;' : 'display:none;') + 'flex-direction:column;gap:8px;background:var(--aiw-card);padding:10px;border-radius:10px;border:1px solid var(--aiw-border);">' +
-                '<div style="font-weight:600;font-size:12px;color:var(--aiw-pink-deep);">文字样式配置</div>' +
+              '<div data-re="ts-panel-text" style="' + (toolDrafts.textStyle.styleType === 'text' ? 'display:flex;' : 'display:none;') + 'flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--aiw-surface, #f9fafb);">' +
                 '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-                  '<div><label class="aiw-regex-label" style="font-size:11.5px;">文字颜色</label><input type="text" data-re="ts-color" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.textStyle.color || '') + '" placeholder="#369b75 或 red"></div>' +
-                  '<div><label class="aiw-regex-label" style="font-size:11.5px;">背景色</label><input type="text" data-re="ts-bgcolor" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.textStyle.backgroundColor || '') + '" placeholder="rgba(54,155,117,0.12)"></div>' +
-                  '<div><label class="aiw-regex-label" style="font-size:11.5px;">字号</label><input type="text" data-re="ts-fontsize" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.textStyle.fontSize || '') + '" placeholder="14px 或 1em"></div>' +
-                  '<div><label class="aiw-regex-label" style="font-size:11.5px;">内边距</label><input type="text" data-re="ts-padding" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.textStyle.padding || '') + '" placeholder="2px 6px"></div>' +
+                  '<div><label class="aiw-regex-label" style="font-size:12px;">文字颜色</label><input type="text" data-re="ts-color" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.textStyle.color || '') + '" placeholder="#369b75"></div>' +
+                  '<div><label class="aiw-regex-label" style="font-size:12px;">背景色</label><input type="text" data-re="ts-bgcolor" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.textStyle.backgroundColor || '') + '" placeholder="rgba(54,155,117,0.12)"></div>' +
+                  '<div><label class="aiw-regex-label" style="font-size:12px;">字号</label><input type="text" data-re="ts-fontsize" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.textStyle.fontSize || '') + '" placeholder="14px"></div>' +
+                  '<div><label class="aiw-regex-label" style="font-size:12px;">内边距</label><input type="text" data-re="ts-padding" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.textStyle.padding || '') + '" placeholder="2px 6px"></div>' +
                 '</div>' +
-                '<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:12px;">' +
+                '<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:12.5px;">' +
                   '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" data-re="ts-bold"' + (toolDrafts.textStyle.textStyle.bold ? ' checked' : '') + '> <span>加粗</span></label>' +
                   '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" data-re="ts-italic"' + (toolDrafts.textStyle.textStyle.italic ? ' checked' : '') + '> <span>斜体</span></label>' +
                   '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" data-re="ts-underline"' + (toolDrafts.textStyle.textStyle.underline ? ' checked' : '') + '> <span>下划线</span></label>' +
                   '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" data-re="ts-strikethrough"' + (toolDrafts.textStyle.textStyle.strikeThrough ? ' checked' : '') + '> <span>删除线</span></label>' +
                 '</div>' +
-                '<div><label class="aiw-regex-label" style="font-size:11.5px;">圆角 (Border Radius)</label><input type="text" data-re="ts-radius" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.textStyle.borderRadius || '') + '" placeholder="4px"></div>' +
+                '<div><label class="aiw-regex-label" style="font-size:12px;">圆角</label><input type="text" data-re="ts-radius" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.textStyle.borderRadius || '') + '" placeholder="4px"></div>' +
               '</div>' +
 
-              '<div data-re="ts-panel-emoji" style="' + (toolDrafts.textStyle.styleType === 'emoji' ? 'display:flex;' : 'display:none;') + 'flex-direction:column;gap:8px;background:var(--aiw-card);padding:10px;border-radius:10px;border:1px solid var(--aiw-border);">' +
-                '<div style="font-weight:600;font-size:12px;color:var(--aiw-pink-deep);">表情替换配置</div>' +
-                '<div><label class="aiw-regex-label" style="font-size:11.5px;">目标表情 / 符号 <span style="color:#ef4444;">*</span></label><input type="text" data-re="ts-emoji" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.emojiContent || '') + '" placeholder="例如：✨ 或 (^_^)"></div>' +
+              '<div data-re="ts-panel-emoji" style="' + (toolDrafts.textStyle.styleType === 'emoji' ? 'display:flex;' : 'display:none;') + 'flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--aiw-surface, #f9fafb);">' +
+                '<div><label class="aiw-regex-label" style="font-size:12px;">目标表情 / 符号 <span style="color:#ef4444;">*</span></label><input type="text" data-re="ts-emoji" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.emojiContent || '') + '" placeholder="例如：✨ 或 (^_^)"></div>' +
               '</div>' +
 
-              '<div data-re="ts-panel-image" style="' + (toolDrafts.textStyle.styleType === 'image' ? 'display:flex;' : 'display:none;') + 'flex-direction:column;gap:8px;background:var(--aiw-card);padding:10px;border-radius:10px;border:1px solid var(--aiw-border);">' +
-                '<div style="font-weight:600;font-size:12px;color:var(--aiw-pink-deep);">图片替换配置</div>' +
-                '<div><label class="aiw-regex-label" style="font-size:11.5px;">图片地址 (Image URL) <span style="color:#ef4444;">*</span></label><input type="text" data-re="ts-img-src" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.imageContent.src || '') + '" placeholder="https://example.com/icon.png"></div>' +
+              '<div data-re="ts-panel-image" style="' + (toolDrafts.textStyle.styleType === 'image' ? 'display:flex;' : 'display:none;') + 'flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--aiw-surface, #f9fafb);">' +
+                '<div><label class="aiw-regex-label" style="font-size:12px;">图片地址 <span style="color:#ef4444;">*</span></label><input type="text" data-re="ts-img-src" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.imageContent.src || '') + '" placeholder="https://example.com/icon.png"></div>' +
                 '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-                  '<div><label class="aiw-regex-label" style="font-size:11.5px;">替代文本 (Alt)</label><input type="text" data-re="ts-img-alt" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.imageContent.alt || '') + '" placeholder="图标"></div>' +
-                  '<div><label class="aiw-regex-label" style="font-size:11.5px;">对齐方式</label>' +
+                  '<div><label class="aiw-regex-label" style="font-size:12px;">替代文本</label><input type="text" data-re="ts-img-alt" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.imageContent.alt || '') + '" placeholder="图标"></div>' +
+                  '<div><label class="aiw-regex-label" style="font-size:12px;">对齐方式</label>' +
                     '<select data-re="ts-img-align" class="aiw-field-input">' +
-                      '<option value="middle"' + ((toolDrafts.textStyle.imageContent.align || 'middle') === 'middle' ? ' selected' : '') + '>垂直居中 (middle)</option>' +
-                      '<option value="baseline"' + (toolDrafts.textStyle.imageContent.align === 'baseline' ? ' selected' : '') + '>基线 (baseline)</option>' +
-                      '<option value="top"' + (toolDrafts.textStyle.imageContent.align === 'top' ? ' selected' : '') + '>顶部 (top)</option>' +
-                      '<option value="bottom"' + (toolDrafts.textStyle.imageContent.align === 'bottom' ? ' selected' : '') + '>底部 (bottom)</option>' +
+                      '<option value="middle"' + ((toolDrafts.textStyle.imageContent.align || 'middle') === 'middle' ? ' selected' : '') + '>垂直居中</option>' +
+                      '<option value="baseline"' + (toolDrafts.textStyle.imageContent.align === 'baseline' ? ' selected' : '') + '>基线</option>' +
+                      '<option value="top"' + (toolDrafts.textStyle.imageContent.align === 'top' ? ' selected' : '') + '>顶部</option>' +
+                      '<option value="bottom"' + (toolDrafts.textStyle.imageContent.align === 'bottom' ? ' selected' : '') + '>底部</option>' +
                     '</select>' +
                   '</div>' +
-                  '<div><label class="aiw-regex-label" style="font-size:11.5px;">宽度 (Width)</label><input type="text" data-re="ts-img-width" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.imageContent.width || '') + '" placeholder="20px"></div>' +
-                  '<div><label class="aiw-regex-label" style="font-size:11.5px;">高度 (Height)</label><input type="text" data-re="ts-img-height" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.imageContent.height || '') + '" placeholder="20px"></div>' +
+                  '<div><label class="aiw-regex-label" style="font-size:12px;">宽度</label><input type="text" data-re="ts-img-width" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.imageContent.width || '') + '" placeholder="20px"></div>' +
+                  '<div><label class="aiw-regex-label" style="font-size:12px;">高度</label><input type="text" data-re="ts-img-height" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.imageContent.height || '') + '" placeholder="20px"></div>' +
                 '</div>' +
-                '<div><label class="aiw-regex-label" style="font-size:11.5px;">图片圆角 (Border Radius)</label><input type="text" data-re="ts-img-radius" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.imageContent.borderRadius || '') + '" placeholder="4px"></div>' +
+                '<div><label class="aiw-regex-label" style="font-size:12px;">圆角</label><input type="text" data-re="ts-img-radius" class="aiw-field-input" value="' + escapeHtml(toolDrafts.textStyle.imageContent.borderRadius || '') + '" placeholder="4px"></div>' +
               '</div>' +
 
-              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm aiw-st-btn-block" data-re="ts-generate-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> 自动生成表达式与替换模板</button>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm aiw-st-btn-block" data-re="ts-generate-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> 生成表达式与模板</button>' +
 
-              '<div style="display:grid;grid-template-columns:1fr 90px;gap:10px;">' +
+              '<div style="display:grid;grid-template-columns:1fr 76px;gap:8px;">' +
                 '<div>' +
-                  '<label class="aiw-regex-label" for="' + idOf('ts-pattern') + '">正则表达式主体 (Pattern)</label>' +
-                  '<textarea id="' + idOf('ts-pattern') + '" data-re="ts-pattern" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="点击「自动生成表达式与替换模板」后填充">' + escapeHtml(toolDrafts.textStyle.pattern) + '</textarea>' +
+                  '<label class="aiw-regex-label" for="' + idOf('ts-pattern') + '">正则表达式</label>' +
+                  '<textarea id="' + idOf('ts-pattern') + '" data-re="ts-pattern" class="aiw-field-textarea aiw-mono-ta" rows="2" placeholder="生成后自动填充">' + escapeHtml(toolDrafts.textStyle.pattern) + '</textarea>' +
                 '</div>' +
                 '<div>' +
-                  '<label class="aiw-regex-label" for="' + idOf('ts-flags') + '">Flags</label>' +
-                  '<input type="text" id="' + idOf('ts-flags') + '" data-re="ts-flags" class="aiw-field-input aiw-mono-ta" value="' + escapeHtml(toolDrafts.textStyle.flags) + '" placeholder="g">' +
+                  '<label class="aiw-regex-label" for="' + idOf('ts-flags') + '">修饰符</label>' +
+                  '<input type="text" id="' + idOf('ts-flags') + '" data-re="ts-flags" class="aiw-field-input aiw-mono-ta" value="' + escapeHtml(toolDrafts.textStyle.flags) + '" placeholder="g" style="text-align:center;">' +
                 '</div>' +
               '</div>' +
 
@@ -11795,89 +11813,88 @@
               '</div>' +
 
               '<div>' +
-                '<label class="aiw-regex-label" for="' + idOf('ts-replacement') + '">替换字符串 (Replacement)</label>' +
-                '<textarea id="' + idOf('ts-replacement') + '" data-re="ts-replacement" class="aiw-field-textarea aiw-mono-ta" rows="4" placeholder="替换模板（支持 $& 引用原文本）">' + escapeHtml(toolDrafts.textStyle.replacement) + '</textarea>' +
+                '<label class="aiw-regex-label" for="' + idOf('ts-replacement') + '">替换字符串</label>' +
+                '<textarea id="' + idOf('ts-replacement') + '" data-re="ts-replacement" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="替换模板（支持 $& 引用原文本）">' + escapeHtml(toolDrafts.textStyle.replacement) + '</textarea>' +
               '</div>' +
             '</div>' +
 
-            // Filter section (Phase 6.5)
-            '<div data-re="filter-section" class="aiw-regex-section-card" style="' + (currentCategory === 'filter' ? '' : 'display:none;') + '">' +
+            // Filter section
+            '<div data-re="filter-section" class="aiw-regex-tool-group" style="display:flex;flex-direction:column;gap:12px;"' + (currentCategory === 'filter' ? '' : ' hidden') + '>' +
               '<div>' +
-                '<label class="aiw-regex-label" for="' + idOf('filter-type') + '">过滤类型 (Filter Type)</label>' +
+                '<label class="aiw-regex-label" for="' + idOf('filter-type') + '">过滤类型</label>' +
                 '<select id="' + idOf('filter-type') + '" data-re="filter-type" class="aiw-field-input">' +
-                  '<option value="literal"' + (toolDrafts.filter.filterType === 'literal' ? ' selected' : '') + '>固定文本 / 多关键词过滤</option>' +
-                  '<option value="symbol"' + (toolDrafts.filter.filterType === 'symbol' ? ' selected' : '') + '>符号起止区间过滤</option>' +
-                  '<option value="xml"' + (toolDrafts.filter.filterType === 'xml' ? ' selected' : '') + '>XML / 自定义标签块过滤</option>' +
+                  '<option value="literal"' + (toolDrafts.filter.filterType === 'literal' ? ' selected' : '') + '>固定文本 / 多关键词</option>' +
+                  '<option value="symbol"' + (toolDrafts.filter.filterType === 'symbol' ? ' selected' : '') + '>符号起止区间</option>' +
+                  '<option value="xml"' + (toolDrafts.filter.filterType === 'xml' ? ' selected' : '') + '>XML 标签块</option>' +
                 '</select>' +
               '</div>' +
 
-              '<div data-re="filter-panel-literal" style="' + (toolDrafts.filter.filterType === 'literal' ? 'display:flex;' : 'display:none;') + 'flex-direction:column;gap:8px;background:var(--aiw-card);padding:10px;border-radius:10px;border:1px solid var(--aiw-border);">' +
+              '<div data-re="filter-panel-literal" style="' + (toolDrafts.filter.filterType === 'literal' ? 'display:flex;' : 'display:none;') + 'flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--aiw-surface, #f9fafb);">' +
                 '<div>' +
-                  '<label class="aiw-regex-label" style="font-size:11.5px;">过滤关键词（每行一个） <span style="color:#ef4444;">*</span></label>' +
-                  '<textarea data-re="filter-keywords" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="例如：\n[系统提示]\n免责声明">' + escapeHtml(toolDrafts.filter.keywords) + '</textarea>' +
+                  '<label class="aiw-regex-label" style="font-size:12px;">过滤关键词（每行一个） <span style="color:#ef4444;">*</span></label>' +
+                  '<textarea data-re="filter-keywords" class="aiw-field-textarea aiw-mono-ta" rows="2" placeholder="例如：\n[系统提示]\n免责声明">' + escapeHtml(toolDrafts.filter.keywords) + '</textarea>' +
                 '</div>' +
-                '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">' +
+                '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;">' +
                   '<input type="checkbox" data-re="filter-casesensitive"' + (toolDrafts.filter.caseSensitive ? ' checked' : '') + '>' +
                   '<span>区分大小写</span>' +
                 '</label>' +
               '</div>' +
 
-              '<div data-re="filter-panel-symbol" style="' + (toolDrafts.filter.filterType === 'symbol' ? 'display:flex;' : 'display:none;') + 'flex-direction:column;gap:8px;background:var(--aiw-card);padding:10px;border-radius:10px;border:1px solid var(--aiw-border);">' +
+              '<div data-re="filter-panel-symbol" style="' + (toolDrafts.filter.filterType === 'symbol' ? 'display:flex;' : 'display:none;') + 'flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--aiw-surface, #f9fafb);">' +
                 '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
                   renderSymbolPresetsHtml(FILTER_SYMBOL_PRESETS, 'data-filter-preset') +
                 '</div>' +
                 '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-                  '<div><label class="aiw-regex-label" style="font-size:11.5px;">开始标记 <span style="color:#ef4444;">*</span></label><input type="text" data-re="filter-start" class="aiw-field-input" value="' + escapeHtml(toolDrafts.filter.startSymbol || '[隐藏]') + '"></div>' +
-                  '<div><label class="aiw-regex-label" style="font-size:11.5px;">结束标记 <span style="color:#ef4444;">*</span></label><input type="text" data-re="filter-end" class="aiw-field-input" value="' + escapeHtml(toolDrafts.filter.endSymbol || '[/隐藏]') + '"></div>' +
+                  '<div><label class="aiw-regex-label" style="font-size:12px;">开始标记 <span style="color:#ef4444;">*</span></label><input type="text" data-re="filter-start" class="aiw-field-input" value="' + escapeHtml(toolDrafts.filter.startSymbol || '[隐藏]') + '"></div>' +
+                  '<div><label class="aiw-regex-label" style="font-size:12px;">结束标记 <span style="color:#ef4444;">*</span></label><input type="text" data-re="filter-end" class="aiw-field-input" value="' + escapeHtml(toolDrafts.filter.endSymbol || '[/隐藏]') + '"></div>' +
                 '</div>' +
-                '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">' +
+                '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;">' +
                   '<input type="checkbox" data-re="filter-multiline"' + (toolDrafts.filter.allowMultiline ? ' checked' : '') + '>' +
                   '<span>允许跨行过滤</span>' +
                 '</label>' +
               '</div>' +
 
-              '<div data-re="filter-panel-xml" style="' + (toolDrafts.filter.filterType === 'xml' ? 'display:flex;' : 'display:none;') + 'flex-direction:column;gap:8px;background:var(--aiw-card);padding:10px;border-radius:10px;border:1px solid var(--aiw-border);">' +
+              '<div data-re="filter-panel-xml" style="' + (toolDrafts.filter.filterType === 'xml' ? 'display:flex;' : 'display:none;') + 'flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--aiw-surface, #f9fafb);">' +
                 '<div>' +
-                  '<label class="aiw-regex-label" style="font-size:11.5px;">目标 XML 标签名称 <span style="color:#ef4444;">*</span></label>' +
+                  '<label class="aiw-regex-label" style="font-size:12px;">XML 标签名称 <span style="color:#ef4444;">*</span></label>' +
                   '<input type="text" data-re="filter-tagname" class="aiw-field-input aiw-mono-ta" value="' + escapeHtml(toolDrafts.filter.tagName || 'thoughts') + '" placeholder="例如：thoughts 或 thinking">' +
                 '</div>' +
                 '<div class="aiw-regex-hint">将匹配完整 &lt;tag&gt;...&lt;/tag&gt; 区块并移除。</div>' +
               '</div>' +
 
-              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm aiw-st-btn-block" data-re="filter-generate-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> 自动生成过滤表达式</button>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm aiw-st-btn-block" data-re="filter-generate-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> 生成过滤表达式</button>' +
 
-              '<div style="display:grid;grid-template-columns:1fr 90px;gap:10px;">' +
+              '<div style="display:grid;grid-template-columns:1fr 76px;gap:8px;">' +
                 '<div>' +
-                  '<label class="aiw-regex-label" for="' + idOf('filter-pattern') + '">正则表达式主体 (Pattern)</label>' +
-                  '<textarea id="' + idOf('filter-pattern') + '" data-re="filter-pattern" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="点击「自动生成过滤表达式」后填充">' + escapeHtml(toolDrafts.filter.pattern) + '</textarea>' +
+                  '<label class="aiw-regex-label" for="' + idOf('filter-pattern') + '">正则表达式</label>' +
+                  '<textarea id="' + idOf('filter-pattern') + '" data-re="filter-pattern" class="aiw-field-textarea aiw-mono-ta" rows="2" placeholder="生成后自动填充">' + escapeHtml(toolDrafts.filter.pattern) + '</textarea>' +
                 '</div>' +
                 '<div>' +
-                  '<label class="aiw-regex-label" for="' + idOf('filter-flags') + '">Flags</label>' +
-                  '<input type="text" id="' + idOf('filter-flags') + '" data-re="filter-flags" class="aiw-field-input aiw-mono-ta" value="' + escapeHtml(toolDrafts.filter.flags) + '" placeholder="g">' +
+                  '<label class="aiw-regex-label" for="' + idOf('filter-flags') + '">修饰符</label>' +
+                  '<input type="text" id="' + idOf('filter-flags') + '" data-re="filter-flags" class="aiw-field-input aiw-mono-ta" value="' + escapeHtml(toolDrafts.filter.flags) + '" placeholder="g" style="text-align:center;">' +
                 '</div>' +
               '</div>' +
 
               '<div data-re="filter-overwrite-bar" class="aiw-regex-warn-banner" style="display:none;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
-                '<span>保留了你手动填写的替换字符串。过滤规则通常需置为空字符串以删除内容。</span>' +
-                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="filter-apply-rep-btn">置为空字符串</button>' +
+                '<span>保留了你手动填写的替换字符串。过滤规则通常需置为空以删除内容。</span>' +
+                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="filter-apply-rep-btn">置为空</button>' +
               '</div>' +
 
               '<div>' +
-                '<label class="aiw-regex-label" for="' + idOf('filter-replacement') + '">替换字符串 (Replacement)</label>' +
-                '<textarea id="' + idOf('filter-replacement') + '" data-re="filter-replacement" class="aiw-field-textarea aiw-mono-ta" rows="3" placeholder="留空即表示删除匹配到的内容">' + escapeHtml(toolDrafts.filter.replacement) + '</textarea>' +
-                '<div class="aiw-regex-hint" style="margin-top:4px;">语义说明：替换字符串为空字符串时，表示完全删除匹配到的内容。</div>' +
+                '<label class="aiw-regex-label" for="' + idOf('filter-replacement') + '">替换字符串</label>' +
+                '<textarea id="' + idOf('filter-replacement') + '" data-re="filter-replacement" class="aiw-field-textarea aiw-mono-ta" rows="2" placeholder="留空表示删除匹配到的内容">' + escapeHtml(toolDrafts.filter.replacement) + '</textarea>' +
               '</div>' +
             '</div>' +
           '</div>' +
 
-          // Shared Capture Variable Panel (Phase 7)
-          '<div class="aiw-regex-capture-collapse" data-re="capture-panel">' +
-            '<button type="button" class="aiw-regex-capture-toggle" data-re="capture-toggle">' +
-              '<span><i class="fa-solid fa-brackets-curly" style="margin-right:6px;color:var(--aiw-pink-deep);"></i>捕获变量与快捷插入 <span data-re="capture-count-badge" style="color:var(--aiw-hint);font-weight:500;"></span></span>' +
-              '<i class="fa-solid fa-chevron-down" data-re="capture-chevron"></i>' +
+          // Shared Capture Variable Panel (Collapsed by default)
+          '<div class="aiw-regex-capture-collapse" data-re="capture-panel" style="background:transparent;border:none;border-top:1px solid var(--aiw-border,rgba(0,0,0,0.08));border-radius:0;">' +
+            '<button type="button" class="aiw-regex-capture-toggle" data-re="capture-toggle" style="padding:10px 2px;background:transparent;">' +
+              '<span><i class="fa-solid fa-code" style="margin-right:6px;color:var(--aiw-pink-deep);font-size:12px;"></i>捕获变量与快捷插入 <span data-re="capture-count-badge" style="color:var(--aiw-hint);font-weight:500;"></span></span>' +
+              '<i class="fa-solid fa-chevron-down" data-re="capture-chevron" style="font-size:12px;color:var(--aiw-hint);"></i>' +
             '</button>' +
-            '<div class="aiw-regex-capture-body" data-re="capture-body">' +
-              '<div class="aiw-regex-hint">点击下方变量芯片，将插入到当前替换字符串的光标位置：</div>' +
+            '<div class="aiw-regex-capture-body" data-re="capture-body" hidden style="padding:6px 0 4px;">' +
+              '<div class="aiw-regex-hint">点击下方变量芯片插入到替换字符串光标位置：</div>' +
               '<div class="aiw-regex-var-chips" data-re="capture-builtin-chips"></div>' +
               '<div class="aiw-regex-var-chips" data-re="capture-group-chips"></div>' +
               '<div data-re="capture-meta-status" class="aiw-regex-hint"></div>' +
@@ -11885,118 +11902,139 @@
             '</div>' +
           '</div>' +
 
-          '<div style="display:flex;align-items:center;gap:22px;padding-top:6px;border-top:1px solid var(--aiw-border);">' +
-            '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;">' +
-              '<input type="checkbox" data-re="ed-enabled"' + (toolCommon.enabled ? ' checked' : '') + '>' +
-              '<span>启用此规则</span>' +
+          // Enable & Visibility Switches
+          '<div class="aiw-regex-switch-list">' +
+            '<label class="aiw-regex-switch-row">' +
+              '<div>' +
+                '<div class="aiw-regex-switch-title">启用规则</div>' +
+                '<div class="aiw-regex-switch-sub">执行时应用此规则</div>' +
+              '</div>' +
+              '<span class="aiw-switch" style="margin:0;">' +
+                '<input type="checkbox" data-re="ed-enabled"' + (toolCommon.enabled ? ' checked' : '') + '>' +
+                '<span class="aiw-switch-track"></span>' +
+              '</span>' +
             '</label>' +
-            '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;">' +
-              '<input type="checkbox" data-re="ed-visible"' + (toolCommon.userVisible ? ' checked' : '') + '>' +
-              '<span>用户可见</span>' +
+            '<label class="aiw-regex-switch-row">' +
+              '<div>' +
+                '<div class="aiw-regex-switch-title">用户可见</div>' +
+                '<div class="aiw-regex-switch-sub">向用户开放规则设置</div>' +
+              '</div>' +
+              '<span class="aiw-switch" style="margin:0;">' +
+                '<input type="checkbox" data-re="ed-visible"' + (toolCommon.userVisible ? ' checked' : '') + '>' +
+                '<span class="aiw-switch-track"></span>' +
+              '</span>' +
             '</label>' +
           '</div>' +
         '</div>' +
 
-        // Right Column: Test Panel (Phase 8.2)
-        '<div class="aiw-regex-col">' +
-          '<div class="aiw-regex-test-panel" data-re="test-panel">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
-              '<div style="font-size:14px;font-weight:600;color:var(--aiw-text);"><i class="fa-solid fa-flask" style="margin-right:6px;color:var(--aiw-pink-deep);"></i>正则测试面板</div>' +
-              '<span data-re="test-syntax-badge" style="font-size:11.5px;color:var(--aiw-hint);">待校验</span>' +
+        // ===== Tab 2: 正则测试 =====
+        '<div class="aiw-regex-tab-pane" data-re-pane="test" role="tabpanel" hidden>' +
+          '<div class="aiw-regex-test-panel" data-re="test-panel" style="border:none;padding:0;background:transparent;">' +
+            '<div class="aiw-regex-label-row" style="margin-bottom:0;">' +
+              '<span class="aiw-regex-label" style="margin-bottom:0;">当前表达式</span>' +
+              '<span data-re="test-syntax-badge" style="font-size:12px;color:var(--aiw-hint);">待校验</span>' +
             '</div>' +
-
-            '<div data-re="test-expr-preview" class="aiw-regex-code-box" style="max-height:64px;font-size:11.5px;"></div>' +
+            '<div data-re="test-expr-preview" class="aiw-regex-expr-preview"></div>' +
 
             '<div>' +
-              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;">' +
+              '<div class="aiw-regex-label-row">' +
                 '<label class="aiw-regex-label" style="margin-bottom:0;" for="' + idOf('test-input') + '">测试输入文本</label>' +
                 '<div style="display:flex;align-items:center;gap:8px;">' +
                   '<span data-re="test-len-counter" class="aiw-regex-hint">0 / 102400</span>' +
-                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="test-clear-btn" style="padding:3px 8px;font-size:11px;">清空输入</button>' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="test-clear-btn" style="padding:3px 8px;font-size:11.5px;">清空</button>' +
                 '</div>' +
               '</div>' +
-              '<textarea id="' + idOf('test-input') + '" data-re="test-input" class="aiw-field-textarea aiw-mono-ta" rows="5" placeholder="在此输入用于测试匹配的原始文本（不会对聊天记录产生任何影响）..."></textarea>' +
+              '<textarea id="' + idOf('test-input') + '" data-re="test-input" class="aiw-field-textarea aiw-mono-ta" rows="5" placeholder="输入用于测试匹配的文本（不影响聊天记录）..."></textarea>' +
             '</div>' +
 
-            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-re="test-run-btn"><i class="fa-solid fa-play"></i> 运行测试</button>' +
-              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="test-cancel-btn" style="display:none;">取消测试</button>' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-re="test-run-btn" style="min-height:40px;padding:0 16px;"><i class="fa-solid fa-play"></i> 运行测试</button>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="test-cancel-btn" style="display:none;min-height:40px;">取消测试</button>' +
             '</div>' +
 
             '<div data-re="test-status-box" class="aiw-regex-test-status is-idle">输入测试文本后点击「运行测试」，将在独立 Worker 中安全执行。</div>' +
-            '<div data-re="test-stale-banner" class="aiw-regex-warn-banner" style="display:none;">规则表达式、替换模板或测试文本已修改，下方仍显示上一次测试结果，请点击「运行测试」刷新。</div>' +
+            '<div data-re="test-stale-banner" class="aiw-regex-warn-banner" style="display:none;">内容已修改，请重新运行测试刷新结果。</div>' +
 
-            '<div>' +
-              '<label class="aiw-regex-label">匹配高亮视图</label>' +
-              '<div data-re="test-highlight-box" class="aiw-regex-code-box" style="min-height:48px;color:var(--aiw-hint);">暂无匹配高亮</div>' +
-            '</div>' +
-
-            '<div class="aiw-regex-capture-collapse">' +
-              '<button type="button" class="aiw-regex-capture-toggle" data-re="test-matches-toggle">' +
-                '<span>匹配项与捕获值详情 <span data-re="test-matches-count" style="color:var(--aiw-hint);font-weight:500;">(0)</span></span>' +
-                '<i class="fa-solid fa-chevron-right" data-re="test-matches-chevron"></i>' +
-              '</button>' +
-              '<div class="aiw-regex-capture-body" data-re="test-matches-body" style="display:none;max-height:200px;overflow-y:auto;"></div>' +
-            '</div>' +
-
-            '<div>' +
-              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;">' +
-                '<label class="aiw-regex-label" style="margin-bottom:0;">替换输出结果</label>' +
-                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="test-copy-btn" style="padding:3px 8px;font-size:11px;"><i class="fa-regular fa-copy"></i> 复制结果</button>' +
-              '</div>' +
-              '<div data-re="test-output-box" class="aiw-regex-code-box" style="min-height:52px;color:var(--aiw-hint);">尚未运行测试</div>' +
-            '</div>' +
-
-            '<div class="aiw-regex-preview-panel" data-re="preview-panel">' +
-              '<div class="aiw-regex-preview-head">' +
-                '<div style="font-size:13.5px;font-weight:600;color:var(--aiw-text);"><i class="fa-solid fa-eye" style="margin-right:6px;color:var(--aiw-pink-deep);"></i>效果预览</div>' +
-                '<span data-re="preview-status-label" class="aiw-regex-preview-status is-idle">尚未测试</span>' +
+            '<div class="aiw-regex-test-results" data-re="test-results-wrap">' +
+              '<div>' +
+                '<label class="aiw-regex-label">匹配高亮</label>' +
+                '<div data-re="test-highlight-box" class="aiw-regex-code-box" style="min-height:44px;color:var(--aiw-hint);">暂无匹配高亮</div>' +
               '</div>' +
 
-              '<div class="aiw-regex-preview-toolbar">' +
-                '<div class="aiw-regex-seg" role="group" aria-label="预览模式">' +
-                  '<button type="button" class="aiw-regex-seg-btn' + (previewState.mode === 'html' ? ' is-active' : '') + '" data-preview-mode="html">HTML 预览</button>' +
-                  '<button type="button" class="aiw-regex-seg-btn' + (previewState.mode === 'text' ? ' is-active' : '') + '" data-preview-mode="text">纯文本预览</button>' +
+              '<div class="aiw-regex-capture-collapse">' +
+                '<button type="button" class="aiw-regex-capture-toggle" data-re="test-matches-toggle">' +
+                  '<span>匹配项与捕获值 <span data-re="test-matches-count" style="color:var(--aiw-hint);font-weight:500;">(0)</span></span>' +
+                  '<i class="fa-solid fa-chevron-right" data-re="test-matches-chevron"></i>' +
+                '</button>' +
+                '<div class="aiw-regex-capture-body" data-re="test-matches-body" style="display:none;max-height:190px;overflow-y:auto;"></div>' +
+              '</div>' +
+
+              '<div>' +
+                '<div class="aiw-regex-label-row">' +
+                  '<label class="aiw-regex-label" style="margin-bottom:0;">替换输出</label>' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="test-copy-btn" style="padding:3px 8px;font-size:11.5px;"><i class="fa-regular fa-copy"></i> 复制结果</button>' +
                 '</div>' +
-                '<div class="aiw-regex-seg" role="group" aria-label="预览主题">' +
-                  '<button type="button" class="aiw-regex-seg-btn is-active" data-preview-theme="follow">跟随应用</button>' +
-                  '<button type="button" class="aiw-regex-seg-btn" data-preview-theme="light">浅色</button>' +
-                  '<button type="button" class="aiw-regex-seg-btn" data-preview-theme="dark">深色</button>' +
-                '</div>' +
+                '<div data-re="test-output-box" class="aiw-regex-code-box" style="min-height:44px;color:var(--aiw-hint);">尚未运行测试</div>' +
               '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
 
-              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
-                '<label class="aiw-regex-chk-inline" data-re="preview-global-css-wrap" title="仅控制当前预览是否叠加当前业务的全局 CSS，不修改已保存的全局 CSS 开关配置">' +
-                  '<input type="checkbox" data-re="preview-apply-global-css"' + (previewState.applyGlobalCss ? ' checked' : '') + '>' +
-                  '<span>应用全局 CSS</span>' +
-                '</label>' +
-                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="preview-refresh-btn" style="padding:4px 9px;font-size:11.5px;"><i class="fa-solid fa-rotate-right"></i> 刷新预览</button>' +
-                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="preview-clear-btn" style="padding:4px 9px;font-size:11.5px;"><i class="fa-regular fa-trash-can"></i> 清空预览</button>' +
-                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="preview-expand-btn" style="padding:4px 9px;font-size:11.5px;margin-left:auto;">展开预览</button>' +
+        // ===== Tab 3: 效果预览 =====
+        '<div class="aiw-regex-tab-pane" data-re-pane="preview" role="tabpanel" hidden>' +
+          '<div class="aiw-regex-preview-panel" data-re="preview-panel" style="border:none;padding:0;background:transparent;">' +
+            '<div class="aiw-regex-preview-head">' +
+              '<div style="font-size:14px;font-weight:600;color:var(--aiw-text);">渲染效果</div>' +
+              '<span data-re="preview-status-label" class="aiw-regex-preview-status is-idle">尚未测试</span>' +
+            '</div>' +
+
+            '<div class="aiw-regex-preview-toolbar">' +
+              '<div class="aiw-regex-seg" role="group" aria-label="预览模式">' +
+                '<button type="button" class="aiw-regex-seg-btn' + (previewState.mode === 'html' ? ' is-active' : '') + '" data-preview-mode="html">HTML</button>' +
+                '<button type="button" class="aiw-regex-seg-btn' + (previewState.mode === 'text' ? ' is-active' : '') + '" data-preview-mode="text">纯文本</button>' +
               '</div>' +
-
-              '<div data-re="preview-stale-banner" class="aiw-regex-warn-banner" style="display:none;">制作内容已修改，请重新测试以更新预览。</div>' +
-              '<div data-re="preview-partial-hint" class="aiw-regex-info-banner" style="display:none;"></div>' +
-              '<div data-re="preview-warnings" style="display:none;flex-direction:column;gap:4px;"></div>' +
-
-              '<div data-re="preview-host" class="aiw-regex-preview-host">' +
-                '<div class="aiw-regex-preview-empty">暂无可预览的测试结果，请先在上方点击「运行测试」。</div>' +
+              '<div class="aiw-regex-seg" role="group" aria-label="预览主题">' +
+                '<button type="button" class="aiw-regex-seg-btn is-active" data-preview-theme="follow">跟随应用</button>' +
+                '<button type="button" class="aiw-regex-seg-btn" data-preview-theme="light">浅色</button>' +
+                '<button type="button" class="aiw-regex-seg-btn" data-preview-theme="dark">深色</button>' +
               '</div>' +
+            '</div>' +
 
-              '<div class="aiw-regex-hint" data-re="preview-safety-note">' +
-                '安全隔离：HTML 预览运行在禁脚本、禁外链、禁跳转的独立沙箱中，不执行用户 JavaScript、不加载外部图片/字体；顶层普通文本保留换行，组件标签内部按标准 HTML 布局排版。' +
-              '</div>' +
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+              '<label class="aiw-regex-chk-inline" data-re="preview-global-css-wrap" title="仅控制当前预览是否叠加当前业务的全局 CSS">' +
+                '<input type="checkbox" data-re="preview-apply-global-css"' + (previewState.applyGlobalCss ? ' checked' : '') + '>' +
+                '<span>应用全局 CSS</span>' +
+              '</label>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="preview-refresh-btn" style="padding:4px 9px;font-size:12px;"><i class="fa-solid fa-rotate-right"></i> 刷新</button>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="preview-clear-btn" style="padding:4px 9px;font-size:12px;"><i class="fa-regular fa-trash-can"></i> 清空</button>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="preview-expand-btn" style="padding:4px 9px;font-size:12px;margin-left:auto;">展开预览</button>' +
+            '</div>' +
+
+            '<div data-re="preview-stale-banner" class="aiw-regex-warn-banner" style="display:none;">规则内容已修改，请重新运行测试以更新预览。</div>' +
+            '<div data-re="preview-partial-hint" class="aiw-regex-info-banner" style="display:none;"></div>' +
+            '<div data-re="preview-warnings" style="display:none;flex-direction:column;gap:4px;"></div>' +
+
+            '<div data-re="preview-host" class="aiw-regex-preview-host" style="min-height:220px;">' +
+              '<div class="aiw-regex-preview-empty">暂无可预览的测试结果，请先在「正则测试」页签运行测试。</div>' +
+            '</div>' +
+
+            '<div class="aiw-regex-hint" data-re="preview-safety-note">' +
+              '安全隔离：HTML 预览运行在禁脚本、禁外链、禁跳转的独立沙箱中，不执行用户 JavaScript、不加载外部图片/字体。' +
             '</div>' +
           '</div>' +
         '</div>' +
       '</div>';
 
     var footerHtml =
-      '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="ed-cancel">取消</button>' +
-      '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-re="ed-save">保存</button>';
+      '<div class="aiw-regex-editor-foot-inner">' +
+        '<button type="button" class="aiw-regex-foot-ghost" data-re="ed-cancel">取消</button>' +
+        '<button type="button" class="aiw-regex-foot-link" data-re="ed-go-test">去测试</button>' +
+        '<button type="button" class="aiw-regex-foot-primary" data-re="ed-save">保存规则</button>' +
+      '</div>';
 
     var modal = openRegexSharedModal({
       title: modalTitle,
+      subHeaderHtml: subHeaderHtml,
       bodyHtml: bodyHtml,
       footerHtml: footerHtml,
       extraModalClass: 'aiw-regex-editor-modal',
@@ -12017,6 +12055,55 @@
     var qAll = function(sel) {
       return modal.querySelectorAll(sel);
     };
+
+    var setEditorTab = function(nextTab) {
+      activeTab = (nextTab === 'test' || nextTab === 'preview') ? nextTab : 'config';
+      qAll('[data-re-tab]').forEach(function(btn) {
+        var isAct = btn.getAttribute('data-re-tab') === activeTab;
+        btn.classList.toggle('is-active', isAct);
+        btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      });
+      qAll('[data-re-pane]').forEach(function(pane) {
+        var isAct = pane.getAttribute('data-re-pane') === activeTab;
+        pane.classList.toggle('is-active', isAct);
+        pane.hidden = !isAct;
+      });
+      var bodyScroll = modal.querySelector('.aiw-regex-modal-body');
+      if (bodyScroll) bodyScroll.scrollTop = 0;
+      if (activeTab === 'test') {
+        refreshDynamicInspectorAndTestHeader();
+      } else if (activeTab === 'preview') {
+        renderEffectPreviewNow();
+      }
+    };
+
+    qAll('[data-re-tab]').forEach(function(btn) {
+      btn.onclick = function() {
+        gatherCurrentValues();
+        setEditorTab(btn.getAttribute('data-re-tab'));
+      };
+    });
+
+    var goTestBtn = q('ed-go-test');
+    if (goTestBtn) {
+      goTestBtn.onclick = function() {
+        gatherCurrentValues();
+        setEditorTab('test');
+      };
+    }
+
+    var noteToggleBtn = q('note-toggle');
+    var noteWrap = q('note-wrap');
+    var noteToggleIcon = q('note-toggle-icon');
+    var noteToggleText = q('note-toggle-text');
+    if (noteToggleBtn && noteWrap) {
+      noteToggleBtn.onclick = function() {
+        var willShow = noteWrap.hidden;
+        noteWrap.hidden = !willShow;
+        if (noteToggleIcon) noteToggleIcon.className = 'fa-solid ' + (willShow ? 'fa-minus' : 'fa-plus');
+        if (noteToggleText) noteToggleText.textContent = willShow ? '收起备注' : '添加备注';
+      };
+    }
 
     var rootEl = q('root');
 
@@ -12295,11 +12382,16 @@
 
       if (feedbackBox) {
         if (!pat) {
-          feedbackBox.style.display = 'block';
-          feedbackBox.style.background = 'rgba(234,179,8,0.12)';
-          feedbackBox.style.color = '#b45309';
-          feedbackBox.textContent = '提示：正则表达式不能为空';
-          if (saveBtn) { saveBtn.disabled = true; saveBtn.style.opacity = '0.5'; }
+          if (hasAttemptedValidate) {
+            feedbackBox.style.display = 'block';
+            feedbackBox.style.background = 'rgba(234,179,8,0.12)';
+            feedbackBox.style.color = '#b45309';
+            feedbackBox.textContent = '提示：正则表达式不能为空';
+          } else {
+            feedbackBox.style.display = 'none';
+            feedbackBox.textContent = '';
+          }
+          if (saveBtn) { saveBtn.disabled = false; saveBtn.style.opacity = '1'; }
         } else if (res.valid) {
           feedbackBox.style.display = 'block';
           feedbackBox.style.background = 'rgba(16,185,129,0.12)';
@@ -12937,8 +13029,17 @@
         };
       }
 
+      var syncFlagBtnClasses = function() {
+        if (!flgCont) return;
+        flgCont.querySelectorAll('[data-reg-flag-chk]').forEach(function(chk) {
+          var lbl = chk.closest && chk.closest('.aiw-regex-flag-btn');
+          if (lbl) lbl.classList.toggle('is-active', !!chk.checked);
+        });
+      };
+
       if (patInp) {
         patInp.oninput = function() {
+          hasAttemptedValidate = true;
           refreshDynamicInspectorAndTestHeader();
           markTestStaleIfNeeded();
         };
@@ -12952,6 +13053,7 @@
               var fid = chk.getAttribute('data-reg-flag-chk');
               chk.checked = val.indexOf(fid) !== -1;
             });
+            syncFlagBtnClasses();
           }
           refreshDynamicInspectorAndTestHeader();
           markTestStaleIfNeeded();
@@ -12965,6 +13067,7 @@
             flgCont.querySelectorAll('[data-reg-flag-chk]').forEach(function(c) {
               if (c.checked) activeFlags.push(c.getAttribute('data-reg-flag-chk'));
             });
+            syncFlagBtnClasses();
             if (flgInp) flgInp.value = activeFlags.join('');
             refreshDynamicInspectorAndTestHeader();
             markTestStaleIfNeeded();
@@ -13317,10 +13420,16 @@
       var tsSec = q('textstyle-section');
       var filterSec = q('filter-section');
 
-      if (compSec) compSec.style.display = currentCategory === 'component' ? 'flex' : 'none';
-      if (symSec) symSec.style.display = currentCategory === 'symbol' ? 'flex' : 'none';
-      if (tsSec) tsSec.style.display = currentCategory === 'textStyle' ? 'flex' : 'none';
-      if (filterSec) filterSec.style.display = currentCategory === 'filter' ? 'flex' : 'none';
+      if (compSec) { compSec.hidden = currentCategory !== 'component'; compSec.style.display = currentCategory === 'component' ? 'flex' : 'none'; }
+      if (symSec) { symSec.hidden = currentCategory !== 'symbol'; symSec.style.display = currentCategory === 'symbol' ? 'flex' : 'none'; }
+      if (tsSec) { tsSec.hidden = currentCategory !== 'textStyle'; tsSec.style.display = currentCategory === 'textStyle' ? 'flex' : 'none'; }
+      if (filterSec) { filterSec.hidden = currentCategory !== 'filter'; filterSec.style.display = currentCategory === 'filter' ? 'flex' : 'none'; }
+
+      qAll('[data-re-cat-btn]').forEach(function(btn) {
+        var isAct = btn.getAttribute('data-re-cat-btn') === currentCategory;
+        btn.classList.toggle('is-active', isAct);
+        btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+      });
 
       if (currentCategory === 'component') {
         var tdComp = toolDrafts.component[currentComponentType] || toolDrafts.component.static;
@@ -13334,7 +13443,7 @@
         if (cpInp) cpInp.value = tdComp.pattern;
         if (cfInp) cfInp.value = tdComp.flags;
         if (crInp) crInp.value = tdComp.replacement;
-        if (cCapWrap) cCapWrap.style.display = currentComponentType === 'dynamic' ? 'block' : 'none';
+        if (cCapWrap) { cCapWrap.hidden = currentComponentType !== 'dynamic'; cCapWrap.style.display = currentComponentType === 'dynamic' ? 'block' : 'none'; }
       } else if (currentCategory === 'symbol') {
         var tdSym = toolDrafts.symbol;
         var sInp = q('sym-start');
@@ -13414,9 +13523,14 @@
       modeSelect.onchange = function() {
         gatherCurrentValues();
         currentMode = modeSelect.value === 'tool' ? 'tool' : 'general';
-        if (catWrap) catWrap.style.display = currentMode === 'tool' ? 'block' : 'none';
-        if (genSection) genSection.style.display = currentMode === 'general' ? 'flex' : 'none';
-        if (toolSection) toolSection.style.display = currentMode === 'tool' ? 'flex' : 'none';
+        qAll('[data-re-mode-btn]').forEach(function(btn) {
+          var isAct = btn.getAttribute('data-re-mode-btn') === currentMode;
+          btn.classList.toggle('is-active', isAct);
+          btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+        });
+        if (catWrap) { catWrap.hidden = currentMode !== 'tool'; catWrap.style.display = currentMode === 'tool' ? 'block' : 'none'; }
+        if (genSection) { genSection.hidden = currentMode !== 'general'; genSection.style.display = currentMode === 'general' ? 'flex' : 'none'; }
+        if (toolSection) { toolSection.hidden = currentMode !== 'tool'; toolSection.style.display = currentMode === 'tool' ? 'flex' : 'none'; }
 
         if (currentMode === 'general') {
           var pInp = q('general-pattern');
@@ -13432,6 +13546,8 @@
             flgCont.querySelectorAll('[data-reg-flag-chk]').forEach(function(chk) {
               var fid = chk.getAttribute('data-reg-flag-chk');
               chk.checked = (generalDraft.flags || 'g').indexOf(fid) !== -1;
+              var lbl = chk.closest && chk.closest('.aiw-regex-flag-btn');
+              if (lbl) lbl.classList.toggle('is-active', !!chk.checked);
             });
           }
         } else {
@@ -13445,6 +13561,26 @@
         refreshDynamicInspectorAndTestHeader();
       };
     }
+
+    qAll('[data-re-mode-btn]').forEach(function(btn) {
+      btn.onclick = function() {
+        var nextMode = btn.getAttribute('data-re-mode-btn') === 'tool' ? 'tool' : 'general';
+        if (modeSelect) {
+          modeSelect.value = nextMode;
+          if (typeof modeSelect.onchange === 'function') modeSelect.onchange();
+        }
+      };
+    });
+
+    qAll('[data-re-cat-btn]').forEach(function(btn) {
+      btn.onclick = function() {
+        var nextCat = btn.getAttribute('data-re-cat-btn');
+        if (catSelect && nextCat) {
+          catSelect.value = nextCat;
+          if (typeof catSelect.onchange === 'function') catSelect.onchange();
+        }
+      };
+    });
 
     wireGeneralInputs();
     refreshDynamicInspectorAndTestHeader();
@@ -13461,7 +13597,9 @@
     var saveBtnEl = q('ed-save');
     if (saveBtnEl) {
       saveBtnEl.onclick = async function() {
+        hasAttemptedValidate = true;
         gatherCurrentValues();
+        updateGeneralValidationAndPreview();
 
         var nameVal = (currentMode === 'general' ? generalDraft.name : toolCommon.name).trim();
         if (!nameVal) {
@@ -15044,6 +15182,7 @@
       loading: true,
       error: null,
       expanded: {},
+      openMenuId: null,
       actionBusy: {},
       exportAllBusy: false,
       batchExportBusy: false,
@@ -15162,74 +15301,95 @@
       var disableTopSecondary = state.selectionMode || state.exportAllBusy || isBatchBusy;
 
       var gcss = state.globalCss || { enabled: false, hasCss: false, cssLength: 0 };
-      var globalCssCardHtml =
-        '<button type="button" class="aiw-st-card aiw-gcss-entry-card" id="aiw-regex-global-css-entry-' + cleanScope + '" data-regex-action="global-css">' +
-          '<div class="aiw-gcss-entry-left">' +
-            '<span class="aiw-gcss-entry-icon"><i class="fa-solid fa-palette"></i></span>' +
-            '<div class="aiw-gcss-entry-text">' +
-              '<div class="aiw-gcss-entry-title">全局 CSS</div>' +
-              '<div class="aiw-gcss-entry-sub">当前「' + escapeHtml(scopeLabel) + '」业务共享组件样式（独立于规则列表与 JSON 导入导出）</div>' +
-            '</div>' +
-          '</div>' +
-          '<div class="aiw-gcss-entry-right">' +
-            '<span class="aiw-regex-import-tag' + (gcss.enabled ? ' is-ok' : '') + '">' + (gcss.enabled ? '已启用' : '已停用') + '</span>' +
-            '<span class="aiw-regex-import-tag">' + (gcss.hasCss ? ('已配置 ' + gcss.cssLength + ' 字') : '未配置') + '</span>' +
-            '<i class="fa-solid fa-chevron-right" style="color:var(--aiw-hint);font-size:12px;"></i>' +
-          '</div>' +
-        '</button>';
+      var enabledCount = 0;
+      for (var ec = 0; ec < state.rules.length; ec++) {
+        if (state.rules[ec] && state.rules[ec].enabled) enabledCount++;
+      }
 
-      var topBarHtml =
-        globalCssCardHtml +
-        '<div class="aiw-pr-toolbar" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap;">' +
-          '<span class="aiw-pr-count">共 ' + totalCount + ' 条正则规则</span>' +
-          '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-            '<input type="file" id="aiw-regex-import-input-' + cleanScope + '" data-regex-import-input="true" accept=".json,application/json" style="display:none;">' +
-            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-regex-combo-btn-' + cleanScope + '" data-regex-action="combined-test" title="' + (state.selectionMode ? '请先退出选择模式再使用组合测试' : '按顺序运行当前业务全部已启用规则并预览组合组件效果') + '"' + ((state.selectionMode || isBatchBusy) ? ' disabled style="opacity:0.5;"' : '') + '>' +
-              '<i class="fa-solid fa-layer-group"></i> 组合测试' +
-            '</button>' +
-            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-regex-select-btn-' + cleanScope + '" data-regex-action="toggle-select" title="' + (state.selectionMode ? '退出批量选择模式' : (canEnterSelection ? '进入批量选择模式' : '暂无可选择的正则规则')) + '"' + ((!canEnterSelection && !state.selectionMode) || isBatchBusy ? ' disabled style="opacity:0.5;"' : '') + '>' +
-              '<i class="fa-solid ' + (state.selectionMode ? 'fa-xmark' : 'fa-check-double') + '"></i> ' + (state.selectionMode ? '取消' : '选择') +
-            '</button>' +
-            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-regex-export-btn-' + cleanScope + '" data-regex-action="export" title="' + (state.selectionMode ? '选择模式下请使用下方「导出选中」' : '导出当前业务全部正则规则 (JSON)') + '"' + (disableTopSecondary ? ' disabled style="opacity:0.5;"' : '') + '>' +
-              '<i class="fa-solid fa-file-export"></i> ' + (state.exportAllBusy ? '导出中...' : '导出') +
-            '</button>' +
-            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" id="aiw-regex-import-btn-' + cleanScope + '" data-regex-action="import" title="' + (state.selectionMode ? '请先退出选择模式再导入规则' : '从 JSON 文件导入正则规则到当前业务') + '"' + ((state.importBusy || state.selectionMode || isBatchBusy) ? ' disabled style="opacity:0.5;"' : '') + '>' +
-              '<i class="fa-solid fa-file-import"></i> ' + (state.importBusy ? '读取中...' : '导入') +
-            '</button>' +
-            '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-regex-new-btn-' + cleanScope + '" data-regex-action="new" title="' + (state.selectionMode ? '请先退出选择模式再新建正则' : '新建正则') + '"' + ((state.selectionMode || isBatchBusy) ? ' disabled style="opacity:0.5;"' : '') + '>' +
-              '<i class="fa-solid fa-plus"></i> 新建正则' +
-            '</button>' +
-          '</div>' +
+      var gcssStatusText = gcss.hasCss
+        ? ('组件共享样式 · ' + (gcss.enabled ? '已启用' : '已停用'))
+        : ('组件共享样式 · ' + (gcss.enabled ? '已启用（未配置）' : '未配置'));
+
+      var settingsGroupHtml =
+        '<div class="aiw-regex-settings-group">' +
+          '<button type="button" class="aiw-regex-setting-row" id="aiw-regex-global-css-entry-' + cleanScope + '" data-regex-action="global-css">' +
+            '<div class="aiw-regex-setting-left">' +
+              '<span class="aiw-regex-setting-icon"><i class="fa-solid fa-palette"></i></span>' +
+              '<div class="aiw-regex-setting-text">' +
+                '<div class="aiw-regex-setting-title">全局 CSS</div>' +
+                '<div class="aiw-regex-setting-sub">' + escapeHtml(gcssStatusText) + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<i class="fa-solid fa-chevron-right aiw-regex-setting-chevron"></i>' +
+          '</button>' +
+          '<div class="aiw-regex-group-divider"></div>' +
+          '<button type="button" class="aiw-regex-setting-row" id="aiw-regex-combo-btn-' + cleanScope + '" data-regex-action="combined-test"' + ((state.selectionMode || isBatchBusy) ? ' disabled' : '') + '>' +
+            '<div class="aiw-regex-setting-left">' +
+              '<span class="aiw-regex-setting-icon"><i class="fa-solid fa-layer-group"></i></span>' +
+              '<div class="aiw-regex-setting-text">' +
+                '<div class="aiw-regex-setting-title">组合测试</div>' +
+                '<div class="aiw-regex-setting-sub">测试多条规则的组合效果</div>' +
+              '</div>' +
+            '</div>' +
+            '<i class="fa-solid fa-chevron-right aiw-regex-setting-chevron"></i>' +
+          '</button>' +
         '</div>';
+
+      var listHeadHtml =
+        '<div class="aiw-regex-list-head">' +
+          '<div>' +
+            '<div class="aiw-regex-list-title">正则规则</div>' +
+            '<div class="aiw-regex-list-count">共 ' + totalCount + ' 条 · ' + enabledCount + ' 条已启用</div>' +
+          '</div>' +
+          '<button type="button" class="aiw-regex-new-btn" id="aiw-regex-new-btn-' + cleanScope + '" data-regex-action="new"' + ((state.selectionMode || isBatchBusy) ? ' disabled' : '') + '>' +
+            '<i class="fa-solid fa-plus" style="font-size:12px;"></i> 新建正则' +
+          '</button>' +
+        '</div>';
+
+      var actionBarHtml =
+        '<div class="aiw-regex-action-bar">' +
+          '<input type="file" id="aiw-regex-import-input-' + cleanScope + '" data-regex-import-input="true" accept=".json,application/json" style="display:none;">' +
+          '<button type="button" class="aiw-regex-action-btn' + (state.selectionMode ? ' is-active' : '') + '" id="aiw-regex-select-btn-' + cleanScope + '" data-regex-action="toggle-select"' + ((!canEnterSelection && !state.selectionMode) || isBatchBusy ? ' disabled' : '') + '>' +
+            '<i class="fa-solid ' + (state.selectionMode ? 'fa-xmark' : 'fa-list-check') + '"></i><span>' + (state.selectionMode ? '取消' : '选择') + '</span>' +
+          '</button>' +
+          '<button type="button" class="aiw-regex-action-btn" id="aiw-regex-import-btn-' + cleanScope + '" data-regex-action="import"' + ((state.importBusy || state.selectionMode || isBatchBusy) ? ' disabled' : '') + '>' +
+            '<i class="fa-solid fa-upload"></i><span>' + (state.importBusy ? '读取中' : '导入') + '</span>' +
+          '</button>' +
+          '<button type="button" class="aiw-regex-action-btn" id="aiw-regex-export-btn-' + cleanScope + '" data-regex-action="export"' + (disableTopSecondary || totalCount === 0 ? ' disabled' : '') + '>' +
+            '<i class="fa-solid fa-download"></i><span>' + (state.exportAllBusy ? '导出中' : '导出') + '</span>' +
+          '</button>' +
+        '</div>';
+
+      var topBarHtml = '<div class="aiw-regex-home-wrap">' + settingsGroupHtml + listHeadHtml + actionBarHtml;
 
       if (state.loading) {
         containerEl.innerHTML = topBarHtml +
-          '<div class="aiw-st-card aiw-st-pad" style="text-align:center;padding:40px 20px;color:var(--aiw-hint);">' +
-            '<i class="fa-solid fa-spinner fa-spin" style="font-size:24px;margin-bottom:8px;"></i>' +
-            '<div>正在加载正则规则...</div>' +
-          '</div>';
+          '<div class="aiw-regex-empty">' +
+            '<i class="fa-solid fa-spinner fa-spin" style="font-size:20px;color:var(--aiw-hint);"></i>' +
+            '<div class="aiw-regex-empty-sub">正在加载正则规则...</div>' +
+          '</div></div>';
         bindEvents();
         return;
       }
 
       if (state.error) {
         containerEl.innerHTML = topBarHtml +
-          '<div class="aiw-st-card aiw-st-pad" style="text-align:center;padding:40px 20px;color:#dc2626;border-color:rgba(239,68,68,0.38);">' +
-            '<div style="font-weight:600;margin-bottom:6px;">加载失败</div>' +
-            '<div style="font-size:13px;color:var(--aiw-hint);margin-bottom:12px;">' + escapeHtml(state.error) + '</div>' +
-            '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-regex-retry-btn-' + cleanScope + '" data-regex-action="retry">重试</button>' +
-          '</div>';
+          '<div class="aiw-regex-empty" style="border-color:rgba(239,68,68,0.32);">' +
+            '<div class="aiw-regex-empty-title" style="color:#dc2626;">加载失败</div>' +
+            '<div class="aiw-regex-empty-sub">' + escapeHtml(state.error) + '</div>' +
+            '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" id="aiw-regex-retry-btn-' + cleanScope + '" data-regex-action="retry" style="margin-top:6px;">重试</button>' +
+          '</div></div>';
         bindEvents();
         return;
       }
 
       if (!totalCount) {
         containerEl.innerHTML = topBarHtml +
-          '<div class="aiw-preset-empty" style="padding:48px 20px;text-align:center;">' +
-            '<div class="aiw-preset-empty-icon" style="font-size:38px;color:var(--aiw-hint);margin-bottom:12px;"><i class="fa-solid fa-regex"></i></div>' +
-            '<div class="aiw-preset-empty-title" style="font-size:15px;font-weight:600;color:var(--aiw-text);margin-bottom:6px;">暂无正则规则</div>' +
-            '<div class="aiw-preset-empty-sub" style="font-size:13px;color:var(--aiw-hint);max-width:300px;margin:0 auto;line-height:1.45;">通过正则规则实现文本匹配、内容过滤与组件美化。</div>' +
-          '</div>';
+          '<div class="aiw-regex-empty">' +
+            '<div class="aiw-regex-empty-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>' +
+            '<div class="aiw-regex-empty-title">暂无正则规则</div>' +
+            '<div class="aiw-regex-empty-sub">通过规则实现文本匹配、内容过滤与组件美化</div>' +
+          '</div></div>';
         bindEvents();
         return;
       }
@@ -15245,11 +15405,11 @@
                 '<input type="checkbox" class="aiw-regex-row-chk" data-regex-select-all="true"' + (allSelected ? ' checked' : '') + (isBatchBusy ? ' disabled' : '') + '>' +
                 '<span style="font-weight:600;">全选</span>' +
               '</label>' +
-              '<span data-regex-selected-summary="true" style="color:var(--aiw-sub);font-variant-numeric:tabular-nums;">已选 <strong>' + selectedCount + '</strong> / ' + totalCount + ' 条（含全部启用、停用与不可见规则）</span>' +
+              '<span data-regex-selected-summary="true" style="color:var(--aiw-sub);font-variant-numeric:tabular-nums;">已选 <strong>' + selectedCount + '</strong> / ' + totalCount + ' 条</span>' +
             '</div>' +
             '<div class="aiw-regex-batch-right">' +
               '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-regex-batch-export="true"' + (batchActionsDisabled ? ' disabled style="opacity:0.5;"' : '') + '>' +
-                '<i class="fa-solid fa-file-export"></i> ' + (state.batchExportBusy ? '导出中...' : ('导出选中 (' + selectedCount + ')')) +
+                '<i class="fa-solid fa-download"></i> ' + (state.batchExportBusy ? '导出中...' : ('导出选中 (' + selectedCount + ')')) +
               '</button>' +
               '<button type="button" class="aiw-st-btn-danger aiw-st-btn-sm" data-regex-batch-delete="true"' + (batchActionsDisabled ? ' disabled style="opacity:0.5;"' : '') + '>' +
                 '<i class="fa-regular fa-trash-can"></i> ' + (state.batchDeleteBusy ? '删除中...' : ('删除选中 (' + selectedCount + ')')) +
@@ -15258,8 +15418,19 @@
           '</div>';
       }
 
+      var getRuleTypeLabel = function(rule) {
+        if (rule.mode !== 'tool') return '通用模式';
+        var cat = rule.category || '';
+        if (cat === 'component') return '代码组件';
+        if (cat === 'symbol') return '符号匹配';
+        if (cat === 'textStyle') return '文本样式';
+        if (cat === 'filter') return '内容过滤';
+        return '工具模式';
+      };
+
       var cardsHtml = state.rules.map(function(rule, idx) {
         var isExpanded = !state.selectionMode && !!state.expanded[rule.id];
+        var isMenuOpen = !state.selectionMode && state.openMenuId === rule.id;
         var isBusy = !!state.actionBusy[rule.id];
         var isSelected = state.selectionMode && state.selectedRuleIds.has(rule.id);
         var summary = '/' + (rule.pattern || '') + '/' + (rule.flags || 'g');
@@ -15268,96 +15439,89 @@
         var enableTitle = rule.enabled ? '已启用（点击禁用）' : '已禁用（点击启用）';
         var isFirst = idx === 0;
         var isLast = idx === state.rules.length - 1;
+        var typeLabel = getRuleTypeLabel(rule);
 
         var detailHtml = '';
         if (isExpanded) {
           detailHtml =
-            '<div class="aiw-regex-detail-panel" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--aiw-border);display:flex;flex-direction:column;gap:10px;font-size:13px;">' +
+            '<div class="aiw-regex-detail-panel" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--aiw-border);display:flex;flex-direction:column;gap:8px;font-size:12.5px;">' +
               (rule.description ? ('<div><strong>备注：</strong>' + escapeHtml(rule.description) + '</div>') : '') +
-              '<div><strong>创建模式：</strong>' + (rule.mode === 'tool' ? '工具模式' : '通用模式') + (rule.category ? ('（分类：' + escapeHtml(rule.category) + '）') : '') + '</div>' +
-              (rule.target ? ('<div><strong>目标字符：</strong><code>' + escapeHtml(rule.target) + '</code></div>') : '') +
-              '<div><strong>正则表达式：</strong><div style="background:var(--aiw-surface);padding:8px 10px;border-radius:8px;font-family:monospace;word-break:break-all;margin-top:4px;border:1px solid var(--aiw-border);">' + escapeHtml(summary) + '</div></div>' +
-              '<div><strong>替换字符串：</strong><div style="background:var(--aiw-surface);padding:8px 10px;border-radius:8px;font-family:monospace;word-break:break-all;margin-top:4px;border:1px solid var(--aiw-border);">' + escapeHtml(rule.replacement || '(空)') + '</div></div>' +
-              '<div style="display:flex;align-items:center;gap:16px;color:var(--aiw-hint);font-size:12px;margin-top:2px;">' +
+              '<div><strong>模式：</strong>' + escapeHtml(typeLabel) + '</div>' +
+              (rule.target ? ('<div><strong>目标：</strong><code>' + escapeHtml(rule.target) + '</code></div>') : '') +
+              '<div><strong>表达式：</strong><div class="aiw-regex-expr-preview" style="margin-top:4px;">' + escapeHtml(summary) + '</div></div>' +
+              '<div><strong>替换内容：</strong><div class="aiw-regex-expr-preview" style="margin-top:4px;">' + escapeHtml(rule.replacement || '(空)') + '</div></div>' +
+              '<div style="display:flex;align-items:center;gap:14px;color:var(--aiw-hint);font-size:11.5px;flex-wrap:wrap;">' +
                 '<span>创建：' + escapeHtml(String(rule.createdAt || '').slice(0, 19).replace('T', ' ')) + '</span>' +
                 '<span>修改：' + escapeHtml(String(rule.updatedAt || '').slice(0, 19).replace('T', ' ')) + '</span>' +
-              '</div>' +
-              '<div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:4px;">' +
-                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-regex-export-one="' + escapeHtml(rule.id) + '" title="导出此规则为 JSON 文件">' +
-                  '<i class="fa-solid fa-file-export"></i> 导出此规则' +
-                '</button>' +
               '</div>' +
             '</div>';
         }
 
-        var leftControlHtml = state.selectionMode
+        var moreMenuHtml = '';
+        if (isMenuOpen) {
+          moreMenuHtml =
+            '<div class="aiw-regex-more-menu" data-regex-menu-popover="' + escapeHtml(rule.id) + '">' +
+              '<button type="button" class="aiw-regex-more-item" data-regex-edit="' + escapeHtml(rule.id) + '"><i class="fa-regular fa-pen-to-square"></i><span>编辑规则</span></button>' +
+              '<button type="button" class="aiw-regex-more-item" data-regex-toggle="' + escapeHtml(rule.id) + '"><i class="fa-regular fa-file-lines"></i><span>' + (isExpanded ? '收起详情' : '查看详情') + '</span></button>' +
+              '<button type="button" class="aiw-regex-more-item" data-regex-move-up="' + escapeHtml(rule.id) + '"' + (isFirst ? ' disabled' : '') + '><i class="fa-solid fa-arrow-up"></i><span>上移顺序</span></button>' +
+              '<button type="button" class="aiw-regex-more-item" data-regex-move-down="' + escapeHtml(rule.id) + '"' + (isLast ? ' disabled' : '') + '><i class="fa-solid fa-arrow-down"></i><span>下移顺序</span></button>' +
+              '<button type="button" class="aiw-regex-more-item" data-regex-export-one="' + escapeHtml(rule.id) + '"><i class="fa-solid fa-download"></i><span>导出此规则</span></button>' +
+              '<button type="button" class="aiw-regex-more-item is-danger" data-regex-delete="' + escapeHtml(rule.id) + '"><i class="fa-regular fa-trash-can"></i><span>删除规则</span></button>' +
+            '</div>';
+        }
+
+        var selectChkHtml = state.selectionMode
           ? (
             '<label class="aiw-regex-chk-wrap" data-regex-chk-ignore="true" aria-label="选择规则 ' + escapeHtml(rule.name) + '">' +
               '<input type="checkbox" class="aiw-regex-row-chk" data-regex-select-id="' + escapeHtml(rule.id) + '"' + (isSelected ? ' checked' : '') + (isBatchBusy ? ' disabled' : '') + '>' +
             '</label>'
           )
-          : (
-            '<button type="button" class="aiw-circle-btn" style="width:28px;height:28px;font-size:12px;flex-shrink:0;" data-regex-toggle="' + escapeHtml(rule.id) + '" title="' + (isExpanded ? '收起详情' : '展开详情') + '" aria-label="展开或收起">' +
-              '<i class="fa-solid ' + (isExpanded ? 'fa-angle-down' : 'fa-angle-right') + '"></i>' +
-            '</button>'
-          );
+          : '';
 
         var rightControlsHtml = state.selectionMode
           ? (
             '<div class="aiw-regex-row-status-tags">' +
               '<span class="aiw-regex-import-tag' + (rule.enabled ? ' is-ok' : '') + '">' + (rule.enabled ? '已启用' : '已停用') + '</span>' +
-              '<span class="aiw-regex-import-tag">' + (rule.userVisible ? '用户可见' : '用户不可见') + '</span>' +
             '</div>'
           )
           : (
-            '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
-              '<button type="button" class="aiw-circle-btn" style="width:28px;height:28px;font-size:12px;' + (isFirst ? 'opacity:0.3;cursor:not-allowed;' : '') + '" data-regex-move-up="' + escapeHtml(rule.id) + '" ' + (isFirst ? 'disabled' : '') + ' title="上移规则" aria-label="上移">' +
-                '<i class="fa-solid fa-arrow-up"></i>' +
-              '</button>' +
-              '<button type="button" class="aiw-circle-btn" style="width:28px;height:28px;font-size:12px;' + (isLast ? 'opacity:0.3;cursor:not-allowed;' : '') + '" data-regex-move-down="' + escapeHtml(rule.id) + '" ' + (isLast ? 'disabled' : '') + ' title="下移规则" aria-label="下移">' +
-                '<i class="fa-solid fa-arrow-down"></i>' +
-              '</button>' +
-              '<button type="button" class="aiw-circle-btn" style="width:28px;height:28px;font-size:13px;' + (!rule.userVisible ? 'color:var(--aiw-hint);opacity:0.5;' : 'color:var(--aiw-text);') + '" data-regex-visibility="' + escapeHtml(rule.id) + '" title="' + visTitle + '" aria-label="用户可见性">' +
+            '<div class="aiw-regex-rule-right">' +
+              '<button type="button" class="aiw-regex-icon-btn' + (!rule.userVisible ? ' is-muted' : '') + '" data-regex-visibility="' + escapeHtml(rule.id) + '" title="' + visTitle + '" aria-label="用户可见性">' +
                 '<i class="' + visIcon + '"></i>' +
               '</button>' +
-              '<label class="aiw-switch" title="' + enableTitle + '" style="margin:0 4px;">' +
+              '<label class="aiw-switch" title="' + enableTitle + '" style="margin:0 2px;">' +
                 '<input type="checkbox" data-regex-enable="' + escapeHtml(rule.id) + '"' + (rule.enabled ? ' checked' : '') + '>' +
                 '<span class="aiw-switch-track"></span>' +
               '</label>' +
-              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-regex-edit="' + escapeHtml(rule.id) + '" title="编辑正则">' +
-                '<i class="fa-regular fa-pen-to-square"></i> 编辑' +
-              '</button>' +
-              '<button type="button" class="aiw-st-btn-danger aiw-st-btn-sm" data-regex-delete="' + escapeHtml(rule.id) + '" title="删除正则">' +
-                '<i class="fa-regular fa-trash-can"></i> 删除' +
+              '<button type="button" class="aiw-regex-icon-btn" data-regex-more="' + escapeHtml(rule.id) + '" title="更多操作" aria-label="更多操作" aria-expanded="' + (isMenuOpen ? 'true' : 'false') + '">' +
+                '<i class="fa-solid fa-ellipsis-vertical"></i>' +
               '</button>' +
             '</div>'
           );
 
-        var cardExtraCls = state.selectionMode
-          ? (' aiw-regex-selectable-row' + (isSelected ? ' is-selected' : ''))
-          : '';
-        var cardSelectableAttr = state.selectionMode
-          ? (' data-regex-select-row="' + escapeHtml(rule.id) + '"')
-          : '';
+        var rowCls = 'aiw-regex-rule-row' + (state.selectionMode ? ' aiw-regex-selectable-row' + (isSelected ? ' is-selected' : '') : '');
+        var rowAttr = state.selectionMode ? (' data-regex-select-row="' + escapeHtml(rule.id) + '"') : '';
 
         return (
-          '<div class="aiw-st-card aiw-st-pad' + cardExtraCls + '" style="margin-bottom:10px;' + (isBusy ? 'opacity:0.6;pointer-events:none;' : '') + '" data-regex-card-id="' + escapeHtml(rule.id) + '"' + cardSelectableAttr + '>' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
-              '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">' +
-                leftControlHtml +
-                '<div style="min-width:0;flex:1;">' +
-                  '<div style="font-size:14px;font-weight:600;color:var(--aiw-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="' + escapeHtml(rule.name) + '">' + escapeHtml(rule.name) + '</div>' +
-                  '<div style="font-size:12px;color:var(--aiw-hint);font-family:monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;" title="' + escapeHtml(summary) + '">' + escapeHtml(summary) + '</div>' +
+          '<div class="' + rowCls + '" style="' + (isBusy ? 'opacity:0.6;pointer-events:none;' : '') + '" data-regex-card-id="' + escapeHtml(rule.id) + '"' + rowAttr + '>' +
+            '<div class="aiw-regex-rule-main">' +
+              '<div class="aiw-regex-rule-left">' +
+                selectChkHtml +
+                '<div class="aiw-regex-rule-info"' + (state.selectionMode ? '' : (' data-regex-toggle="' + escapeHtml(rule.id) + '"')) + '>' +
+                  '<div class="aiw-regex-rule-name" title="' + escapeHtml(rule.name) + '">' + escapeHtml(rule.name) + '</div>' +
+                  '<div class="aiw-regex-rule-pattern" title="' + escapeHtml(summary) + '">' + escapeHtml(summary) + '</div>' +
+                  '<div class="aiw-regex-rule-type">' + escapeHtml(typeLabel) + '</div>' +
                 '</div>' +
               '</div>' +
               rightControlsHtml +
             '</div>' +
+            moreMenuHtml +
             detailHtml +
           '</div>'
         );
       }).join('');
 
-      containerEl.innerHTML = topBarHtml + batchBarHtml + '<div class="aiw-regex-list">' + cardsHtml + '</div>';
+      containerEl.innerHTML = topBarHtml + batchBarHtml + '<div class="aiw-regex-list-card aiw-regex-list">' + cardsHtml + '</div></div>';
       var selectAllChk = containerEl.querySelector('[data-regex-select-all="true"]');
       if (selectAllChk) {
         selectAllChk.indeterminate = selectedCount > 0 && selectedCount < totalCount;
@@ -15876,6 +16040,7 @@
         btn.onclick = function() {
           var id = btn.getAttribute('data-regex-edit');
           if (!id) return;
+          state.openMenuId = null;
           if (typeof openSharedRegexEditor === 'function') {
             openSharedRegexEditor({
               scope: cleanScope,
@@ -15889,10 +16054,20 @@
         };
       });
 
+      containerEl.querySelectorAll('[data-regex-more]').forEach(function(btn) {
+        btn.onclick = function(e) {
+          if (e && e.stopPropagation) e.stopPropagation();
+          var id = btn.getAttribute('data-regex-more');
+          state.openMenuId = (state.openMenuId === id) ? null : id;
+          render();
+        };
+      });
+
       containerEl.querySelectorAll('[data-regex-toggle]').forEach(function(btn) {
         btn.onclick = function() {
           var id = btn.getAttribute('data-regex-toggle');
           if (id) {
+            state.openMenuId = null;
             state.expanded[id] = !state.expanded[id];
             render();
           }
@@ -15997,6 +16172,7 @@
       containerEl.querySelectorAll('[data-regex-delete]').forEach(function(btn) {
         btn.onclick = function() {
           var id = btn.getAttribute('data-regex-delete');
+          state.openMenuId = null;
           var rule = state.rules.find(function(r) { return r.id === id; });
           if (!rule) return;
 
