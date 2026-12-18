@@ -11338,6 +11338,40 @@
       userVisible: existingRule ? (existingRule.userVisible === true) : false
     };
 
+    var aiOutputMod = global.AiWorkspaceRegexAIOutput || null;
+    var rawExistingAO = (existingRule && existingRule.aiOutput && typeof existingRule.aiOutput === 'object')
+      ? existingRule.aiOutput
+      : {};
+    var aiOutputDraft = (aiOutputMod && typeof aiOutputMod.normalizeAIOutputConfig === 'function')
+      ? aiOutputMod.normalizeAIOutputConfig(rawExistingAO)
+      : {
+          enabled: rawExistingAO.enabled === true,
+          template: rawExistingAO.template != null ? String(rawExistingAO.template) : '',
+          timing: String(rawExistingAO.timing || 'replyEnd').trim() || 'replyEnd',
+          timingCondition: rawExistingAO.timingCondition != null ? String(rawExistingAO.timingCondition) : '',
+          requirements: rawExistingAO.requirements != null ? String(rawExistingAO.requirements) : '',
+          constraints: rawExistingAO.constraints != null ? String(rawExistingAO.constraints) : '',
+          customInstruction: rawExistingAO.customInstruction != null ? String(rawExistingAO.customInstruction) : '',
+          instructionMode: rawExistingAO.instructionMode === 'custom' ? 'custom' : 'structured',
+          outputGroup: rawExistingAO.outputGroup != null ? String(rawExistingAO.outputGroup).trim() : '',
+          initialStateExample: rawExistingAO.initialStateExample != null ? String(rawExistingAO.initialStateExample) : '',
+          revision: Number(rawExistingAO.revision) || 1,
+          schemaVersion: 1
+        };
+    var aiOutputRuntime = {
+      expanded: false,
+      manualEdited: Boolean(aiOutputDraft.instructionMode === 'custom' && String(aiOutputDraft.customInstruction || '').trim()),
+      aiBusy: false,
+      abortCtrl: null,
+      pendingDraft: null,
+      lastError: ''
+    };
+    var aiOutputGlobalEnabled = Boolean(
+      aiOutputMod && typeof aiOutputMod.isAIOutputInjectionEnabled === 'function' &&
+      aiOutputMod.isAIOutputInjectionEnabled(cleanScope)
+    );
+    var aiOutputRuleKey = (existingRule && existingRule.id) ? String(existingRule.id) : ('draft_' + cleanScope + '_' + Date.now());
+
     var isDynamicExistingComp = !!(existingRule && existingRule.mode === 'tool' && existingRule.category === 'component' && existingRule.toolOptions && existingRule.toolOptions.componentType === 'dynamic');
     var isStaticExistingComp = !!(existingRule && existingRule.mode === 'tool' && existingRule.category === 'component' && (!existingRule.toolOptions || existingRule.toolOptions.componentType !== 'dynamic'));
     var isSymbolExisting = !!(existingRule && existingRule.mode === 'tool' && existingRule.category === 'symbol');
@@ -11902,6 +11936,97 @@
             '</div>' +
           '</div>' +
 
+          // Shared AI Output Linkage Panel (Collapsed by default, available in both Tool & General modes)
+          '<div class="aiw-regex-capture-collapse" data-re="ao-panel" style="background:transparent;border:none;border-top:1px solid var(--aiw-border,rgba(0,0,0,0.08));border-radius:0;">' +
+            '<button type="button" class="aiw-regex-capture-toggle" data-re="ao-toggle" aria-expanded="false" style="padding:10px 2px;background:transparent;">' +
+              '<span><i class="fa-solid fa-wand-magic-sparkles" style="margin-right:6px;color:var(--aiw-pink-deep);font-size:12px;"></i>AI 输出联动 <span data-re="ao-status-badge" style="color:var(--aiw-hint);font-weight:500;font-size:12px;">' + (aiOutputDraft.enabled ? '· 已启用' : '· 未启用') + '</span></span>' +
+              '<i class="fa-solid fa-chevron-down" data-re="ao-chevron" style="font-size:12px;color:var(--aiw-hint);"></i>' +
+            '</button>' +
+            '<div class="aiw-regex-capture-body" data-re="ao-body" hidden style="padding:8px 0 6px;display:flex;flex-direction:column;gap:10px;">' +
+              '<div class="aiw-regex-hint" data-re="ao-gate-notice" style="padding:7px 9px;border-radius:8px;background:var(--aiw-surface-2,rgba(0,0,0,0.03));line-height:1.5;">' +
+                (aiOutputGlobalEnabled
+                  ? '当前业务「AI 输出联动」全局注入开关已开启；保存并启用后将注入正式聊天请求（不注入摘要/凝练/记忆提取任务）。'
+                  : '说明：当前业务「AI 输出联动」全局注入开关处于关闭状态；你可先在此配置并保存指令，待全局开关正式开启后才会注入实际 AI 请求。') +
+              '</div>' +
+
+              '<label class="aiw-regex-switch-row" style="padding:6px 0;">' +
+                '<div>' +
+                  '<div class="aiw-regex-switch-title">启用 AI 输出联动</div>' +
+                  '<div class="aiw-regex-switch-sub">告诉 AI 何时及如何输出供本规则匹配的结构</div>' +
+                '</div>' +
+                '<span class="aiw-switch" style="margin:0;">' +
+                  '<input type="checkbox" data-re="ao-enabled"' + (aiOutputDraft.enabled ? ' checked' : '') + '>' +
+                  '<span class="aiw-switch-track"></span>' +
+                '</span>' +
+              '</label>' +
+
+              '<div>' +
+                '<div class="aiw-regex-label-row">' +
+                  '<label class="aiw-regex-label" style="margin-bottom:0;" for="' + idOf('ao-template') + '">输出结构</label>' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="ao-use-target" style="padding:3px 8px;font-size:11.5px;">使用当前目标结构</button>' +
+                '</div>' +
+                '<textarea id="' + idOf('ao-template') + '" data-re="ao-template" class="aiw-field-textarea aiw-mono-ta" rows="4" placeholder="例如：\n<StatusBar>\n  <Affection>20%</Affection>\n  <Mood>平静</Mood>\n</StatusBar>">' + escapeHtml(aiOutputDraft.template || '') + '</textarea>' +
+              '</div>' +
+
+              '<div>' +
+                '<label class="aiw-regex-label" for="' + idOf('ao-timing') + '">何时输出</label>' +
+                '<select id="' + idOf('ao-timing') + '" data-re="ao-timing" class="aiw-field-input" style="min-height:38px;">' +
+                  '<option value="replyEnd"' + (aiOutputDraft.timing === 'replyEnd' ? ' selected' : '') + '>每次回复结束时</option>' +
+                  '<option value="replyStart"' + (aiOutputDraft.timing === 'replyStart' ? ' selected' : '') + '>每次回复开始时</option>' +
+                  '<option value="condition"' + (aiOutputDraft.timing === 'condition' ? ' selected' : '') + '>符合指定条件时</option>' +
+                  '<option value="greetingOnly"' + (aiOutputDraft.timing === 'greetingOnly' ? ' selected' : '') + '>仅在开场白中</option>' +
+                  '<option value="custom"' + (aiOutputDraft.timing === 'custom' ? ' selected' : '') + '>自定义说明</option>' +
+                '</select>' +
+                '<input type="text" data-re="ao-timing-cond" class="aiw-field-input" style="margin-top:6px;' + ((aiOutputDraft.timing === 'condition' || aiOutputDraft.timing === 'custom') ? '' : 'display:none;') + '" placeholder="填写触发条件或自定义时机说明..." value="' + escapeHtml(aiOutputDraft.timingCondition || '') + '">' +
+              '</div>' +
+
+              '<div>' +
+                '<label class="aiw-regex-label" for="' + idOf('ao-requirements') + '">内容要求</label>' +
+                '<textarea id="' + idOf('ao-requirements') + '" data-re="ao-requirements" class="aiw-field-textarea" rows="2" placeholder="例如：根据当前剧情更新角色好感度、心情及状态。">' + escapeHtml(aiOutputDraft.requirements || '') + '</textarea>' +
+              '</div>' +
+
+              '<div>' +
+                '<label class="aiw-regex-label" for="' + idOf('ao-constraints') + '">强制约束</label>' +
+                '<textarea id="' + idOf('ao-constraints') + '" data-re="ao-constraints" class="aiw-field-textarea" rows="2" placeholder="例如：严格保持 XML 标签名称及顺序，不得省略字段，不在标签之间添加解释。">' + escapeHtml(aiOutputDraft.constraints || '') + '</textarea>' +
+              '</div>' +
+
+              '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="ao-gen-local" style="min-height:36px;"><i class="fa-solid fa-bolt"></i> 本地生成指令</button>' +
+                '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-re="ao-gen-ai" style="min-height:36px;"><i class="fa-solid fa-sparkles"></i> AI 一键生成指令</button>' +
+                '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="ao-cancel-ai" style="display:none;min-height:36px;">取消生成</button>' +
+              '</div>' +
+              '<div class="aiw-regex-hint" style="margin-top:-4px;">AI 一键生成仅在点击时调用当前已配置的模型，且仅发送规则名称、目标结构与上述要求，不发送聊天记录、记忆档案或 HTML/CSS 替换代码。</div>' +
+
+              '<div data-re="ao-ai-status" class="aiw-regex-warn-banner" style="display:none;"></div>' +
+
+              '<div data-re="ao-ai-draft-box" style="display:none;padding:9px;border-radius:8px;border:1px solid var(--aiw-border);background:var(--aiw-surface-2,rgba(0,0,0,0.03));flex-direction:column;gap:8px;">' +
+                '<div style="font-size:12px;font-weight:600;color:var(--aiw-text);">AI 生成草稿预览（确认后才会应用到上方配置）</div>' +
+                '<div data-re="ao-ai-draft-text" class="aiw-regex-code-box" style="max-height:140px;overflow-y:auto;white-space:pre-wrap;font-size:12px;"></div>' +
+                '<div style="display:flex;align-items:center;gap:8px;">' +
+                  '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-re="ao-ai-apply">应用草稿</button>' +
+                  '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="ao-ai-discard">放弃</button>' +
+                '</div>' +
+              '</div>' +
+
+              '<div>' +
+                '<div class="aiw-regex-label-row">' +
+                  '<label class="aiw-regex-label" style="margin-bottom:0;" for="' + idOf('ao-instruction') + '">最终注入指令预览 / 编辑</label>' +
+                  '<div style="display:flex;align-items:center;gap:6px;">' +
+                    '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="ao-reset-auto" style="padding:3px 8px;font-size:11.5px;display:none;">恢复自动生成</button>' +
+                    '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="ao-copy" style="padding:3px 8px;font-size:11.5px;"><i class="fa-regular fa-copy"></i> 复制指令</button>' +
+                  '</div>' +
+                '</div>' +
+                '<textarea id="' + idOf('ao-instruction') + '" data-re="ao-instruction" class="aiw-field-textarea aiw-mono-ta" rows="5" placeholder="点击「本地生成指令」或直接编辑最终注入指令..."></textarea>' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;gap:8px;flex-wrap:wrap;">' +
+                  '<span data-re="ao-mode-hint" class="aiw-regex-hint">' + (aiOutputRuntime.manualEdited ? '当前为手动编辑指令' : '当前为结构化自动生成预览') + '</span>' +
+                  '<span data-re="ao-token-est" class="aiw-regex-hint">约 0 Token（估算）</span>' +
+                '</div>' +
+              '</div>' +
+
+              '<div data-re="ao-diagnostics" style="display:none;flex-direction:column;gap:4px;"></div>' +
+            '</div>' +
+          '</div>' +
+
           // Enable & Visibility Switches
           '<div class="aiw-regex-switch-list">' +
             '<label class="aiw-regex-switch-row">' +
@@ -12041,6 +12166,13 @@
       onClose: function() {
         cancelActiveTestRun();
         destroyPreviewResources();
+        if (aiOutputRuntime.abortCtrl) {
+          try { aiOutputRuntime.abortCtrl.abort(); } catch (_) {}
+          aiOutputRuntime.abortCtrl = null;
+        }
+        if (aiOutputMod && typeof aiOutputMod.cancelInstructionGeneration === 'function') {
+          aiOutputMod.cancelInstructionGeneration(cleanScope, aiOutputRuleKey);
+        }
       }
     });
 
@@ -13594,6 +13726,333 @@
       };
     }
 
+    var aoToggleBtn = q('ao-toggle');
+    var aoBodyEl = q('ao-body');
+    var aoChevronEl = q('ao-chevron');
+    var aoStatusBadgeEl = q('ao-status-badge');
+    var aoEnabledChk = q('ao-enabled');
+    var aoTemplateEl = q('ao-template');
+    var aoUseTargetBtn = q('ao-use-target');
+    var aoTimingEl = q('ao-timing');
+    var aoTimingCondEl = q('ao-timing-cond');
+    var aoReqEl = q('ao-requirements');
+    var aoConEl = q('ao-constraints');
+    var aoGenLocalBtn = q('ao-gen-local');
+    var aoGenAiBtn = q('ao-gen-ai');
+    var aoCancelAiBtn = q('ao-cancel-ai');
+    var aoAiStatusEl = q('ao-ai-status');
+    var aoDraftBoxEl = q('ao-ai-draft-box');
+    var aoDraftTextEl = q('ao-ai-draft-text');
+    var aoApplyDraftBtn = q('ao-ai-apply');
+    var aoDiscardDraftBtn = q('ao-ai-discard');
+    var aoInstructionEl = q('ao-instruction');
+    var aoResetAutoBtn = q('ao-reset-auto');
+    var aoCopyBtn = q('ao-copy');
+    var aoModeHintEl = q('ao-mode-hint');
+    var aoTokenEstEl = q('ao-token-est');
+    var aoDiagEl = q('ao-diagnostics');
+
+    function buildRuleSnapshotForAIOutput() {
+      var activeNow = getActiveDraftState();
+      var nameNow = (currentMode === 'general' ? generalDraft.name : toolCommon.name) || '';
+      var targetNow = currentMode === 'general' ? (generalDraft.target || '') : (getCurrentToolDraft().target || '');
+      return {
+        id: aiOutputRuleKey,
+        name: nameNow.trim() || '未命名规则',
+        mode: currentMode,
+        category: currentMode === 'tool' ? currentCategory : null,
+        target: targetNow,
+        pattern: activeNow.pattern || '',
+        flags: activeNow.flags || 'g',
+        captures: activeNow.genCaptures || []
+      };
+    }
+
+    function syncAIOutputDraftFromInputs() {
+      if (aoEnabledChk) aiOutputDraft.enabled = Boolean(aoEnabledChk.checked);
+      if (aoTemplateEl) aiOutputDraft.template = aoTemplateEl.value || '';
+      if (aoTimingEl) aiOutputDraft.timing = aoTimingEl.value || 'replyEnd';
+      if (aoTimingCondEl) aiOutputDraft.timingCondition = aoTimingCondEl.value || '';
+      if (aoReqEl) aiOutputDraft.requirements = aoReqEl.value || '';
+      if (aoConEl) aiOutputDraft.constraints = aoConEl.value || '';
+      if (aoInstructionEl && aiOutputRuntime.manualEdited) {
+        aiOutputDraft.instructionMode = 'custom';
+        aiOutputDraft.customInstruction = aoInstructionEl.value || '';
+      } else {
+        aiOutputDraft.instructionMode = 'structured';
+      }
+      if (aoTimingCondEl) {
+        var showCond = (aiOutputDraft.timing === 'condition' || aiOutputDraft.timing === 'custom');
+        aoTimingCondEl.style.display = showCond ? '' : 'none';
+      }
+      if (aoStatusBadgeEl) {
+        aoStatusBadgeEl.textContent = aiOutputDraft.enabled ? '· 已启用' : '· 未启用';
+        aoStatusBadgeEl.style.color = aiOutputDraft.enabled ? 'var(--aiw-pink-deep)' : 'var(--aiw-hint)';
+      }
+    }
+
+    function computeLocalInstructionText(forceStructured) {
+      var ruleSnap = buildRuleSnapshotForAIOutput();
+      var aoForBuild = Object.assign({}, aiOutputDraft, forceStructured ? { instructionMode: 'structured', customInstruction: '' } : {});
+      if (aiOutputMod && typeof aiOutputMod.buildLocalInstruction === 'function') {
+        return aiOutputMod.buildLocalInstruction(ruleSnap, aoForBuild);
+      }
+      var lines = ['【输出结构：' + ruleSnap.name + '】'];
+      if (aoForBuild.template) lines.push('目标格式示例：\n' + aoForBuild.template.trim());
+      if (aoForBuild.requirements) lines.push('内容要求：' + aoForBuild.requirements.trim());
+      if (aoForBuild.constraints) lines.push('强制约束：' + aoForBuild.constraints.trim());
+      return lines.join('\n');
+    }
+
+    function refreshAIOutputPreviewAndDiagnostics(forceInstructionText) {
+      syncAIOutputDraftFromInputs();
+      var text = typeof forceInstructionText === 'string'
+        ? forceInstructionText
+        : (aiOutputRuntime.manualEdited ? (aiOutputDraft.customInstruction || '') : computeLocalInstructionText(true));
+      if (aoInstructionEl && (typeof forceInstructionText === 'string' || !aiOutputRuntime.manualEdited)) {
+        aoInstructionEl.value = text;
+      }
+      if (aoModeHintEl) {
+        aoModeHintEl.textContent = aiOutputRuntime.manualEdited ? '当前为手动编辑指令' : '当前为结构化自动生成预览';
+      }
+      if (aoResetAutoBtn) {
+        aoResetAutoBtn.style.display = aiOutputRuntime.manualEdited ? '' : 'none';
+      }
+      if (aoTokenEstEl) {
+        var est = (aiOutputMod && typeof aiOutputMod.estimateTokens === 'function')
+          ? aiOutputMod.estimateTokens(text)
+          : { chars: text.length, estimatedTokens: Math.ceil(text.length / 2) };
+        aoTokenEstEl.textContent = '约 ' + est.estimatedTokens + ' Token（估算，' + est.chars + ' 字符）';
+      }
+      if (aoDiagEl) {
+        var warnings = [];
+        if (aiOutputMod && typeof aiOutputMod.checkTemplateConsistency === 'function') {
+          var ruleSnap = buildRuleSnapshotForAIOutput();
+          var cRes = aiOutputMod.checkTemplateConsistency(ruleSnap, aiOutputDraft);
+          if (cRes && Array.isArray(cRes.warnings) && cRes.warnings.length > 0) {
+            warnings = cRes.warnings;
+          }
+        }
+        if (warnings.length > 0) {
+          aoDiagEl.style.display = 'flex';
+          aoDiagEl.innerHTML = warnings.map(function(w) {
+            return '<div class="aiw-regex-warn-banner" style="margin:0;font-size:12px;">' + escapeHtml(w) + '</div>';
+          }).join('');
+        } else {
+          aoDiagEl.style.display = 'none';
+          aoDiagEl.innerHTML = '';
+        }
+      }
+    }
+
+    function setAIOutputBusy(busy, statusText) {
+      aiOutputRuntime.aiBusy = Boolean(busy);
+      if (aoGenAiBtn) {
+        aoGenAiBtn.disabled = aiOutputRuntime.aiBusy;
+        aoGenAiBtn.innerHTML = aiOutputRuntime.aiBusy
+          ? '<i class="fa-solid fa-spinner fa-spin"></i> 生成中...'
+          : '<i class="fa-solid fa-sparkles"></i> AI 一键生成指令';
+      }
+      if (aoCancelAiBtn) {
+        aoCancelAiBtn.style.display = aiOutputRuntime.aiBusy ? '' : 'none';
+      }
+      if (aoAiStatusEl) {
+        if (statusText) {
+          aoAiStatusEl.style.display = '';
+          aoAiStatusEl.textContent = statusText;
+        } else {
+          aoAiStatusEl.style.display = 'none';
+          aoAiStatusEl.textContent = '';
+        }
+      }
+    }
+
+    if (aoToggleBtn && aoBodyEl) {
+      aoToggleBtn.onclick = function() {
+        aiOutputRuntime.expanded = !aiOutputRuntime.expanded;
+        aoBodyEl.hidden = !aiOutputRuntime.expanded;
+        aoToggleBtn.setAttribute('aria-expanded', aiOutputRuntime.expanded ? 'true' : 'false');
+        if (aoChevronEl) {
+          aoChevronEl.className = aiOutputRuntime.expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+        }
+        if (aiOutputRuntime.expanded) {
+          gatherCurrentValues();
+          refreshAIOutputPreviewAndDiagnostics();
+        }
+      };
+    }
+
+    if (aoEnabledChk) {
+      aoEnabledChk.onchange = function() { refreshAIOutputPreviewAndDiagnostics(); };
+    }
+    [aoTemplateEl, aoReqEl, aoConEl, aoTimingCondEl].forEach(function(el) {
+      if (el) el.addEventListener('input', function() { refreshAIOutputPreviewAndDiagnostics(); });
+    });
+    if (aoTimingEl) {
+      aoTimingEl.onchange = function() { refreshAIOutputPreviewAndDiagnostics(); };
+    }
+    if (aoInstructionEl) {
+      aoInstructionEl.addEventListener('input', function() {
+        aiOutputRuntime.manualEdited = true;
+        aiOutputDraft.instructionMode = 'custom';
+        aiOutputDraft.customInstruction = aoInstructionEl.value || '';
+        refreshAIOutputPreviewAndDiagnostics(aiOutputDraft.customInstruction);
+      });
+    }
+    if (aoResetAutoBtn) {
+      aoResetAutoBtn.onclick = function() {
+        aiOutputRuntime.manualEdited = false;
+        aiOutputDraft.instructionMode = 'structured';
+        aiOutputDraft.customInstruction = '';
+        refreshAIOutputPreviewAndDiagnostics();
+      };
+    }
+    if (aoUseTargetBtn) {
+      aoUseTargetBtn.onclick = function() {
+        gatherCurrentValues();
+        var targetNow = currentMode === 'general' ? (generalDraft.target || '') : (getCurrentToolDraft().target || '');
+        if (!targetNow.trim()) {
+          notifyToast('当前规则尚未填写目标结构');
+          return;
+        }
+        if (aoTemplateEl) aoTemplateEl.value = targetNow.trim();
+        refreshAIOutputPreviewAndDiagnostics();
+        notifyToast('已带入当前规则目标结构');
+      };
+    }
+    if (aoGenLocalBtn) {
+      aoGenLocalBtn.onclick = function() {
+        gatherCurrentValues();
+        if (aiOutputRuntime.manualEdited) {
+          var ok = typeof global.confirm === 'function'
+            ? global.confirm('检测到你已手动编辑过最终指令，本地生成将覆盖当前内容。是否继续？')
+            : true;
+          if (!ok) return;
+        }
+        aiOutputRuntime.manualEdited = false;
+        aiOutputDraft.instructionMode = 'structured';
+        aiOutputDraft.customInstruction = '';
+        var generated = computeLocalInstructionText(true);
+        refreshAIOutputPreviewAndDiagnostics(generated);
+        notifyToast('已在本地生成输出指令（未调用 AI）');
+      };
+    }
+    if (aoCopyBtn) {
+      aoCopyBtn.onclick = async function() {
+        var textToCopy = aoInstructionEl ? (aoInstructionEl.value || '') : computeLocalInstructionText(false);
+        if (!textToCopy.trim()) {
+          notifyToast('当前没有可复制的指令内容');
+          return;
+        }
+        try {
+          if (global.navigator && global.navigator.clipboard && typeof global.navigator.clipboard.writeText === 'function') {
+            await global.navigator.clipboard.writeText(textToCopy);
+            notifyToast('已复制输出指令');
+          } else {
+            notifyToast('当前环境不支持自动复制，请手动全选复制');
+          }
+        } catch (_) {
+          notifyToast('复制失败，请手动全选复制');
+        }
+      };
+    }
+    if (aoCancelAiBtn) {
+      aoCancelAiBtn.onclick = function() {
+        if (aiOutputRuntime.abortCtrl) {
+          try { aiOutputRuntime.abortCtrl.abort(); } catch (_) {}
+          aiOutputRuntime.abortCtrl = null;
+        }
+        if (aiOutputMod && typeof aiOutputMod.cancelInstructionGeneration === 'function') {
+          aiOutputMod.cancelInstructionGeneration(cleanScope, aiOutputRuleKey);
+        }
+        setAIOutputBusy(false, '已取消 AI 生成。');
+      };
+    }
+    if (aoGenAiBtn) {
+      aoGenAiBtn.onclick = async function() {
+        if (aiOutputRuntime.aiBusy) return;
+        gatherCurrentValues();
+        syncAIOutputDraftFromInputs();
+        if (!aiOutputMod || typeof aiOutputMod.generateInstructionWithAI !== 'function') {
+          setAIOutputBusy(false, 'AI 输出指令助手模块未加载。');
+          return;
+        }
+        var aiApi = AI();
+        if (!aiApi || typeof aiApi.requestChatCompletion !== 'function') {
+          setAIOutputBusy(false, '当前未检测到可用的 AI 请求服务，请先完成模型 API 配置。');
+          return;
+        }
+        var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        aiOutputRuntime.abortCtrl = ctrl;
+        aiOutputRuntime.pendingDraft = null;
+        if (aoDraftBoxEl) aoDraftBoxEl.style.display = 'none';
+        setAIOutputBusy(true, '');
+
+        var res = await aiOutputMod.generateInstructionWithAI({
+          scope: cleanScope,
+          rule: buildRuleSnapshotForAIOutput(),
+          aiOutput: aiOutputDraft,
+          signal: ctrl ? ctrl.signal : undefined,
+          requestFn: async function(reqOpts) {
+            var resp = await aiApi.requestChatCompletion({
+              messages: reqOpts.messages,
+              temperature: 0.2,
+              signal: reqOpts.signal
+            });
+            if (typeof resp === 'string') return resp;
+            if (resp && typeof resp.content === 'string') return resp.content;
+            if (resp && typeof resp.text === 'string') return resp.text;
+            if (resp && resp.choices && resp.choices[0] && resp.choices[0].message) {
+              return resp.choices[0].message.content || '';
+            }
+            return '';
+          }
+        });
+
+        aiOutputRuntime.abortCtrl = null;
+        if (!res || !res.ok) {
+          var errMsg = (res && res.error) ? res.error : 'AI 生成失败，请稍后重试。';
+          if (res && res.code === 'ABORTED') {
+            setAIOutputBusy(false, '已取消生成。');
+          } else if (res && res.code === 'STALE_RESULT') {
+            setAIOutputBusy(false, '');
+          } else {
+            setAIOutputBusy(false, errMsg + '（可直接重试或使用「本地生成指令」）');
+          }
+          return;
+        }
+
+        aiOutputRuntime.pendingDraft = res;
+        if (aoDraftTextEl) aoDraftTextEl.textContent = res.previewText || '';
+        if (aoDraftBoxEl) aoDraftBoxEl.style.display = 'flex';
+        setAIOutputBusy(false, '');
+        notifyToast('已生成 AI 草稿，请预览确认后应用');
+      };
+    }
+    if (aoApplyDraftBtn) {
+      aoApplyDraftBtn.onclick = function() {
+        var pending = aiOutputRuntime.pendingDraft;
+        if (!pending || !pending.draft) return;
+        if (pending.draft.requirements && aoReqEl) aoReqEl.value = pending.draft.requirements;
+        if (pending.draft.constraints && aoConEl) aoConEl.value = pending.draft.constraints;
+        aiOutputRuntime.manualEdited = false;
+        aiOutputDraft.instructionMode = 'structured';
+        aiOutputDraft.customInstruction = '';
+        aiOutputRuntime.pendingDraft = null;
+        if (aoDraftBoxEl) aoDraftBoxEl.style.display = 'none';
+        refreshAIOutputPreviewAndDiagnostics(pending.previewText || computeLocalInstructionText(true));
+        notifyToast('已应用 AI 草稿，点击「保存规则」后生效');
+      };
+    }
+    if (aoDiscardDraftBtn) {
+      aoDiscardDraftBtn.onclick = function() {
+        aiOutputRuntime.pendingDraft = null;
+        if (aoDraftBoxEl) aoDraftBoxEl.style.display = 'none';
+      };
+    }
+
+    refreshAIOutputPreviewAndDiagnostics();
+
     var saveBtnEl = q('ed-save');
     if (saveBtnEl) {
       saveBtnEl.onclick = async function() {
@@ -13662,7 +14121,14 @@
           flags: active.flags,
           replacement: active.replacement,
           enabled: currentMode === 'general' ? generalDraft.enabled : toolCommon.enabled,
-          userVisible: currentMode === 'general' ? generalDraft.userVisible : toolCommon.userVisible
+          userVisible: currentMode === 'general' ? generalDraft.userVisible : toolCommon.userVisible,
+          aiOutput: (function() {
+            syncAIOutputDraftFromInputs();
+            if (aiOutputMod && typeof aiOutputMod.normalizeAIOutputConfig === 'function') {
+              return aiOutputMod.normalizeAIOutputConfig(aiOutputDraft);
+            }
+            return Object.assign({}, aiOutputDraft);
+          })()
         };
 
         if (!payload.pattern) {
@@ -15764,6 +16230,38 @@
               (rule.target ? ('<div><strong>目标：</strong><code>' + escapeHtml(rule.target) + '</code></div>') : '') +
               '<div><strong>表达式：</strong><div class="aiw-regex-expr-preview" style="margin-top:4px;">' + escapeHtml(summary) + '</div></div>' +
               '<div><strong>替换内容：</strong><div class="aiw-regex-expr-preview" style="margin-top:4px;">' + escapeHtml(rule.replacement || '(空)') + '</div></div>' +
+              (function() {
+                var aoModList = global.AiWorkspaceRegexAIOutput || null;
+                var rawAo = rule.aiOutput && typeof rule.aiOutput === 'object' ? rule.aiOutput : null;
+                var hasAoConfigured = Boolean(
+                  rawAo && (
+                    rawAo.enabled === true ||
+                    String(rawAo.template || '').trim() ||
+                    String(rawAo.requirements || '').trim() ||
+                    String(rawAo.constraints || '').trim() ||
+                    String(rawAo.customInstruction || '').trim()
+                  )
+                );
+                if (!hasAoConfigured) {
+                  return '<div><strong>AI 输出联动：</strong><span style="color:var(--aiw-hint);">未配置 AI 输出联动</span></div>';
+                }
+                var aoStatusText = rawAo.enabled ? '已启用' : '已配置（未启用）';
+                var aoInstPreview = (aoModList && typeof aoModList.buildLocalInstruction === 'function')
+                  ? aoModList.buildLocalInstruction(rule, rawAo)
+                  : (rawAo.customInstruction || rawAo.template || '');
+                var aoShort = aoInstPreview.length > 90 ? (aoInstPreview.slice(0, 90) + '...') : aoInstPreview;
+                return '<div style="display:flex;flex-direction:column;gap:4px;">' +
+                  '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+                    '<span><strong>AI 输出联动：</strong><span style="color:' + (rawAo.enabled ? 'var(--aiw-pink-deep)' : 'var(--aiw-hint)') + ';">' + escapeHtml(aoStatusText) + '</span></span>' +
+                    '<div style="display:flex;align-items:center;gap:6px;">' +
+                      '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-regex-ao-view="' + escapeHtml(rule.id) + '" style="padding:2px 8px;font-size:11.5px;">查看指令</button>' +
+                      '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-regex-ao-copy="' + escapeHtml(rule.id) + '" style="padding:2px 8px;font-size:11.5px;">复制指令</button>' +
+                    '</div>' +
+                  '</div>' +
+                  (rawAo.template ? ('<div style="font-size:11.5px;color:var(--aiw-hint);">输出结构：<code>' + escapeHtml(String(rawAo.template).replace(/\s+/g, ' ').slice(0, 80)) + '</code></div>') : '') +
+                  (aoShort ? ('<div class="aiw-regex-expr-preview" style="font-size:11.5px;">' + escapeHtml(aoShort) + '</div>') : '') +
+                '</div>';
+              })() +
               '<div style="display:flex;align-items:center;gap:14px;color:var(--aiw-hint);font-size:11.5px;flex-wrap:wrap;">' +
                 '<span>创建：' + escapeHtml(String(rule.createdAt || '').slice(0, 19).replace('T', ' ')) + '</span>' +
                 '<span>修改：' + escapeHtml(String(rule.updatedAt || '').slice(0, 19).replace('T', ' ')) + '</span>' +
@@ -16349,6 +16847,61 @@
 
       var retryBtn = containerEl.querySelector('[data-regex-action="retry"]');
       if (retryBtn) retryBtn.onclick = function() { loadRules(); };
+
+      containerEl.querySelectorAll('[data-regex-ao-view]').forEach(function(btn) {
+        btn.onclick = function() {
+          var id = btn.getAttribute('data-regex-ao-view');
+          var targetRule = state.rules.find(function(r) { return r.id === id; });
+          if (!targetRule || !targetRule.aiOutput) return;
+          var aoModV = global.AiWorkspaceRegexAIOutput || null;
+          var fullText = (aoModV && typeof aoModV.buildLocalInstruction === 'function')
+            ? aoModV.buildLocalInstruction(targetRule, targetRule.aiOutput)
+            : (targetRule.aiOutput.customInstruction || targetRule.aiOutput.template || '');
+          var modalV = openRegexSharedModal({
+            title: 'AI 输出指令 · ' + (targetRule.name || '未命名规则'),
+            bodyHtml: '<textarea class="aiw-field-textarea aiw-mono-ta" rows="10" readonly style="width:100%;">' + escapeHtml(fullText) + '</textarea>',
+            footerHtml: '<div class="aiw-regex-editor-foot-inner">' +
+              '<button type="button" class="aiw-regex-foot-ghost" data-ao-v-close="1">关闭</button>' +
+              '<button type="button" class="aiw-regex-foot-primary" data-ao-v-copy="1">复制指令</button>' +
+            '</div>'
+          });
+          if (modalV) {
+            var cBtn = modalV.querySelector('[data-ao-v-close="1"]');
+            if (cBtn) cBtn.onclick = function() { closeRegexSharedModal(modalV); };
+            var cpBtn = modalV.querySelector('[data-ao-v-copy="1"]');
+            if (cpBtn) cpBtn.onclick = async function() {
+              try {
+                if (global.navigator && global.navigator.clipboard && typeof global.navigator.clipboard.writeText === 'function') {
+                  await global.navigator.clipboard.writeText(fullText);
+                  notifyToast('已复制输出指令');
+                }
+              } catch (_) { notifyToast('复制失败，请手动复制'); }
+            };
+          }
+        };
+      });
+
+      containerEl.querySelectorAll('[data-regex-ao-copy]').forEach(function(btn) {
+        btn.onclick = async function() {
+          var id = btn.getAttribute('data-regex-ao-copy');
+          var targetRule = state.rules.find(function(r) { return r.id === id; });
+          if (!targetRule || !targetRule.aiOutput) return;
+          var aoModC = global.AiWorkspaceRegexAIOutput || null;
+          var fullText = (aoModC && typeof aoModC.buildLocalInstruction === 'function')
+            ? aoModC.buildLocalInstruction(targetRule, targetRule.aiOutput)
+            : (targetRule.aiOutput.customInstruction || targetRule.aiOutput.template || '');
+          try {
+            if (global.navigator && global.navigator.clipboard && typeof global.navigator.clipboard.writeText === 'function') {
+              await global.navigator.clipboard.writeText(fullText);
+              notifyToast('已复制输出指令');
+            } else {
+              notifyToast('当前环境不支持自动复制，请点「查看指令」手动复制');
+            }
+          } catch (_) {
+            notifyToast('复制失败，请点「查看指令」手动复制');
+          }
+        };
+      });
 
       containerEl.querySelectorAll('[data-regex-edit]').forEach(function(btn) {
         btn.onclick = function() {
