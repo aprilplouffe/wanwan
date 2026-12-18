@@ -1052,6 +1052,10 @@
         if (!adapted || !adapted.supported) return Promise.resolve();
 
         var rec = _zhiyuRegexStage.controllersByMsgId[liveMsg.id];
+        if (rec && rec.finalizing && rec.revision === adapted.messageRevision && rec.controller && !rec.controller.getState().disposed) {
+          rec.controller.updateContainer(item.bubbleEl);
+          return Promise.resolve();
+        }
         if (rec && rec.revision !== adapted.messageRevision) {
           try { rec.controller.disposeMessageRenderer(); } catch (_) {}
           rec = null;
@@ -1076,6 +1080,27 @@
           rec.controller.updateContainer(item.bubbleEl);
         }
 
+        var cachedPresZ = rec.lastPresentation || (typeof pipe.getLatestPresentation === 'function'
+          ? pipe.getLatestPresentation({
+              scope: 'zhiyu',
+              contextId: _zhiyuRegexStage.contextId,
+              conversationId: curChatId,
+              messageId: liveMsg.id
+            })
+          : null);
+        if (
+          cachedPresZ &&
+          typeof pipe.isPresentationValid === 'function' &&
+          pipe.isPresentationValid(cachedPresZ) &&
+          cachedPresZ.messageRevision === adapted.messageRevision
+        ) {
+          var syncResZ = rec.controller.renderMessagePresentation(cachedPresZ);
+          if (syncResZ && syncResZ.rendered) {
+            rec.lastPresentation = cachedPresZ;
+            return Promise.resolve();
+          }
+        }
+
         return pipe.prepareMessagePresentation({
           scope: 'zhiyu',
           contextId: _zhiyuRegexStage.contextId,
@@ -1089,8 +1114,10 @@
           if (!item.bubbleEl.isConnected) return;
           var latestChatId = String(_state.activeChatId || (_state.activeChat && _state.activeChat.id) || 'draft_chat');
           if (latestChatId !== curChatId) return;
-          rec.lastPresentation = presentation;
-          rec.controller.renderMessagePresentation(presentation);
+          var renderResZ = rec.controller.renderMessagePresentation(presentation);
+          if (renderResZ && renderResZ.rendered) {
+            rec.lastPresentation = presentation;
+          }
         });
       };
     });
@@ -1176,6 +1203,10 @@
         if (!adapted || !adapted.supported) return Promise.resolve();
 
         var rec = _dreamRegexStage.controllersByMsgId[liveMsg.id];
+        if (rec && rec.finalizing && rec.revision === adapted.messageRevision && rec.controller && !rec.controller.getState().disposed) {
+          rec.controller.updateContainer(item.bubbleEl);
+          return Promise.resolve();
+        }
         if (rec && rec.revision !== adapted.messageRevision) {
           try { rec.controller.disposeMessageRenderer(); } catch (_) {}
           rec = null;
@@ -1200,6 +1231,27 @@
           rec.controller.updateContainer(item.bubbleEl);
         }
 
+        var cachedPresD = rec.lastPresentation || (typeof pipe.getLatestPresentation === 'function'
+          ? pipe.getLatestPresentation({
+              scope: 'dream',
+              contextId: expectedCtxId,
+              conversationId: curStoryId,
+              messageId: liveMsg.id
+            })
+          : null);
+        if (
+          cachedPresD &&
+          typeof pipe.isPresentationValid === 'function' &&
+          pipe.isPresentationValid(cachedPresD) &&
+          cachedPresD.messageRevision === adapted.messageRevision
+        ) {
+          var syncResD = rec.controller.renderMessagePresentation(cachedPresD);
+          if (syncResD && syncResD.rendered) {
+            rec.lastPresentation = cachedPresD;
+            return Promise.resolve();
+          }
+        }
+
         return pipe.prepareMessagePresentation({
           scope: 'dream',
           contextId: expectedCtxId,
@@ -1217,8 +1269,10 @@
           }
           if (!rec || !rec.controller || rec.controller.getState().disposed) return;
           if (!item.bubbleEl.isConnected || !mainEl.isConnected) return;
-          rec.lastPresentation = presentation;
-          rec.controller.renderMessagePresentation(presentation);
+          var renderResD = rec.controller.renderMessagePresentation(presentation);
+          if (renderResD && renderResD.rendered) {
+            rec.lastPresentation = presentation;
+          }
         });
       };
     });
@@ -20333,10 +20387,17 @@
           if (distFromBottom < 120) {
             mainEl.scrollTop = mainEl.scrollHeight;
           }
-          var finalRev = 'dream_final_' + (msgObj.editedAt || msgObj.updatedAt || msgObj.createdAt || 0) + '_' + String(msgObj.content || '').length;
+          var dreamPipeFin = getRegexPipelineMod();
+          var adaptedDreamFin = (dreamPipeFin && typeof dreamPipeFin.adaptDreamMessage === 'function')
+            ? dreamPipeFin.adaptDreamMessage(msgObj, { conversationId: curStoryIdFin })
+            : null;
+          var finalRev = (adaptedDreamFin && adaptedDreamFin.messageRevision)
+            ? adaptedDreamFin.messageRevision
+            : ('dream_final_' + (msgObj.editedAt || msgObj.updatedAt || msgObj.createdAt || 0) + '_' + String(msgObj.content || '').length);
           var ctrlRef = recFin.streamingController;
           recFin.streamingController = null;
           recFin.revision = finalRev;
+          recFin.finalizing = true;
           streamMod.finalizeStreamingPresentation(ctrlRef, {
             finalRawContent: String(msgObj.content || ''),
             interrupted: !!(msgObj.aborted || msgObj.error),
@@ -20344,15 +20405,41 @@
             error: msgObj.error || null,
             messageRevision: finalRev
           }).then(function(finRes) {
-            if (recFin && finRes && finRes.presentation) {
+            if (recFin) recFin.finalizing = false;
+            var needRecoverD = !!(finRes && finRes.renderResult && finRes.renderResult.rendered === false);
+            if (!needRecoverD && recFin && finRes && finRes.presentation) {
               recFin.lastPresentation = finRes.presentation;
             }
             try { streamMod.disposeStreamingController(ctrlRef, { disposeRenderer: false }); } catch (_) {}
+            if (needRecoverD && _activeDreamSession === storySession && mainEl && mainEl.isConnected && isChatRegexEnabled('dream')) {
+              scheduleDreamRegexPass(mainEl, storySession);
+            }
             var postDist = mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight;
             if (distFromBottom < 120 || postDist < 120) {
               mainEl.scrollTop = mainEl.scrollHeight;
             }
+          }).catch(function() {
+            if (recFin) recFin.finalizing = false;
+            try { streamMod.disposeStreamingController(ctrlRef, { disposeRenderer: false }); } catch (_) {}
+            if (_activeDreamSession === storySession && mainEl && mainEl.isConnected && isChatRegexEnabled('dream')) {
+              scheduleDreamRegexPass(mainEl, storySession);
+            }
           });
+          return;
+        }
+        if (regexActive && rowFin && bubbleFin && bubbleFin.isConnected) {
+          var totalFinFb = storySession.messages.length;
+          var idxFinFb = storySession.messages.indexOf(msgObj);
+          replaceSiblingNodesAroundBubble(
+            rowFin,
+            bubbleFin,
+            renderDreamMessageItemHtml(msgObj, idxFinFb >= 0 ? idxFinFb : (totalFinFb - 1), totalFinFb)
+          );
+          applyDreamAppearanceStyles(layer, storySession.appearanceConfig);
+          scheduleDreamRegexPass(mainEl, storySession);
+          if (distFromBottom < 120) {
+            mainEl.scrollTop = mainEl.scrollHeight;
+          }
           return;
         }
         refreshDreamMessageListDom(distFromBottom >= 120);
@@ -24619,6 +24706,11 @@
             messageRevision: rec.revision
           });
         }
+      } else if (!msg.streaming && isChatRegexEnabled('zhiyu') && msg.content) {
+        var existingZRec = _zhiyuRegexStage.controllersByMsgId[msg.id];
+        if (!existingZRec || (!existingZRec.finalizing && (!existingZRec.controller || existingZRec.controller.getState().disposed))) {
+          scheduleZhiyuRegexPass(page);
+        }
       } else {
         bubble.innerHTML = msg.content
           ? renderMarkdownHtml(msg.content)
@@ -24653,7 +24745,7 @@
     var bubbleEl = rowEl ? rowEl.querySelector('.aiw-msg-bubble') : null;
     var rec = _zhiyuRegexStage.controllersByMsgId[assistantMsg.id];
 
-    if (!rowEl || !bubbleEl || !bubbleEl.isConnected || !rec || !rec.streamingController) {
+    if (!rowEl || !bubbleEl || !bubbleEl.isConnected) {
       updateMainStage(page);
       return;
     }
@@ -24672,10 +24764,22 @@
       scrollEl.scrollTop = scrollEl.scrollHeight;
     }
 
-    var nextRev = 'zhiyu_final_' + (assistantMsg.editedAt || assistantMsg.updatedAt || assistantMsg.createdAt || 0) + '_' + String(assistantMsg.content || '').length;
+    if (!rec || !rec.streamingController) {
+      scheduleZhiyuRegexPass(page);
+      return;
+    }
+
+    var zhiyuPipeFin = getRegexPipelineMod();
+    var adaptedZhiyuFin = (zhiyuPipeFin && typeof zhiyuPipeFin.adaptZhiyuMessage === 'function')
+      ? zhiyuPipeFin.adaptZhiyuMessage(assistantMsg, { conversationId: activeChatIdNow })
+      : null;
+    var nextRev = (adaptedZhiyuFin && adaptedZhiyuFin.messageRevision)
+      ? adaptedZhiyuFin.messageRevision
+      : ('zhiyu_final_' + (assistantMsg.editedAt || assistantMsg.updatedAt || assistantMsg.createdAt || 0) + '_' + String(assistantMsg.content || '').length);
     var streamCtrlRef = rec.streamingController;
     rec.streamingController = null;
     rec.revision = nextRev;
+    rec.finalizing = true;
 
     streamMod.finalizeStreamingPresentation(streamCtrlRef, {
       finalRawContent: String(assistantMsg.content || ''),
@@ -24684,12 +24788,23 @@
       error: assistantMsg.error || null,
       messageRevision: nextRev
     }).then(function(finRes) {
-      if (rec && finRes && finRes.presentation) {
+      if (rec) rec.finalizing = false;
+      var needRecoverZ = !!(finRes && finRes.renderResult && finRes.renderResult.rendered === false);
+      if (!needRecoverZ && rec && finRes && finRes.presentation) {
         rec.lastPresentation = finRes.presentation;
       }
       try { streamMod.disposeStreamingController(streamCtrlRef, { disposeRenderer: false }); } catch (_) {}
+      if (needRecoverZ && page && page.isConnected && isChatRegexEnabled('zhiyu')) {
+        scheduleZhiyuRegexPass(page);
+      }
       if (scrollEl && (distFromBottom < 120 || (scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight) < 120)) {
         scrollEl.scrollTop = scrollEl.scrollHeight;
+      }
+    }).catch(function() {
+      if (rec) rec.finalizing = false;
+      try { streamMod.disposeStreamingController(streamCtrlRef, { disposeRenderer: false }); } catch (_) {}
+      if (page && page.isConnected && isChatRegexEnabled('zhiyu')) {
+        scheduleZhiyuRegexPass(page);
       }
     });
   }

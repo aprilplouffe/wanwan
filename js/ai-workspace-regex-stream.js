@@ -910,6 +910,7 @@
             renderRes = renderController.renderMessagePresentation(presentation);
           }
 
+          var renderRejected = !!(renderRes && renderRes.rendered === false);
           var finalStatus = isInterrupted
             ? STREAM_STATES.INTERRUPTED
             : (presentation && presentation.isFallback ? STREAM_STATES.FALLBACK : STREAM_STATES.COMPLETED);
@@ -917,8 +918,9 @@
           cleanupBindings();
 
           return {
-            ok: true,
-            status: finalStatus,
+            ok: !renderRejected,
+            status: renderRejected ? 'render_rejected' : finalStatus,
+            reason: renderRejected ? (renderRes.reason || 'RENDER_REJECTED') : undefined,
             rawContent: finalRaw,
             displayContent: presentation ? presentation.displayContent : finalRaw,
             presentation: presentation,
