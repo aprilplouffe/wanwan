@@ -41,9 +41,9 @@ test('正式聊天正则默认开启且双业务开关严格隔离', () => {
   assert.equal(rnd.isScopeRenderEnabled('zhiyu'), false);
   assert.equal(rnd.isScopeRenderEnabled('dream'), true);
 
-  // AI 输出联动继续保持默认双关闭
-  assert.equal(env.AiWorkspaceRegexAIOutput.isAIOutputInjectionEnabled('zhiyu'), false);
-  assert.equal(env.AiWorkspaceRegexAIOutput.isAIOutputInjectionEnabled('dream'), false);
+  // 11-F2：AI 输出联动已正式启用（双业务独立控制）
+  assert.equal(env.AiWorkspaceRegexAIOutput.isAIOutputInjectionEnabled('zhiyu'), true);
+  assert.equal(env.AiWorkspaceRegexAIOutput.isAIOutputInjectionEnabled('dream'), true);
 });
 
 test('最小接入规则筛选：无需 AI 输出联动、用户可见性或全局 CSS 即可生效', () => {

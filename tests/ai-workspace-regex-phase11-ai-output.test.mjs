@@ -45,11 +45,15 @@ function loadPhase11Env() {
   return ctx;
 }
 
-test('11.8 默认双关闭：AI 输出注入测试开关默认均为 false', () => {
+test('11.8 / 11-F2 默认正式启用：关闭单业务开关时才跳过该业务注入', () => {
   const env = loadPhase11Env();
   const ao = env.AiWorkspaceRegexAIOutput;
+  assert.equal(ao.isAIOutputInjectionEnabled('zhiyu'), true);
+  assert.equal(ao.isAIOutputInjectionEnabled('dream'), true);
+
+  ao.setAIOutputInjectionEnabled('zhiyu', false);
   assert.equal(ao.isAIOutputInjectionEnabled('zhiyu'), false);
-  assert.equal(ao.isAIOutputInjectionEnabled('dream'), false);
+  assert.equal(ao.isAIOutputInjectionEnabled('dream'), true);
 
   const built = ao.buildAIOutputPromptSection({
     scope: 'zhiyu',

@@ -72,16 +72,16 @@ test('11-F1 正则列表展开详情区展示 AI 输出联动状态及查看/复
 });
 
 test('11-F1 index.html 已更新 settings.js 缓存版本号', () => {
-  assert.ok(indexHtml.includes('js/ai-workspace-settings.js?v=2.9.23'), 'settings.js cache version should be bumped');
+  assert.ok(indexHtml.includes('js/ai-workspace-settings.js?v=2.9.24'), 'settings.js cache version should be bumped');
 });
 
-test('11-F1 知屿与织梦正式请求均已接入且保持默认双关闭与内部任务排除', () => {
+test('11-F1 / 11-F2 知屿与织梦正式请求均已接入且默认正式启用、内部任务排除', () => {
   assert.ok(workspaceSrc.includes("isAIOutputInjectionEnabled('dream')"), 'dream formal hook must exist');
   assert.ok(workspaceSrc.includes("isAIOutputInjectionEnabled('zhiyu')"), 'zhiyu formal hook must exist');
 
   const ao = loadAIOutputModule();
-  assert.equal(ao.isAIOutputInjectionEnabled('zhiyu'), false);
-  assert.equal(ao.isAIOutputInjectionEnabled('dream'), false);
+  assert.equal(ao.isAIOutputInjectionEnabled('zhiyu'), true);
+  assert.equal(ao.isAIOutputInjectionEnabled('dream'), true);
 
   const skipped = ao.buildAIOutputPromptSection({
     scope: 'zhiyu',

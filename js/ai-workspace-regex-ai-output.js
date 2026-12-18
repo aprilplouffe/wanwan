@@ -25,11 +25,15 @@
     internal: true
   };
 
-  // 默认严格双关闭：不得擅自默认启用正式 AI 输出注入
+  // 11-F2 正式启用：用户启用规则及 AI 输出联动后自动注入，无需开启隐藏控制台开关（按业务严格隔离）
   var DEFAULT_AI_OUTPUT_TEST_FLAGS = Object.freeze({
-    zhiyu: false,
-    dream: false
+    zhiyu: true,
+    dream: true
   });
+  var _lastDiagnostics = {
+    zhiyu: null,
+    dream: null
+  };
   var _testFlags = {
     zhiyu: DEFAULT_AI_OUTPUT_TEST_FLAGS.zhiyu,
     dream: DEFAULT_AI_OUTPUT_TEST_FLAGS.dream
@@ -277,21 +281,44 @@
     ].join('::');
   }
 
+  function hashQuickText(str) {
+    var s = String(str || '');
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) {
+      h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    }
+    return (h >>> 0).toString(36);
+  }
+
   function computeRulesFingerprint(rules) {
     if (!Array.isArray(rules) || rules.length === 0) return 'empty';
     var parts = [];
     for (var i = 0; i < rules.length; i++) {
       var r = rules[i];
       if (!r) continue;
+      var ao = r.aiOutput && typeof r.aiOutput === 'object' ? r.aiOutput : null;
       var bRev = r.binding && r.binding.bindingRevision ? r.binding.bindingRevision : 1;
-      var aoRev = r.aiOutput && r.aiOutput.revision ? r.aiOutput.revision : 1;
+      var aoRev = ao && ao.revision ? ao.revision : 1;
+      var aoContentSig = ao
+        ? [
+            ao.instructionMode || 'structured',
+            ao.timing || 'replyEnd',
+            ao.outputGroup || '',
+            hashQuickText(ao.timingCondition),
+            hashQuickText(ao.template),
+            hashQuickText(ao.requirements),
+            hashQuickText(ao.constraints),
+            hashQuickText(ao.customInstruction)
+          ].join(',')
+        : 'none';
       parts.push(
         String(r.id || i) + ':' +
         (r.enabled ? '1' : '0') + ':' +
         String(r.order || 0) + ':' +
         bRev + ':' +
         aoRev + ':' +
-        (r.aiOutput && r.aiOutput.enabled ? '1' : '0')
+        (ao && ao.enabled ? '1' : '0') + ':' +
+        aoContentSig
       );
     }
     return parts.join('|');
@@ -851,6 +878,7 @@
 
     var emptyStats = {
       ruleCount: 0,
+      ruleIds: [],
       totalChars: 0,
       estimatedTokens: 0,
       isEstimate: true,
@@ -936,6 +964,7 @@
       diagnostics: diagnostics,
       stats: {
         ruleCount: entries.length,
+        ruleIds: entries.map(function(item) { return String((item.rule && item.rule.id) || ''); }).filter(Boolean),
         totalChars: fullBlock.length,
         estimatedTokens: tok.estimatedTokens,
         isEstimate: true,
@@ -948,6 +977,39 @@
     };
   }
 
+  function recordLastRequestDiagnostic(scope, info) {
+    var cleanScope = normalizeScope(scope);
+    if (!cleanScope) return null;
+    var srcInfo = info && typeof info === 'object' ? info : {};
+    var rec = {
+      scope: cleanScope,
+      requestId: String(srcInfo.requestId || ''),
+      requestType: String(srcInfo.requestType || ''),
+      ruleIds: Array.isArray(srcInfo.ruleIds) ? srcInfo.ruleIds.slice(0, 50).map(String) : [],
+      instructionCount: Number(srcInfo.instructionCount) || 0,
+      totalChars: Number(srcInfo.totalChars) || 0,
+      injected: srcInfo.injected === true,
+      skippedByFlag: srcInfo.skippedByFlag === true,
+      skippedByTask: srcInfo.skippedByTask === true,
+      apiProtocol: String(srcInfo.apiProtocol || 'openai-compatible'),
+      reason: String(srcInfo.reason || ''),
+      diagnostics: Array.isArray(srcInfo.diagnostics) ? srcInfo.diagnostics.slice(0, 10).map(String) : [],
+      recordedAt: new Date().toISOString()
+    };
+    _lastDiagnostics[cleanScope] = rec;
+    return rec;
+  }
+
+  function getLastRequestDiagnostic(scope) {
+    var cleanScope = normalizeScope(scope);
+    if (!cleanScope) return null;
+    return _lastDiagnostics[cleanScope] || null;
+  }
+
+  function collectEffectiveRegexOutputInstructions(options) {
+    return buildAIOutputPromptSection(options);
+  }
+
   function getDiagnosticsSnapshot() {
     return {
       version: MODULE_VERSION,
@@ -957,7 +1019,11 @@
       },
       cacheEntries: _effectiveCache.size,
       maxCacheEntries: MAX_CACHE_ENTRIES,
-      sessionOverrideRevisions: Object.assign({}, _sessionOverrideRevisions)
+      sessionOverrideRevisions: Object.assign({}, _sessionOverrideRevisions),
+      lastDiagnostics: {
+        zhiyu: _lastDiagnostics.zhiyu,
+        dream: _lastDiagnostics.dream
+      }
     };
   }
 
@@ -988,6 +1054,9 @@
     processGreetingPreview: processGreetingPreview,
     detectInstructionConflicts: detectInstructionConflicts,
     buildAIOutputPromptSection: buildAIOutputPromptSection,
+    collectEffectiveRegexOutputInstructions: collectEffectiveRegexOutputInstructions,
+    recordLastRequestDiagnostic: recordLastRequestDiagnostic,
+    getLastRequestDiagnostic: getLastRequestDiagnostic,
     invalidateScopeCache: invalidateScopeCache,
     disposeContext: disposeContext,
     getDiagnosticsSnapshot: getDiagnosticsSnapshot

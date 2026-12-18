@@ -11944,9 +11944,21 @@
             '</button>' +
             '<div class="aiw-regex-capture-body" data-re="ao-body" hidden style="padding:8px 0 6px;display:flex;flex-direction:column;gap:10px;">' +
               '<div class="aiw-regex-hint" data-re="ao-gate-notice" style="padding:7px 9px;border-radius:8px;background:var(--aiw-surface-2,rgba(0,0,0,0.03));line-height:1.5;">' +
-                (aiOutputGlobalEnabled
-                  ? '当前业务「AI 输出联动」全局注入开关已开启；保存并启用后将注入正式聊天请求（不注入摘要/凝练/记忆提取任务）。'
-                  : '说明：当前业务「AI 输出联动」全局注入开关处于关闭状态；你可先在此配置并保存指令，待全局开关正式开启后才会注入实际 AI 请求。') +
+                (function() {
+                  if (!aiOutputGlobalEnabled) {
+                    return '说明：当前业务「AI 输出联动」全局注入开关已关闭，保存后不会注入正式 AI 请求。';
+                  }
+                  var lastDiag = (aiOutputMod && typeof aiOutputMod.getLastRequestDiagnostic === 'function')
+                    ? aiOutputMod.getLastRequestDiagnostic(cleanScope)
+                    : null;
+                  if (!lastDiag) {
+                    return '正式注入已就绪：保存并启用后，下一次正式聊天请求将自动携带此指令（不注入摘要/凝练/记忆提取任务）。';
+                  }
+                  if (lastDiag.injected) {
+                    return '最近一次正式请求已注入（共 ' + lastDiag.instructionCount + ' 条，' + lastDiag.totalChars + ' 字符）；不注入内部摘要/记忆任务。';
+                  }
+                  return '最近一次正式请求未注入（原因：' + (lastDiag.reason || '无匹配启用规则') + '）。保存并启用后将在下一次请求生效。';
+                })() +
               '</div>' +
 
               '<label class="aiw-regex-switch-row" style="padding:6px 0;">' +
@@ -14124,10 +14136,13 @@
           userVisible: currentMode === 'general' ? generalDraft.userVisible : toolCommon.userVisible,
           aiOutput: (function() {
             syncAIOutputDraftFromInputs();
+            var nextAo = Object.assign({}, aiOutputDraft, {
+              revision: (Number(aiOutputDraft.revision) || 1) + 1
+            });
             if (aiOutputMod && typeof aiOutputMod.normalizeAIOutputConfig === 'function') {
-              return aiOutputMod.normalizeAIOutputConfig(aiOutputDraft);
+              return aiOutputMod.normalizeAIOutputConfig(nextAo);
             }
-            return Object.assign({}, aiOutputDraft);
+            return nextAo;
           })()
         };
 

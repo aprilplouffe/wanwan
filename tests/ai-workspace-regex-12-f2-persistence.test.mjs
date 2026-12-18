@@ -160,7 +160,7 @@ function makeBaseSandbox() {
 {
   const html = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
   assert.ok(html.includes('js/ai-workspace-regex-stream.js?v=1.0.1'), 'stream script version bumped');
-  assert.ok(html.includes('js/ai-workspace.js?v=2.0.33'), 'ai-workspace script version bumped');
+  assert.ok(html.includes('js/ai-workspace.js?v=2.0.34'), 'ai-workspace script version bumped');
 }
 
 console.log('ALL 12-F2 PERSISTENCE TESTS PASSED');

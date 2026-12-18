@@ -20640,6 +20640,21 @@
             ruleEpoch: typeof S().getRegexRuleEpoch === 'function' ? S().getRegexRuleEpoch('dream') : 1
           });
           dreamRegexAIOutputSection = dreamBuiltAO ? (dreamBuiltAO.block || '') : '';
+          if (typeof global.AiWorkspaceRegexAIOutput.recordLastRequestDiagnostic === 'function') {
+            var dStats = (dreamBuiltAO && dreamBuiltAO.stats) || {};
+            global.AiWorkspaceRegexAIOutput.recordLastRequestDiagnostic('dream', {
+              requestType: 'story',
+              ruleIds: dStats.ruleIds || [],
+              instructionCount: dStats.ruleCount || 0,
+              totalChars: dStats.totalChars || 0,
+              injected: Boolean(dreamRegexAIOutputSection),
+              skippedByFlag: Boolean(dStats.skippedByFlag),
+              skippedByTask: Boolean(dStats.skippedByTask),
+              apiProtocol: 'openai-compatible',
+              diagnostics: (dreamBuiltAO && dreamBuiltAO.diagnostics) || [],
+              reason: dreamRegexAIOutputSection ? 'injected' : (dStats.skippedByFlag ? 'flag_disabled' : (dStats.skippedByTask ? 'task_excluded' : 'no_matching_enabled_rule'))
+            });
+          }
         } catch (dreamAoErr) {
           console.warn('[RegexAIOutput] dream prompt section build skipped:', dreamAoErr);
         }
@@ -26420,6 +26435,21 @@
           ruleEpoch: typeof S().getRegexRuleEpoch === 'function' ? S().getRegexRuleEpoch('zhiyu') : 1
         });
         zhiyuRegexAIOutputSection = zhiyuBuiltAO ? (zhiyuBuiltAO.block || '') : '';
+        if (typeof global.AiWorkspaceRegexAIOutput.recordLastRequestDiagnostic === 'function') {
+          var zStats = (zhiyuBuiltAO && zhiyuBuiltAO.stats) || {};
+          global.AiWorkspaceRegexAIOutput.recordLastRequestDiagnostic('zhiyu', {
+            requestType: (turnOpts && turnOpts.isRegenerate) ? 'regenerate' : 'chat',
+            ruleIds: zStats.ruleIds || [],
+            instructionCount: zStats.ruleCount || 0,
+            totalChars: zStats.totalChars || 0,
+            injected: Boolean(zhiyuRegexAIOutputSection),
+            skippedByFlag: Boolean(zStats.skippedByFlag),
+            skippedByTask: Boolean(zStats.skippedByTask),
+            apiProtocol: 'openai-compatible',
+            diagnostics: (zhiyuBuiltAO && zhiyuBuiltAO.diagnostics) || [],
+            reason: zhiyuRegexAIOutputSection ? 'injected' : (zStats.skippedByFlag ? 'flag_disabled' : (zStats.skippedByTask ? 'task_excluded' : 'no_matching_enabled_rule'))
+          });
+        }
       } catch (zhiyuAoErr) {
         console.warn('[RegexAIOutput] zhiyu prompt section build skipped:', zhiyuAoErr);
       }
