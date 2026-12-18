@@ -4,7 +4,7 @@
 
   var EXPORT_FORMAT = 'ai-workspace-regex';
   var EXPORT_SCHEMA_VERSION = 1; // 导出文件格式版本（区别于数据库记录版本 rule.schemaVersion）
-  var SUPPORTED_IMPORT_SCHEMA_VERSIONS = [1];
+  var SUPPORTED_IMPORT_SCHEMA_VERSIONS = [1, 2];
 
   var LIMITS = {
     MAX_EXPORT_RULES: 500,
@@ -47,7 +47,9 @@
     'userVisible',
     'order',
     'toolOptions',
-    'captures'
+    'captures',
+    'binding',
+    'aiOutput'
   ];
 
   var ALLOWED_IMPORT_KEYS_MAP = {};
@@ -261,7 +263,7 @@
     var orderNum = Number(rawRule.order);
     var orderVal = Number.isFinite(orderNum) ? orderNum : 0;
 
-    return {
+    var exportObj = {
       name: rawRule.name,
       description: rawRule.description != null ? String(rawRule.description) : '',
       mode: modeVal,
@@ -276,6 +278,35 @@
       toolOptions: toolOptionsVal,
       captures: sanitizeCapturesMetadata(rawRule.captures)
     };
+    if (rawRule.binding && typeof rawRule.binding === 'object') {
+      var bt = rawRule.binding.messageTargets && typeof rawRule.binding.messageTargets === 'object' ? rawRule.binding.messageTargets : {};
+      // 不导出具体角色/会话/剧情 ID，防止跨业务或隐私 ID 泄漏
+      exportObj.binding = {
+        usageScope: String(rawRule.binding.usageScope || 'global').trim(),
+        boundIds: [],
+        messageTargets: {
+          aiReply: bt.aiReply !== false,
+          userMessage: bt.userMessage === true,
+          greeting: bt.greeting === true
+        }
+      };
+    }
+    if (rawRule.aiOutput && typeof rawRule.aiOutput === 'object') {
+      exportObj.aiOutput = {
+        enabled: rawRule.aiOutput.enabled === true,
+        template: rawRule.aiOutput.template != null ? String(rawRule.aiOutput.template) : '',
+        timing: String(rawRule.aiOutput.timing || 'replyEnd').trim(),
+        timingCondition: rawRule.aiOutput.timingCondition != null ? String(rawRule.aiOutput.timingCondition) : '',
+        requirements: rawRule.aiOutput.requirements != null ? String(rawRule.aiOutput.requirements) : '',
+        constraints: rawRule.aiOutput.constraints != null ? String(rawRule.aiOutput.constraints) : '',
+        customInstruction: rawRule.aiOutput.customInstruction != null ? String(rawRule.aiOutput.customInstruction) : '',
+        instructionMode: rawRule.aiOutput.instructionMode === 'custom' ? 'custom' : 'structured',
+        outputGroup: rawRule.aiOutput.outputGroup != null ? String(rawRule.aiOutput.outputGroup).trim() : '',
+        initialStateExample: rawRule.aiOutput.initialStateExample != null ? String(rawRule.aiOutput.initialStateExample) : '',
+        schemaVersion: 1
+      };
+    }
+    return exportObj;
   }
 
   function serializeRegexRules(scope, rules) {
@@ -1346,7 +1377,80 @@
       });
     }
 
+    // 11.8 导入兼容与安全策略：不自动激活 AI 输出联动；不自动恢复另一业务的角色/会话/剧情绑定
+    var importedBinding = null;
+    if (rawRecord.binding !== undefined && rawRecord.binding !== null) {
+      if (typeof rawRecord.binding !== 'object' || Array.isArray(rawRecord.binding)) {
+        warnings.push('binding 字段格式无效，已忽略并回退为默认配置');
+      } else {
+        var ibScope = String(rawRecord.binding.usageScope || 'global').trim();
+        var ibTargets = rawRecord.binding.messageTargets && typeof rawRecord.binding.messageTargets === 'object' ? rawRecord.binding.messageTargets : {};
+        var hasImportedIds = Array.isArray(rawRecord.binding.boundIds) && rawRecord.binding.boundIds.length > 0;
+        if (hasImportedIds) {
+          warnings.push('导入文件包含原始绑定对象 ID，已自动清空以避免跨业务串绑，请导入后重新选择绑定对象');
+        }
+        var needsRebindFlag = ibScope !== 'global';
+        if (needsRebindFlag) {
+          warnings.push('该规则使用范围非全局，导入后需重新绑定当前业务下的目标对象');
+        }
+        importedBinding = {
+          usageScope: ibScope,
+          boundIds: [],
+          messageTargets: {
+            aiReply: ibTargets.aiReply !== false,
+            userMessage: ibTargets.userMessage === true,
+            greeting: ibTargets.greeting === true
+          },
+          inheritStoryBindings: false,
+          needsRebind: needsRebindFlag,
+          bindingRevision: 1
+        };
+      }
+    }
+
+    var importedAIOutput = null;
+    if (rawRecord.aiOutput !== undefined && rawRecord.aiOutput !== null) {
+      if (typeof rawRecord.aiOutput !== 'object' || Array.isArray(rawRecord.aiOutput)) {
+        warnings.push('aiOutput 字段格式无效，已忽略');
+      } else {
+        if (rawRecord.aiOutput.enabled === true) {
+          warnings.push('导入规则包含已启用的 AI 输出联动，出于安全策略已默认设为关闭，需手动确认后开启');
+        }
+        importedAIOutput = {
+          enabled: false,
+          template: typeof rawRecord.aiOutput.template === 'string' ? rawRecord.aiOutput.template.slice(0, 16384) : '',
+          timing: typeof rawRecord.aiOutput.timing === 'string' ? rawRecord.aiOutput.timing.trim() : 'replyEnd',
+          timingCondition: typeof rawRecord.aiOutput.timingCondition === 'string' ? rawRecord.aiOutput.timingCondition.slice(0, 1000) : '',
+          requirements: typeof rawRecord.aiOutput.requirements === 'string' ? rawRecord.aiOutput.requirements.slice(0, 4000) : '',
+          constraints: typeof rawRecord.aiOutput.constraints === 'string' ? rawRecord.aiOutput.constraints.slice(0, 4000) : '',
+          customInstruction: typeof rawRecord.aiOutput.customInstruction === 'string' ? rawRecord.aiOutput.customInstruction.slice(0, 8000) : '',
+          instructionMode: rawRecord.aiOutput.instructionMode === 'custom' ? 'custom' : 'structured',
+          outputGroup: typeof rawRecord.aiOutput.outputGroup === 'string' ? rawRecord.aiOutput.outputGroup.trim().slice(0, 120) : '',
+          initialStateExample: typeof rawRecord.aiOutput.initialStateExample === 'string' ? rawRecord.aiOutput.initialStateExample.slice(0, 8000) : '',
+          revision: 1,
+          schemaVersion: 1
+        };
+      }
+    }
+
     var valid = errors.length === 0;
+    var normalizedRuleObj = valid ? {
+      name: nameClean,
+      description: descVal,
+      mode: modeVal,
+      category: categoryVal,
+      target: targetVal,
+      pattern: patternVal,
+      flags: flagsVal,
+      replacement: replacementVal,
+      fileEnabled: fileEnabled,
+      fileUserVisible: fileUserVisible,
+      fileOrder: fileOrder,
+      toolOptions: toolOptionsVal,
+      captures: capturesVal
+    } : null;
+    if (normalizedRuleObj && importedBinding) normalizedRuleObj.binding = importedBinding;
+    if (normalizedRuleObj && importedAIOutput) normalizedRuleObj.aiOutput = importedAIOutput;
     return {
       index: idx,
       valid: valid,
@@ -1354,21 +1458,7 @@
       warnings: warnings,
       ignoredKeys: ignoredKeys,
       rawName: rawNameForDisplay,
-      rule: valid ? {
-        name: nameClean,
-        description: descVal,
-        mode: modeVal,
-        category: categoryVal,
-        target: targetVal,
-        pattern: patternVal,
-        flags: flagsVal,
-        replacement: replacementVal,
-        fileEnabled: fileEnabled,
-        fileUserVisible: fileUserVisible,
-        fileOrder: fileOrder,
-        toolOptions: toolOptionsVal,
-        captures: capturesVal
-      } : null
+      rule: normalizedRuleObj
     };
   }
 

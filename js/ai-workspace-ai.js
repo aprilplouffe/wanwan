@@ -1335,6 +1335,14 @@
       out.push({ role: 'system', content: afterRecentBlock });
     }
 
+    // 7.95. 知屿正则 AI 输出格式要求（默认开关关闭时不注入；仅作为低优先级展示格式要求）
+    var regexAIOutputBlock = typeof opts.regexAIOutputSection === 'string'
+      ? opts.regexAIOutputSection.trim()
+      : '';
+    if (regexAIOutputBlock) {
+      out.push({ role: 'system', content: regexAIOutputBlock });
+    }
+
     // 8. 当前用户输入（最高优先级完整保留）
     if (userMsgText) {
       out.push({ role: 'user', content: userMsgText });

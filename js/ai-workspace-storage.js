@@ -5813,7 +5813,50 @@
         });
     }
 
-    return {
+    var bindingVal = null;
+    if (raw.binding && typeof raw.binding === 'object') {
+      if (global.AiWorkspaceRegexAIOutput && typeof global.AiWorkspaceRegexAIOutput.normalizeBinding === 'function') {
+        bindingVal = global.AiWorkspaceRegexAIOutput.normalizeBinding(raw.binding, cleanScope);
+      } else {
+        var bTargets = raw.binding.messageTargets && typeof raw.binding.messageTargets === 'object' ? raw.binding.messageTargets : {};
+        bindingVal = {
+          usageScope: String(raw.binding.usageScope || 'global').trim(),
+          boundIds: Array.isArray(raw.binding.boundIds) ? raw.binding.boundIds.map(String).filter(Boolean) : [],
+          messageTargets: {
+            aiReply: bTargets.aiReply !== false,
+            userMessage: bTargets.userMessage === true,
+            greeting: bTargets.greeting === true
+          },
+          inheritStoryBindings: raw.binding.inheritStoryBindings === true,
+          needsRebind: raw.binding.needsRebind === true,
+          bindingRevision: Number(raw.binding.bindingRevision) || 1
+        };
+      }
+    }
+
+    var aiOutputVal = null;
+    if (raw.aiOutput && typeof raw.aiOutput === 'object') {
+      if (global.AiWorkspaceRegexAIOutput && typeof global.AiWorkspaceRegexAIOutput.normalizeAIOutputConfig === 'function') {
+        aiOutputVal = global.AiWorkspaceRegexAIOutput.normalizeAIOutputConfig(raw.aiOutput);
+      } else {
+        aiOutputVal = {
+          enabled: raw.aiOutput.enabled === true,
+          template: raw.aiOutput.template != null ? String(raw.aiOutput.template) : '',
+          timing: String(raw.aiOutput.timing || 'replyEnd').trim(),
+          timingCondition: raw.aiOutput.timingCondition != null ? String(raw.aiOutput.timingCondition) : '',
+          requirements: raw.aiOutput.requirements != null ? String(raw.aiOutput.requirements) : '',
+          constraints: raw.aiOutput.constraints != null ? String(raw.aiOutput.constraints) : '',
+          customInstruction: raw.aiOutput.customInstruction != null ? String(raw.aiOutput.customInstruction) : '',
+          instructionMode: raw.aiOutput.instructionMode === 'custom' ? 'custom' : 'structured',
+          outputGroup: raw.aiOutput.outputGroup != null ? String(raw.aiOutput.outputGroup).trim() : '',
+          initialStateExample: raw.aiOutput.initialStateExample != null ? String(raw.aiOutput.initialStateExample) : '',
+          revision: Number(raw.aiOutput.revision) || 1,
+          schemaVersion: 1
+        };
+      }
+    }
+
+    var recordObj = {
       schemaVersion: Number(raw.schemaVersion) || 1,
       id: String(raw.id || '').trim(),
       name: String(raw.name || '').trim(),
@@ -5833,6 +5876,9 @@
       createdAt: typeof raw.createdAt === 'string' && raw.createdAt.length > 10 ? raw.createdAt : new Date(createdAtVal).toISOString(),
       updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt.length > 10 ? raw.updatedAt : new Date(updatedAtVal).toISOString()
     };
+    if (bindingVal) recordObj.binding = bindingVal;
+    if (aiOutputVal) recordObj.aiOutput = aiOutputVal;
+    return recordObj;
   }
 
   async function listRegexRules(scope) {
@@ -6012,18 +6058,23 @@
     var updatedRecord = normalizeRegexRuleRecord(mergedData, cleanScope);
     var ruleKey = getRegexRuleKey(rid);
     await dbPutConfig(ruleKey, updatedRecord);
+    var bindingChanged = JSON.stringify(existing.binding || null) !== JSON.stringify(updatedRecord.binding || null);
+    var aiOutputChanged = JSON.stringify(existing.aiOutput || null) !== JSON.stringify(updatedRecord.aiOutput || null);
     var affectsExecution = (
       existing.pattern !== updatedRecord.pattern ||
       existing.flags !== updatedRecord.flags ||
       existing.replacement !== updatedRecord.replacement ||
       existing.enabled !== updatedRecord.enabled ||
-      Number(existing.order) !== Number(updatedRecord.order)
+      Number(existing.order) !== Number(updatedRecord.order) ||
+      bindingChanged
     );
     var reason = 'update';
     if (existing.enabled !== updatedRecord.enabled) {
       reason = updatedRecord.enabled ? 'enable' : 'disable';
     } else if (!affectsExecution && existing.userVisible !== updatedRecord.userVisible) {
       reason = 'visibility';
+    } else if (!affectsExecution && aiOutputChanged) {
+      reason = 'aiOutput';
     }
     emitRegexRulesChanged(cleanScope, reason, affectsExecution, { ruleId: updatedRecord.id });
     return deepClone(updatedRecord);

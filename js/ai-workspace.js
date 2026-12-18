@@ -4908,7 +4908,7 @@
     };
   }
 
-  function buildDreamStoryPromptMessages(storySession, historyBeforeTurn, userText, matchedWorldBookEntries, personalization, projectInstructions, activeDreamPreset, activeWritingStyles) {
+  function buildDreamStoryPromptMessages(storySession, historyBeforeTurn, userText, matchedWorldBookEntries, personalization, projectInstructions, activeDreamPreset, activeWritingStyles, regexAIOutputSection) {
     var preset = storySession.presetSnapshot || storySession.preset || null;
     var baseSystemPrompt = '';
     if (AI() && typeof AI().composeSystemPrompt === 'function') {
@@ -5211,6 +5211,9 @@
     }
     if (compiledDreamPreset && compiledDreamPreset.afterRecentBlock) {
       out.push({ role: 'system', content: compiledDreamPreset.afterRecentBlock });
+    }
+    if (typeof regexAIOutputSection === 'string' && regexAIOutputSection.trim()) {
+      out.push({ role: 'system', content: regexAIOutputSection.trim() });
     }
     out.push({ role: 'user', content: currentUserText });
     return out;
@@ -20532,6 +20535,29 @@
         }
       }
 
+      var dreamRegexAIOutputSection = '';
+      if (global.AiWorkspaceRegexAIOutput &&
+          typeof global.AiWorkspaceRegexAIOutput.isAIOutputInjectionEnabled === 'function' &&
+          global.AiWorkspaceRegexAIOutput.isAIOutputInjectionEnabled('dream') &&
+          S() && typeof S().listRegexRules === 'function') {
+        try {
+          var dreamRegexRulesForTurn = await S().listRegexRules('dream');
+          var dreamBuiltAO = global.AiWorkspaceRegexAIOutput.buildAIOutputPromptSection({
+            scope: 'dream',
+            taskType: 'story',
+            rules: dreamRegexRulesForTurn,
+            storyId: storySession.id,
+            branchId: storySession.branchId || storySession.parentStoryId ? (storySession.branchId || storySession.id) : '',
+            conversationId: storySession.id,
+            presetId: activeDreamNarrativePreset ? activeDreamNarrativePreset.id : '',
+            ruleEpoch: typeof S().getRegexRuleEpoch === 'function' ? S().getRegexRuleEpoch('dream') : 1
+          });
+          dreamRegexAIOutputSection = dreamBuiltAO ? (dreamBuiltAO.block || '') : '';
+        } catch (dreamAoErr) {
+          console.warn('[RegexAIOutput] dream prompt section build skipped:', dreamAoErr);
+        }
+      }
+
       var promptMessages = buildDreamStoryPromptMessages(
         storySession,
         historyBeforeTurn,
@@ -20540,7 +20566,8 @@
         personalization,
         projectInstructions,
         activeDreamNarrativePreset,
-        activeDreamWritingStyles
+        activeDreamWritingStyles,
+        dreamRegexAIOutputSection
       );
 
       var replyLenCfg = normalizeLocalDreamReplyLengthConfig(storySession.replyLengthConfig);
@@ -26261,6 +26288,28 @@
       story: (_state.activeChat && _state.activeChat.title) ? String(_state.activeChat.title).trim() : ''
     };
 
+    var zhiyuRegexAIOutputSection = '';
+    if (global.AiWorkspaceRegexAIOutput &&
+        typeof global.AiWorkspaceRegexAIOutput.isAIOutputInjectionEnabled === 'function' &&
+        global.AiWorkspaceRegexAIOutput.isAIOutputInjectionEnabled('zhiyu') &&
+        S() && typeof S().listRegexRules === 'function') {
+      try {
+        var zhiyuRegexRulesForTurn = await S().listRegexRules('zhiyu');
+        var zhiyuBuiltAO = global.AiWorkspaceRegexAIOutput.buildAIOutputPromptSection({
+          scope: 'zhiyu',
+          taskType: (turnOpts && turnOpts.isRegenerate) ? 'regenerate' : 'chat',
+          rules: zhiyuRegexRulesForTurn,
+          conversationId: turnChatId,
+          characterId: preset ? preset.id : '',
+          presetId: activeZhiyuPromptPreset ? activeZhiyuPromptPreset.id : '',
+          ruleEpoch: typeof S().getRegexRuleEpoch === 'function' ? S().getRegexRuleEpoch('zhiyu') : 1
+        });
+        zhiyuRegexAIOutputSection = zhiyuBuiltAO ? (zhiyuBuiltAO.block || '') : '';
+      } catch (zhiyuAoErr) {
+        console.warn('[RegexAIOutput] zhiyu prompt section build skipped:', zhiyuAoErr);
+      }
+    }
+
     var composed = AI().composeMessages({
       historyMessages: memContext.useShortTermHistory ? historyBeforeTurn : [],
       shortTermSummary: memContext.shortTermSummary || '',
@@ -26280,7 +26329,8 @@
       crossChatContexts: memContext.crossChatContexts || [],
       deepThink: _state.deepThinkEnabled,
       memoryTurnNotice: (turnOpts && turnOpts.memoryTurnNotice) || '',
-      strategy: (memContext.settings && memContext.settings.strategy) || 'natural'
+      strategy: (memContext.settings && memContext.settings.strategy) || 'natural',
+      regexAIOutputSection: zhiyuRegexAIOutputSection
     });
 
     var zhiyuInjReqId = '';

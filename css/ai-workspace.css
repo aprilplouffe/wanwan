@@ -15835,3 +15835,60 @@
   color: var(--ma-muted);
   padding-top: 2px;
 }
+
+/* ===== Phase 11: 使用范围 & AI 输出设置 ===== */
+.aiw-ao-card {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: var(--aiw-card-bg, #ffffff);
+}
+.aiw-ao-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.aiw-ao-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--aiw-text, #1f2937);
+}
+.aiw-ao-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.04);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+.aiw-ao-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.aiw-ao-warn {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: rgba(245, 158, 11, 0.12);
+  color: #92400e;
+}
+.aiw-ao-token-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(100, 116, 139, 0.1);
+  color: #475569;
+}
