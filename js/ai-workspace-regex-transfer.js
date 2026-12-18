@@ -438,6 +438,8 @@
       }
       if (String(r.replacement || '').length > LIMITS.MAX_REPLACEMENT_LEN) {
         reasons.push('替换模板超过导入安全上限 ' + LIMITS.MAX_REPLACEMENT_LEN + ' 字符');
+      } else if (String(r.replacement || '').length > 65536) {
+        reasons.push('替换模板超过正式执行引擎上限 65536 字符（已保留原文，执行前需精简）');
       }
       if (Array.isArray(r.captures) && r.captures.length > LIMITS.MAX_CAPTURES_COUNT) {
         reasons.push('captures 数量超过 ' + LIMITS.MAX_CAPTURES_COUNT + ' 项');

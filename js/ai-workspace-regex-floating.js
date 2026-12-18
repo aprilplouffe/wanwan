@@ -1094,9 +1094,27 @@
       };
     }
 
-    // 数量预算检查（同槽位不重复占满上限）
-    var activeCount = getActiveCountInWorkspace(reg, hostContainer, isPreview ? null : identity.conversationId);
-    if (!desc.slotId && activeCount >= FLOATING_LIMITS.MAX_ACTIVE_ENTRIES_PER_WORKSPACE) {
+    // 保留命名空间保护：用户正则不得使用 system_ 前缀槽位或覆盖系统组件
+    var isSystemComp = Boolean(p.isSystem);
+    if (!isSystemComp && desc.slotId && desc.slotId.indexOf('system_') === 0) {
+      return {
+        ok: false,
+        errorCode: ERROR_CODES.ACTION_NOT_ALLOWED,
+        message: 'system_ 为系统内置保留命名空间，用户正则不可使用'
+      };
+    }
+
+    // 数量预算检查（系统组件使用独立配额，不被用户悬浮入口挤占）
+    var activeCount = 0;
+    var rk = Object.keys(reg);
+    for (var ri = 0; ri < rk.length; ri++) {
+      var rr = reg[rk[ri]];
+      if (!rr || rr.disposed || rr.isSystem) continue;
+      if (hostContainer && rr.hostContainer !== hostContainer) continue;
+      if (!isPreview && identity.conversationId && rr.identity.conversationId !== identity.conversationId) continue;
+      activeCount += 1;
+    }
+    if (!isSystemComp && !desc.slotId && activeCount >= FLOATING_LIMITS.MAX_ACTIVE_ENTRIES_PER_WORKSPACE) {
       return {
         ok: false,
         errorCode: ERROR_CODES.RESOURCE_LIMIT_EXCEEDED,
@@ -1115,6 +1133,7 @@
     var rec = {
       floatingId: floatingId,
       isPreview: isPreview,
+      isSystem: isSystemComp,
       identity: identity,
       descriptor: desc,
       sanitizedHtml: sanitized.html,

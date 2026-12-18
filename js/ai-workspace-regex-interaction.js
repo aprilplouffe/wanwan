@@ -129,26 +129,28 @@
       status: 'implemented',
       requiresTarget: false,
       description: '恢复当前组件拥有的悬浮面板'
-    })
-  });
-
-  var RESERVED_ACTIONS = Object.freeze({
+    }),
     'expand-all': Object.freeze({
       name: 'expand-all',
-      status: 'not_implemented',
-      description: '批量展开当前组件受控目标（预留）'
+      status: 'implemented',
+      requiresTarget: false,
+      description: '批量展开当前组件受控目标'
     }),
     'collapse-all': Object.freeze({
       name: 'collapse-all',
-      status: 'not_implemented',
-      description: '批量收起当前组件受控目标（预留）'
+      status: 'implemented',
+      requiresTarget: false,
+      description: '批量收起当前组件受控目标'
     }),
     'set-visible': Object.freeze({
       name: 'set-visible',
-      status: 'not_implemented',
-      description: '切换受控面板可见性（预留）'
+      status: 'implemented',
+      requiresTarget: false,
+      description: '切换当前组件临时可见性'
     })
   });
+
+  var RESERVED_ACTIONS = Object.freeze({});
 
   var instanceSeq = 0;
   var contextTokenSeq = 0;
@@ -512,6 +514,7 @@
       activeTab: st.activeTab,
       activeSubTab: st.activeSubTab != null ? st.activeSubTab : null,
       visible: !!st.visible,
+      minimized: !!st.minimized,
       stateItemCount: st.expandedTargets.length + (st.activeTab !== null ? 1 : 0) + (st.activeSubTab != null ? 1 : 0) + 1
     });
   }
@@ -995,6 +998,30 @@
       return { ok: true, payload: null };
     }
 
+    if (action === 'set-visible') {
+      var visClean = {};
+      for (var vi = 0; vi < keys.length; vi++) {
+        if (keys[vi] === 'visible') {
+          if (typeof payload.visible !== 'boolean') {
+            return { ok: false, errorCode: ERROR_CODES.INVALID_PAYLOAD, message: 'set-visible.visible 必须是布尔值' };
+          }
+          visClean.visible = payload.visible;
+        } else if (keys[vi] !== 'source') {
+          return { ok: false, errorCode: ERROR_CODES.INVALID_PAYLOAD, message: 'set-visible 动作仅允许布尔参数 visible' };
+        }
+      }
+      return { ok: true, payload: Object.keys(visClean).length ? visClean : null };
+    }
+
+    if (action === 'expand-all' || action === 'collapse-all' || action === 'minimize' || action === 'restore') {
+      for (var ai = 0; ai < keys.length; ai++) {
+        if (keys[ai] !== 'source') {
+          return { ok: false, errorCode: ERROR_CODES.INVALID_PAYLOAD, message: action + ' 动作不允许附加业务参数' };
+        }
+      }
+      return { ok: true, payload: null };
+    }
+
     return { ok: false, errorCode: ERROR_CODES.ACTION_NOT_ALLOWED, message: '未知动作无法校验参数' };
   }
 
@@ -1244,6 +1271,20 @@
       nextMinimized = true;
     } else if (ev.action === 'restore') {
       nextMinimized = false;
+    } else if (ev.action === 'expand-all') {
+      var allTargets = rec.descriptor && Array.isArray(rec.descriptor.targets)
+        ? rec.descriptor.targets.map(function(t) { return typeof t === 'string' ? t : (t && t.id); }).filter(Boolean)
+        : (rec.descriptor && Array.isArray(rec.descriptor.controlledTargets) ? rec.descriptor.controlledTargets.slice()
+        : (rec.descriptor && rec.descriptor.targetsMap ? Object.keys(rec.descriptor.targetsMap) : []));
+      nextExpanded = allTargets.slice(0, INTERACTION_LIMITS.MAX_TARGETS_PER_COMPONENT);
+    } else if (ev.action === 'collapse-all') {
+      nextExpanded = [];
+    } else if (ev.action === 'set-visible') {
+      if (ev.payload && typeof ev.payload.visible === 'boolean') {
+        nextVisible = ev.payload.visible;
+      } else {
+        nextVisible = !nextVisible;
+      }
     }
 
     var projectedStateItems = nextExpanded.length + (nextTab !== null ? 1 : 0) + (nextSubTab !== null ? 1 : 0) + 1;
@@ -1430,6 +1471,31 @@
     });
   }
 
+
+  function detectUnsupportedScriptNotice(rawText) {
+    var s = typeof rawText === 'string' ? rawText : '';
+    if (!s) return { hasUnsupportedScript: false, findings: [], message: '', migrationExamples: [] };
+    var findings = [];
+    if (/<script\b/i.test(s)) findings.push('script_tag');
+    if (/\bon[a-z]+\s*=/i.test(s)) findings.push('inline_event_handler');
+    if (/\beval\s*\(/i.test(s)) findings.push('eval_call');
+    if (/\bnew\s+Function\b/i.test(s)) findings.push('new_function');
+    if (/javascript\s*:/i.test(s)) findings.push('javascript_url');
+    if (findings.length === 0) {
+      return { hasUnsupportedScript: false, findings: [], message: '', migrationExamples: [] };
+    }
+    return {
+      hasUnsupportedScript: true,
+      findings: findings,
+      message: '当前正则组件不支持直接执行 JavaScript，请使用声明式交互属性实现按钮、标签页及悬浮面板。',
+      migrationExamples: [
+        { legacy: 'onclick="toggle()"', declarative: 'data-aiw-action="toggle" data-aiw-target="panel-1"' },
+        { legacy: 'onclick="switchTab(2)"', declarative: 'data-aiw-action="select-tab" data-aiw-tab="tab-2"' },
+        { legacy: 'onclick="openFloat()"', declarative: 'data-aiw-floating="panel" data-aiw-component-id="role-panel"' }
+      ]
+    };
+  }
+
   global.AiWorkspaceRegexInteraction = {
     INTERACTION_MODULE_VERSION: INTERACTION_MODULE_VERSION,
     PROTOCOL_VERSION: PROTOCOL_VERSION,
@@ -1454,6 +1520,7 @@
     verifyExternalMessageEnvelope: verifyExternalMessageEnvelope,
     getActionRegistrySnapshot: getActionRegistrySnapshot,
     getRuntimeStateSnapshot: getRuntimeStateSnapshot,
-    runDevProtocolVerification: runDevProtocolVerification
+    runDevProtocolVerification: runDevProtocolVerification,
+    detectUnsupportedScriptNotice: detectUnsupportedScriptNotice
   };
 })(typeof window !== 'undefined' ? window : globalThis);
