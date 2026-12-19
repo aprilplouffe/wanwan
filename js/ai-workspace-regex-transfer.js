@@ -3,8 +3,14 @@
   'use strict';
 
   var EXPORT_FORMAT = 'ai-workspace-regex';
-  var EXPORT_SCHEMA_VERSION = 1; // 导出文件格式版本（区别于数据库记录版本 rule.schemaVersion）
+  var EXPORT_SCHEMA_VERSION = 2; // 导出文件格式版本（v2 正式包含 aiOutput/binding/localCss/localCssEnabled/useGlobalCss；兼容导入 v1/v2）
   var SUPPORTED_IMPORT_SCHEMA_VERSIONS = [1, 2];
+
+  // 12-F8 全局 CSS 与样式库独立传输协议
+  var CSS_EXPORT_FORMAT = 'ai-workspace-regex-css';
+  var CSS_EXPORT_SCHEMA_VERSION = 1;
+  var CSS_SUPPORTED_IMPORT_VERSIONS = [1];
+  var CSS_EXPORT_TYPES = ['single', 'enabled_collection', 'library'];
 
   var LIMITS = {
     MAX_EXPORT_RULES: 500,
@@ -20,11 +26,52 @@
     MAX_PATTERN_LEN: 16384,
     MAX_FLAGS_LEN: 16,
     MAX_REPLACEMENT_LEN: 131072,
+    MAX_LOCAL_CSS_LEN: 32768,
+    MAX_AI_TEMPLATE_LEN: 16384,
+    MAX_AI_TIMING_CONDITION_LEN: 1000,
+    MAX_AI_REQUIREMENTS_LEN: 4000,
+    MAX_AI_CONSTRAINTS_LEN: 4000,
+    MAX_AI_CUSTOM_INSTRUCTION_LEN: 8000,
+    MAX_AI_OUTPUT_GROUP_LEN: 120,
+    MAX_AI_INITIAL_STATE_LEN: 8000,
     MAX_TOOL_OPTION_DEPTH: 4,
     MAX_TOOL_OPTION_ARRAY_LEN: 200,
     MAX_TOOL_OPTION_STRING_LEN: 16384,
-    MAX_CAPTURES_COUNT: 64
+    MAX_CAPTURES_COUNT: 64,
+    // 12-F8 CSS 传输限制
+    MAX_CSS_EXPORT_FILE_BYTES: 5242880,  // 5 MiB UTF-8
+    MAX_CSS_IMPORT_FILE_BYTES: 10485760, // 10 MiB UTF-8
+    MAX_CSS_LEN: 32768,
+    MAX_CSS_RULES: 400,
+    MAX_CSS_LIBRARY_STYLES: 100,
+    MAX_CSS_STYLE_NAME_LEN: 64,
+    MAX_CSS_STYLE_DESC_LEN: 200
   };
+
+  var VALID_AI_TIMINGS = {
+    replyStart: true,
+    replyEnd: true,
+    condition: true,
+    greetingOnly: true,
+    custom: true
+  };
+
+  var ALLOWED_AI_OUTPUT_KEYS = {
+    enabled: true,
+    template: true,
+    timing: true,
+    timingCondition: true,
+    requirements: true,
+    constraints: true,
+    customInstruction: true,
+    instructionMode: true,
+    outputGroup: true,
+    initialStateExample: true,
+    revision: true,
+    schemaVersion: true
+  };
+
+  var GLOBAL_CSS_DEPENDENCY_NOTICE = '该正则配置为应用全局 CSS。如组件依赖额外的全局样式，请同时导出对应 CSS 样式。';
 
   var VALID_CATEGORIES = {
     component: true,
@@ -280,7 +327,7 @@
       order: orderVal,
       toolOptions: toolOptionsVal,
       captures: sanitizeCapturesMetadata(rawRule.captures),
-      localCss: typeof rawRule.localCss === 'string' ? rawRule.localCss.slice(0, 32768) : '',
+      localCss: typeof rawRule.localCss === 'string' ? rawRule.localCss : '',
       localCssEnabled: rawRule.localCssEnabled === true,
       useGlobalCss: rawRule.useGlobalCss !== false
     };
@@ -481,6 +528,29 @@
       if (Array.isArray(r.captures) && r.captures.length > LIMITS.MAX_CAPTURES_COUNT) {
         reasons.push('captures 数量超过 ' + LIMITS.MAX_CAPTURES_COUNT + ' 项');
       }
+      if (typeof r.localCss === 'string' && r.localCss.length > LIMITS.MAX_LOCAL_CSS_LEN) {
+        reasons.push('专属 CSS 超过导入安全上限 ' + LIMITS.MAX_LOCAL_CSS_LEN + ' 字符（已保留原文，未截断）');
+      }
+      if (r.aiOutput && typeof r.aiOutput === 'object') {
+        if (typeof r.aiOutput.template === 'string' && r.aiOutput.template.length > LIMITS.MAX_AI_TEMPLATE_LEN) {
+          reasons.push('AI 输出模板超过上限 ' + LIMITS.MAX_AI_TEMPLATE_LEN + ' 字符');
+        }
+        if (typeof r.aiOutput.timingCondition === 'string' && r.aiOutput.timingCondition.length > LIMITS.MAX_AI_TIMING_CONDITION_LEN) {
+          reasons.push('AI 输出时机条件超过上限 ' + LIMITS.MAX_AI_TIMING_CONDITION_LEN + ' 字符');
+        }
+        if (typeof r.aiOutput.requirements === 'string' && r.aiOutput.requirements.length > LIMITS.MAX_AI_REQUIREMENTS_LEN) {
+          reasons.push('AI 输出要求超过上限 ' + LIMITS.MAX_AI_REQUIREMENTS_LEN + ' 字符');
+        }
+        if (typeof r.aiOutput.constraints === 'string' && r.aiOutput.constraints.length > LIMITS.MAX_AI_CONSTRAINTS_LEN) {
+          reasons.push('AI 输出约束超过上限 ' + LIMITS.MAX_AI_CONSTRAINTS_LEN + ' 字符');
+        }
+        if (typeof r.aiOutput.customInstruction === 'string' && r.aiOutput.customInstruction.length > LIMITS.MAX_AI_CUSTOM_INSTRUCTION_LEN) {
+          reasons.push('AI 输出自定义指令超过上限 ' + LIMITS.MAX_AI_CUSTOM_INSTRUCTION_LEN + ' 字符');
+        }
+        if (typeof r.aiOutput.initialStateExample === 'string' && r.aiOutput.initialStateExample.length > LIMITS.MAX_AI_INITIAL_STATE_LEN) {
+          reasons.push('AI 输出初始示例超过上限 ' + LIMITS.MAX_AI_INITIAL_STATE_LEN + ' 字符');
+        }
+      }
       if (reasons.length > 0) {
         warnings.push({
           name: r.name,
@@ -491,23 +561,35 @@
     return warnings;
   }
 
-  function downloadRegexExport(payloadOrText, filename) {
-    var cleanFilename = sanitizeFilenameSegment(String(filename || '').replace(/\.json$/i, ''), '正则导出', 80) + '.json';
+  function looksLikeHtmlComponentReplacement(replacement) {
+    var text = String(replacement || '');
+    if (!text) return false;
+    return /<[a-zA-Z][\w:-]*(\s|>|\/)/.test(text) || /class\s*=|style\s*=|data-aiw-/i.test(text);
+  }
 
-    var jsonText;
-    if (typeof payloadOrText === 'string') {
-      jsonText = payloadOrText;
-    } else if (payloadOrText && typeof payloadOrText === 'object') {
-      if (typeof payloadOrText.jsonText === 'string') {
-        jsonText = payloadOrText.jsonText;
-      } else {
-        try {
-          jsonText = JSON.stringify(payloadOrText, null, 2);
-        } catch (err) {
-          throw createTransferError('JSON_SERIALIZE_FAILED', '导出文件 JSON 序列化失败');
-        }
+  function inspectGlobalCssDependencyWarnings(cleanRules) {
+    var list = Array.isArray(cleanRules) ? cleanRules : [];
+    var names = [];
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (!r || typeof r !== 'object') continue;
+      if (r.useGlobalCss !== false && looksLikeHtmlComponentReplacement(r.replacement)) {
+        names.push(r.name || ('规则 #' + (i + 1)));
       }
-    } else {
+    }
+    return {
+      usesGlobalCssCount: names.length,
+      usesGlobalCssNames: names,
+      globalCssNotice: names.length > 0 ? GLOBAL_CSS_DEPENDENCY_NOTICE : ''
+    };
+  }
+
+  function downloadTextExport(rawText, filename, mimeType, defaultExt) {
+    var ext = defaultExt ? (defaultExt.charAt(0) === '.' ? defaultExt : '.' + defaultExt) : '.txt';
+    var stripExtRe = new RegExp(ext.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i');
+    var cleanFilename = sanitizeFilenameSegment(String(filename || '').replace(stripExtRe, ''), '导出文件', 80) + ext;
+
+    if (typeof rawText !== 'string') {
       throw createTransferError('INVALID_PAYLOAD', '导出数据为空或格式无效');
     }
 
@@ -522,7 +604,7 @@
       throw createTransferError('DOWNLOAD_UNAVAILABLE', '当前浏览器或运行环境不支持文件下载');
     }
 
-    var blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+    var blob = new Blob([rawText], { type: mimeType || 'text/plain;charset=utf-8' });
     var objectUrl = '';
     var link = null;
 
@@ -569,8 +651,33 @@
     return {
       ok: true,
       filename: cleanFilename,
-      byteLength: getUtf8ByteLength(jsonText)
+      byteLength: getUtf8ByteLength(rawText)
     };
+  }
+
+  function downloadRegexExport(payloadOrText, filename) {
+    var jsonText;
+    if (typeof payloadOrText === 'string') {
+      jsonText = payloadOrText;
+    } else if (payloadOrText && typeof payloadOrText === 'object') {
+      if (typeof payloadOrText.jsonText === 'string') {
+        jsonText = payloadOrText.jsonText;
+      } else {
+        try {
+          jsonText = JSON.stringify(payloadOrText, null, 2);
+        } catch (err) {
+          throw createTransferError('JSON_SERIALIZE_FAILED', '导出文件 JSON 序列化失败');
+        }
+      }
+    } else {
+      throw createTransferError('INVALID_PAYLOAD', '导出数据为空或格式无效');
+    }
+    return downloadTextExport(
+      jsonText,
+      String(filename || '正则导出').replace(/\.json$/i, ''),
+      'application/json;charset=utf-8',
+      '.json'
+    );
   }
 
   function getRegexDataService() {
@@ -628,19 +735,24 @@
       var built = buildRegexExportPayload(cleanScope, [rule], options);
       var syntaxWarnings = inspectSyntaxWarnings(built.payload.rules);
       var compatWarnings = inspectExportCompatibilityWarnings(built.payload.rules);
+      var globalCssDep = inspectGlobalCssDependencyWarnings(built.payload.rules);
       var filename = buildSingleRuleFilename(rule.name);
       var dlRes = downloadRegexExport(built, filename);
 
       return {
         ok: true,
         scope: cleanScope,
+        schemaVersion: EXPORT_SCHEMA_VERSION,
         filename: dlRes.filename,
         ruleCount: 1,
         byteLength: built.byteLength,
         syntaxWarningCount: syntaxWarnings.length,
         syntaxWarningNames: syntaxWarnings,
         compatWarningCount: compatWarnings.length,
-        compatWarnings: compatWarnings
+        compatWarnings: compatWarnings,
+        usesGlobalCssCount: globalCssDep.usesGlobalCssCount,
+        usesGlobalCssNames: globalCssDep.usesGlobalCssNames,
+        globalCssNotice: globalCssDep.globalCssNotice
       };
     } finally {
       releaseExportGuard(lockKey);
@@ -677,19 +789,24 @@
       var built = buildRegexExportPayload(cleanScope, rules, options);
       var syntaxWarnings = inspectSyntaxWarnings(built.payload.rules);
       var compatWarnings = inspectExportCompatibilityWarnings(built.payload.rules);
+      var globalCssDep = inspectGlobalCssDependencyWarnings(built.payload.rules);
       var filename = buildAllRulesFilename(cleanScope, new Date());
       var dlRes = downloadRegexExport(built, filename);
 
       return {
         ok: true,
         scope: cleanScope,
+        schemaVersion: EXPORT_SCHEMA_VERSION,
         filename: dlRes.filename,
         ruleCount: built.ruleCount,
         byteLength: built.byteLength,
         syntaxWarningCount: syntaxWarnings.length,
         syntaxWarningNames: syntaxWarnings,
         compatWarningCount: compatWarnings.length,
-        compatWarnings: compatWarnings
+        compatWarnings: compatWarnings,
+        usesGlobalCssCount: globalCssDep.usesGlobalCssCount,
+        usesGlobalCssNames: globalCssDep.usesGlobalCssNames,
+        globalCssNotice: globalCssDep.globalCssNotice
       };
     } finally {
       releaseExportGuard(lockKey);
@@ -754,19 +871,24 @@
       var built = buildRegexExportPayload(cleanScope, matchedRules, options);
       var syntaxWarnings = inspectSyntaxWarnings(built.payload.rules);
       var compatWarnings = inspectExportCompatibilityWarnings(built.payload.rules);
+      var globalCssDep = inspectGlobalCssDependencyWarnings(built.payload.rules);
       var filename = buildSelectedRulesFilename(cleanScope, built.ruleCount, new Date());
       var dlRes = downloadRegexExport(built, filename);
 
       return {
         ok: true,
         scope: cleanScope,
+        schemaVersion: EXPORT_SCHEMA_VERSION,
         filename: dlRes.filename,
         ruleCount: built.ruleCount,
         byteLength: built.byteLength,
         syntaxWarningCount: syntaxWarnings.length,
         syntaxWarningNames: syntaxWarnings,
         compatWarningCount: compatWarnings.length,
-        compatWarnings: compatWarnings
+        compatWarnings: compatWarnings,
+        usesGlobalCssCount: globalCssDep.usesGlobalCssCount,
+        usesGlobalCssNames: globalCssDep.usesGlobalCssNames,
+        globalCssNotice: globalCssDep.globalCssNotice
       };
     } finally {
       releaseExportGuard(lockKey);
@@ -1383,59 +1505,164 @@
       });
     }
 
-    // 11.8 导入兼容与安全策略：不自动激活 AI 输出联动；不自动恢复另一业务的角色/会话/剧情绑定
+    // 11.8 & 12-F8 导入兼容与安全策略：不自动激活 AI 输出联动及专属 CSS；不自动恢复另一业务的对象绑定；禁止静默截断
     var importedBinding = null;
     if (rawRecord.binding !== undefined && rawRecord.binding !== null) {
       if (typeof rawRecord.binding !== 'object' || Array.isArray(rawRecord.binding)) {
-        warnings.push('binding 字段格式无效，已忽略并回退为默认配置');
+        errors.push('binding 字段必须为 JSON 对象');
       } else {
-        var ibScope = String(rawRecord.binding.usageScope || 'global').trim();
-        var ibTargets = rawRecord.binding.messageTargets && typeof rawRecord.binding.messageTargets === 'object' ? rawRecord.binding.messageTargets : {};
-        var hasImportedIds = Array.isArray(rawRecord.binding.boundIds) && rawRecord.binding.boundIds.length > 0;
-        if (hasImportedIds) {
-          warnings.push('导入文件包含原始绑定对象 ID，已自动清空以避免跨业务串绑，请导入后重新选择绑定对象');
+        var bBadKey = hasForbiddenProtoKeyOnSelf(rawRecord.binding);
+        if (bBadKey) {
+          errors.push('binding 包含禁止的原型属性 (' + bBadKey + ')');
+        } else {
+          var ibScope = String(rawRecord.binding.usageScope || 'global').trim();
+          var ibTargets = rawRecord.binding.messageTargets && typeof rawRecord.binding.messageTargets === 'object' ? rawRecord.binding.messageTargets : {};
+          var hasImportedIds = Array.isArray(rawRecord.binding.boundIds) && rawRecord.binding.boundIds.length > 0;
+          if (hasImportedIds) {
+            warnings.push('导入文件包含原始绑定对象 ID，已自动清空以避免跨业务串绑，请导入后重新选择绑定对象');
+          }
+          var needsRebindFlag = ibScope !== 'global';
+          if (needsRebindFlag) {
+            warnings.push('该规则使用范围非全局，导入后需重新绑定当前业务下的目标对象');
+          }
+          importedBinding = {
+            usageScope: ibScope,
+            boundIds: [],
+            messageTargets: {
+              aiReply: ibTargets.aiReply !== false,
+              userMessage: ibTargets.userMessage === true,
+              greeting: ibTargets.greeting === true
+            },
+            inheritStoryBindings: false,
+            needsRebind: needsRebindFlag,
+            bindingRevision: 1
+          };
         }
-        var needsRebindFlag = ibScope !== 'global';
-        if (needsRebindFlag) {
-          warnings.push('该规则使用范围非全局，导入后需重新绑定当前业务下的目标对象');
-        }
-        importedBinding = {
-          usageScope: ibScope,
-          boundIds: [],
-          messageTargets: {
-            aiReply: ibTargets.aiReply !== false,
-            userMessage: ibTargets.userMessage === true,
-            greeting: ibTargets.greeting === true
-          },
-          inheritStoryBindings: false,
-          needsRebind: needsRebindFlag,
-          bindingRevision: 1
-        };
       }
     }
 
     var importedAIOutput = null;
+    var fileAiOutputEnabled = false;
     if (rawRecord.aiOutput !== undefined && rawRecord.aiOutput !== null) {
       if (typeof rawRecord.aiOutput !== 'object' || Array.isArray(rawRecord.aiOutput)) {
-        warnings.push('aiOutput 字段格式无效，已忽略');
+        errors.push('aiOutput 字段必须为 JSON 对象');
       } else {
-        if (rawRecord.aiOutput.enabled === true) {
-          warnings.push('导入规则包含已启用的 AI 输出联动，出于安全策略已默认设为关闭，需手动确认后开启');
+        var aoBadKey = hasForbiddenProtoKeyOnSelf(rawRecord.aiOutput);
+        if (aoBadKey) {
+          errors.push('aiOutput 包含禁止的原型属性 (' + aoBadKey + ')');
+        } else {
+          var aoSrc = rawRecord.aiOutput;
+          if (aoSrc.enabled !== undefined && typeof aoSrc.enabled !== 'boolean') {
+            errors.push('aiOutput.enabled 必须为布尔值');
+          }
+          if (aoSrc.schemaVersion !== undefined && (typeof aoSrc.schemaVersion !== 'number' || aoSrc.schemaVersion > 1)) {
+            warnings.push('aiOutput.schemaVersion (' + String(aoSrc.schemaVersion) + ') 高于当前支持版本 (1)，请核对字段完整性');
+          }
+          var aoUnknownKeys = [];
+          var aoKeys = Object.keys(aoSrc);
+          for (var aok = 0; aok < aoKeys.length; aok++) {
+            if (!ALLOWED_AI_OUTPUT_KEYS[aoKeys[aok]]) aoUnknownKeys.push(aoKeys[aok]);
+          }
+          if (aoUnknownKeys.length > 0) {
+            warnings.push('aiOutput 包含未识别扩展字段 (' + aoUnknownKeys.slice(0, 5).join(', ') + ')，已安全忽略');
+          }
+
+          function checkAoStringField(fieldKey, maxLen, label) {
+            var v = aoSrc[fieldKey];
+            if (v === undefined || v === null) return '';
+            if (typeof v !== 'string') {
+              errors.push('aiOutput.' + fieldKey + ' 必须为字符串');
+              return '';
+            }
+            if (v.length > maxLen) {
+              errors.push(label + '长度 (' + v.length + ') 超出安全上限 (' + maxLen + ' 字符)，已拒绝导入以防静默截断');
+              return '';
+            }
+            return v;
+          }
+
+          var aoTemplate = checkAoStringField('template', LIMITS.MAX_AI_TEMPLATE_LEN, 'AI 输出模板');
+          var aoTimingCond = checkAoStringField('timingCondition', LIMITS.MAX_AI_TIMING_CONDITION_LEN, 'AI 输出条件说明');
+          var aoRequirements = checkAoStringField('requirements', LIMITS.MAX_AI_REQUIREMENTS_LEN, 'AI 输出内容要求');
+          var aoConstraints = checkAoStringField('constraints', LIMITS.MAX_AI_CONSTRAINTS_LEN, 'AI 输出强制约束');
+          var aoCustomInstruction = checkAoStringField('customInstruction', LIMITS.MAX_AI_CUSTOM_INSTRUCTION_LEN, 'AI 自定义指令正文');
+          var aoOutputGroupRaw = checkAoStringField('outputGroup', LIMITS.MAX_AI_OUTPUT_GROUP_LEN, 'AI 输出分组名');
+          var aoInitialState = checkAoStringField('initialStateExample', LIMITS.MAX_AI_INITIAL_STATE_LEN, 'AI 初始状态示例');
+
+          var aoTiming = 'replyEnd';
+          if (aoSrc.timing !== undefined && aoSrc.timing !== null) {
+            if (typeof aoSrc.timing !== 'string') {
+              errors.push('aiOutput.timing 必须为字符串');
+            } else {
+              var cleanTiming = aoSrc.timing.trim();
+              if (cleanTiming && VALID_AI_TIMINGS[cleanTiming]) {
+                aoTiming = cleanTiming;
+              } else if (cleanTiming) {
+                warnings.push('aiOutput.timing (' + cleanTiming + ') 不在预设列表中，已回退为 replyEnd');
+              }
+            }
+          }
+
+          var aoInstMode = 'structured';
+          if (aoSrc.instructionMode !== undefined && aoSrc.instructionMode !== null) {
+            if (aoSrc.instructionMode === 'custom' || aoSrc.instructionMode === 'structured') {
+              aoInstMode = aoSrc.instructionMode;
+            } else {
+              errors.push('aiOutput.instructionMode 仅支持 structured 或 custom');
+            }
+          }
+
+          fileAiOutputEnabled = aoSrc.enabled === true;
+          if (fileAiOutputEnabled) {
+            warnings.push('导入规则包含已启用的 AI 输出联动，出于安全策略已默认设为关闭，需手动确认后开启');
+          }
+          importedAIOutput = {
+            enabled: false,
+            template: aoTemplate,
+            timing: aoTiming,
+            timingCondition: aoTimingCond,
+            requirements: aoRequirements,
+            constraints: aoConstraints,
+            customInstruction: aoCustomInstruction,
+            instructionMode: aoInstMode,
+            outputGroup: aoOutputGroupRaw.trim(),
+            initialStateExample: aoInitialState,
+            revision: 1,
+            schemaVersion: 1
+          };
         }
-        importedAIOutput = {
-          enabled: false,
-          template: typeof rawRecord.aiOutput.template === 'string' ? rawRecord.aiOutput.template.slice(0, 16384) : '',
-          timing: typeof rawRecord.aiOutput.timing === 'string' ? rawRecord.aiOutput.timing.trim() : 'replyEnd',
-          timingCondition: typeof rawRecord.aiOutput.timingCondition === 'string' ? rawRecord.aiOutput.timingCondition.slice(0, 1000) : '',
-          requirements: typeof rawRecord.aiOutput.requirements === 'string' ? rawRecord.aiOutput.requirements.slice(0, 4000) : '',
-          constraints: typeof rawRecord.aiOutput.constraints === 'string' ? rawRecord.aiOutput.constraints.slice(0, 4000) : '',
-          customInstruction: typeof rawRecord.aiOutput.customInstruction === 'string' ? rawRecord.aiOutput.customInstruction.slice(0, 8000) : '',
-          instructionMode: rawRecord.aiOutput.instructionMode === 'custom' ? 'custom' : 'structured',
-          outputGroup: typeof rawRecord.aiOutput.outputGroup === 'string' ? rawRecord.aiOutput.outputGroup.trim().slice(0, 120) : '',
-          initialStateExample: typeof rawRecord.aiOutput.initialStateExample === 'string' ? rawRecord.aiOutput.initialStateExample.slice(0, 8000) : '',
-          revision: 1,
-          schemaVersion: 1
-        };
+      }
+    }
+
+    var impLocalCss = '';
+    if (rawRecord.localCss !== undefined && rawRecord.localCss !== null) {
+      if (typeof rawRecord.localCss !== 'string') {
+        errors.push('localCss 必须为字符串');
+      } else if (rawRecord.localCss.length > LIMITS.MAX_LOCAL_CSS_LEN) {
+        errors.push('专属 CSS 长度 (' + rawRecord.localCss.length + ') 超出安全上限 (' + LIMITS.MAX_LOCAL_CSS_LEN + ' 字符)，已拒绝导入以防静默截断');
+      } else {
+        impLocalCss = rawRecord.localCss;
+      }
+    }
+
+    var fileLocalCssEnabled = false;
+    if (rawRecord.localCssEnabled !== undefined) {
+      if (typeof rawRecord.localCssEnabled !== 'boolean') {
+        errors.push('localCssEnabled 必须为布尔值');
+      } else {
+        fileLocalCssEnabled = rawRecord.localCssEnabled === true;
+      }
+    }
+    if (fileLocalCssEnabled && impLocalCss.trim()) {
+      warnings.push('导入规则包含已启用的专属 CSS，出于安全策略已默认设为关闭，需手动确认后开启');
+    }
+
+    var impUseGlobalCss = true;
+    if (rawRecord.useGlobalCss !== undefined) {
+      if (typeof rawRecord.useGlobalCss !== 'boolean') {
+        errors.push('useGlobalCss 必须为布尔值');
+      } else {
+        impUseGlobalCss = rawRecord.useGlobalCss !== false;
       }
     }
 
@@ -1453,20 +1680,15 @@
       fileUserVisible: fileUserVisible,
       fileOrder: fileOrder,
       toolOptions: toolOptionsVal,
-      captures: capturesVal
+      captures: capturesVal,
+      localCss: impLocalCss,
+      localCssEnabled: false,
+      fileLocalCssEnabled: fileLocalCssEnabled,
+      useGlobalCss: impUseGlobalCss,
+      fileAiOutputEnabled: fileAiOutputEnabled
     } : null;
     if (normalizedRuleObj && importedBinding) normalizedRuleObj.binding = importedBinding;
     if (normalizedRuleObj && importedAIOutput) normalizedRuleObj.aiOutput = importedAIOutput;
-    if (normalizedRuleObj) {
-      var impLocalCss = typeof rawRecord.localCss === 'string' ? rawRecord.localCss.slice(0, 32768) : '';
-      var impLocalCssEnabled = false;
-      if (rawRecord.localCssEnabled === true && impLocalCss.trim()) {
-        warnings.push('导入规则包含已启用的专属 CSS，出于安全策略已默认设为关闭，需手动确认后开启');
-      }
-      normalizedRuleObj.localCss = impLocalCss;
-      normalizedRuleObj.localCssEnabled = impLocalCssEnabled;
-      normalizedRuleObj.useGlobalCss = rawRecord.useGlobalCss !== false;
-    }
     return {
       index: idx,
       valid: valid,
@@ -1595,15 +1817,102 @@
       String(a.replacement || '') === String(b.replacement || '');
   }
 
+  function normalizeStyleCompareObj(r) {
+    return {
+      localCss: typeof (r && r.localCss) === 'string' ? r.localCss : '',
+      useGlobalCss: r ? (r.useGlobalCss !== false) : true
+    };
+  }
+
+  function normalizeAiOutputCompareObj(r) {
+    if (!r || !r.aiOutput || typeof r.aiOutput !== 'object') return null;
+    var ao = r.aiOutput;
+    var hasAny = !!(
+      ao.enabled === true ||
+      r.fileAiOutputEnabled === true ||
+      ao.template ||
+      ao.timingCondition ||
+      ao.requirements ||
+      ao.constraints ||
+      ao.customInstruction ||
+      ao.outputGroup ||
+      ao.initialStateExample ||
+      ao.instructionMode === 'custom'
+    );
+    if (!hasAny && ao.timing === 'replyEnd') return null;
+    return {
+      template: ao.template != null ? String(ao.template) : '',
+      timing: String(ao.timing || 'replyEnd').trim(),
+      timingCondition: ao.timingCondition != null ? String(ao.timingCondition) : '',
+      requirements: ao.requirements != null ? String(ao.requirements) : '',
+      constraints: ao.constraints != null ? String(ao.constraints) : '',
+      customInstruction: ao.customInstruction != null ? String(ao.customInstruction) : '',
+      instructionMode: ao.instructionMode === 'custom' ? 'custom' : 'structured',
+      outputGroup: ao.outputGroup != null ? String(ao.outputGroup).trim() : '',
+      initialStateExample: ao.initialStateExample != null ? String(ao.initialStateExample) : ''
+    };
+  }
+
+  function normalizeBindingCompareObj(r) {
+    if (!r || !r.binding || typeof r.binding !== 'object') return null;
+    var bt = r.binding.messageTargets && typeof r.binding.messageTargets === 'object' ? r.binding.messageTargets : {};
+    return {
+      usageScope: String(r.binding.usageScope || 'global').trim(),
+      messageTargets: {
+        aiReply: bt.aiReply !== false,
+        userMessage: bt.userMessage === true,
+        greeting: bt.greeting === true
+      }
+    };
+  }
+
+  function getRuleConfigDiffFields(a, b) {
+    var diffs = [];
+    if (String(a.pattern || '') !== String(b.pattern || '') || String(a.flags || '') !== String(b.flags || '')) {
+      diffs.push('pattern');
+    }
+    if (String(a.replacement || '') !== String(b.replacement || '')) {
+      diffs.push('replacement');
+    }
+    if (String(a.mode || 'general') !== String(b.mode || 'general') || (a.category || null) !== (b.category || null)) {
+      diffs.push('mode');
+    }
+    if (String(a.target || '') !== String(b.target || '')) {
+      diffs.push('target');
+    }
+    if (String(a.description || '') !== String(b.description || '')) {
+      diffs.push('description');
+    }
+    if (canonicalJsonString(a.toolOptions || null) !== canonicalJsonString(b.toolOptions || null)) {
+      diffs.push('toolOptions');
+    }
+    if (canonicalJsonString(a.captures || []) !== canonicalJsonString(b.captures || [])) {
+      diffs.push('captures');
+    }
+    if (canonicalJsonString(normalizeStyleCompareObj(a)) !== canonicalJsonString(normalizeStyleCompareObj(b))) {
+      diffs.push('localCss');
+    }
+    if (canonicalJsonString(normalizeAiOutputCompareObj(a)) !== canonicalJsonString(normalizeAiOutputCompareObj(b))) {
+      diffs.push('aiOutput');
+    }
+    if (canonicalJsonString(normalizeBindingCompareObj(a)) !== canonicalJsonString(normalizeBindingCompareObj(b))) {
+      diffs.push('binding');
+    }
+    return diffs;
+  }
+
+  function classifySameBehaviorDiffSubtype(diffs) {
+    var hasStyle = diffs.indexOf('localCss') !== -1;
+    var hasAi = diffs.indexOf('aiOutput') !== -1;
+    if (hasStyle && hasAi) return 'same_behavior_diff_style_and_ai_output';
+    if (hasStyle) return 'same_behavior_diff_style';
+    if (hasAi) return 'same_behavior_diff_ai_output';
+    if (diffs.length > 0) return 'same_behavior_diff_meta';
+    return 'exact_behavior_match';
+  }
+
   function isSameFullConfig(a, b) {
-    if (!isSameBehavior(a, b)) return false;
-    if (String(a.mode || 'general') !== String(b.mode || 'general')) return false;
-    if ((a.category || null) !== (b.category || null)) return false;
-    if (String(a.target || '') !== String(b.target || '')) return false;
-    if (String(a.description || '') !== String(b.description || '')) return false;
-    if (canonicalJsonString(a.toolOptions || null) !== canonicalJsonString(b.toolOptions || null)) return false;
-    if (canonicalJsonString(a.captures || []) !== canonicalJsonString(b.captures || [])) return false;
-    return true;
+    return getRuleConfigDiffFields(a, b).length === 0;
   }
 
   async function detectRegexImportConflicts(scope, parsedValidationResult) {
@@ -1640,6 +1949,10 @@
         category: lr.category || null,
         enabled: !!lr.enabled,
         userVisible: !!lr.userVisible,
+        localCssLen: typeof lr.localCss === 'string' ? lr.localCss.length : 0,
+        localCssEnabled: lr.localCssEnabled === true,
+        useGlobalCss: lr.useGlobalCss !== false,
+        hasAiOutput: !!(lr.aiOutput && typeof lr.aiOutput === 'object'),
         order: Number(lr.order) || 0,
         updatedAt: lr.updatedAt || '',
         createdAt: lr.createdAt || ''
@@ -1660,6 +1973,8 @@
           hasLocalConflict: false,
           hasFileConflict: false,
           localType: 'none',
+          detailKind: 'none',
+          diffFields: [],
           fileType: 'none',
           sameNameCandidates: [],
           sameBehaviorCandidates: [],
@@ -1673,7 +1988,7 @@
       validCount++;
       var r = item.rule;
 
-      // 1. 与当前目标 scope 本地已有规则比较
+      // 1. 与当前目标 scope 本地已有规则比较（包含专属 CSS、AI 输出联动、绑定范围）
       var sameNameExact = [];
       var sameNameDiffContent = [];
       var diffNameSameBehavior = [];
@@ -1682,8 +1997,15 @@
         var local = localRules[k];
         if (!local || local.scope !== cleanScope) continue;
         var sameName = String(local.name || '') === r.name;
-        var exactCfg = isSameFullConfig(r, local);
+        var diffFields = getRuleConfigDiffFields(r, local);
+        var exactCfg = diffFields.length === 0;
         var sameBeh = isSameBehavior(r, local);
+        var matchKind = sameName
+          ? (exactCfg ? 'exact_duplicate' : 'same_name_diff_content')
+          : 'diff_name_same_behavior';
+        var detailKind = exactCfg
+          ? 'exact_duplicate'
+          : (sameBeh ? classifySameBehaviorDiffSubtype(diffFields) : 'diff_content');
 
         var candInfo = {
           id: local.id,
@@ -1693,7 +2015,9 @@
           enabled: !!local.enabled,
           order: Number(local.order) || 0,
           updatedAt: local.updatedAt || '',
-          matchKind: sameName ? (exactCfg ? 'exact_duplicate' : 'same_name_diff_content') : 'diff_name_same_behavior'
+          matchKind: matchKind,
+          detailKind: detailKind,
+          diffFields: diffFields
         };
 
         if (sameName && exactCfg) {
@@ -1706,9 +2030,20 @@
       }
 
       var localType = 'none';
-      if (sameNameExact.length > 0) localType = 'exact_duplicate';
-      else if (sameNameDiffContent.length > 0) localType = 'same_name_diff_content';
-      else if (diffNameSameBehavior.length > 0) localType = 'diff_name_same_behavior';
+      var primaryDetailKind = 'none';
+      var primaryDiffFields = [];
+      if (sameNameExact.length > 0) {
+        localType = 'exact_duplicate';
+        primaryDetailKind = 'exact_duplicate';
+      } else if (sameNameDiffContent.length > 0) {
+        localType = 'same_name_diff_content';
+        primaryDetailKind = sameNameDiffContent[0].detailKind || 'diff_content';
+        primaryDiffFields = sameNameDiffContent[0].diffFields || [];
+      } else if (diffNameSameBehavior.length > 0) {
+        localType = 'diff_name_same_behavior';
+        primaryDetailKind = diffNameSameBehavior[0].detailKind || 'exact_behavior_match';
+        primaryDiffFields = diffNameSameBehavior[0].diffFields || [];
+      }
 
       var sameNameCandidates = sameNameExact.concat(sameNameDiffContent);
       // 合并可选覆盖候选（同名优先，其次同行为），去重 id
@@ -1752,6 +2087,8 @@
         hasLocalConflict: hasLocalConflict,
         hasFileConflict: hasFileConflict,
         localType: localType,
+        detailKind: primaryDetailKind,
+        diffFields: primaryDiffFields,
         fileType: fileType,
         sameNameCandidates: sameNameCandidates,
         sameBehaviorCandidates: diffNameSameBehavior,
@@ -1917,7 +2254,12 @@
             enabled: overwriteEnabled,
             userVisible: finalVisible,
             toolOptions: r.toolOptions ? clonePlainJsonValue(r.toolOptions, 0, []) : null,
-            captures: r.captures ? r.captures.slice() : []
+            captures: r.captures ? r.captures.slice() : [],
+            localCss: typeof r.localCss === 'string' ? r.localCss : '',
+            localCssEnabled: false,
+            useGlobalCss: r.useGlobalCss !== false,
+            aiOutput: r.aiOutput ? clonePlainJsonValue(r.aiOutput, 0, []) : null,
+            binding: r.binding ? clonePlainJsonValue(r.binding, 0, []) : null
           }
         });
         occupiedNames[r.name] = true;
@@ -1956,7 +2298,12 @@
           enabled: finalEnabled,
           userVisible: finalVisible,
           toolOptions: r.toolOptions ? clonePlainJsonValue(r.toolOptions, 0, []) : null,
-          captures: r.captures ? r.captures.slice() : []
+          captures: r.captures ? r.captures.slice() : [],
+          localCss: typeof r.localCss === 'string' ? r.localCss : '',
+          localCssEnabled: false,
+          useGlobalCss: r.useGlobalCss !== false,
+          aiOutput: r.aiOutput ? clonePlainJsonValue(r.aiOutput, 0, []) : null,
+          binding: r.binding ? clonePlainJsonValue(r.binding, 0, []) : null
         }
       });
 
@@ -2229,11 +2576,820 @@
     };
   }
 
+  // ===== Phase 12-F8：全局 CSS 与 CSS 样式库独立导入导出协议 =====
+
+  function buildCssExportFilename(scope, exportType, styleName, ext, dateObj) {
+    var label = getScopeLabel(scope);
+    var stamp = formatLocalDateStamp(dateObj);
+    if (ext === '.css') {
+      var cssBase = styleName ? sanitizeFilenameSegment(styleName, '样式', 48) : '基础全局CSS';
+      return label + '-CSS-' + cssBase + '-' + stamp + '.css';
+    }
+    if (exportType === 'single') {
+      var sBase = sanitizeFilenameSegment(styleName || '未命名样式', '未命名样式', 48);
+      return label + '-CSS样式-' + sBase + '-' + stamp + '.json';
+    }
+    if (exportType === 'enabled_collection') {
+      var cnt = Math.max(0, Math.floor(Number(styleName) || 0));
+      return label + '-已启用CSS集合-' + cnt + '个-' + stamp + '.json';
+    }
+    return label + '-CSS样式库-' + stamp + '.json';
+  }
+
+  function buildCssStyleEntryForExport(rawStyle, fallbackOrder) {
+    if (!rawStyle || typeof rawStyle !== 'object') {
+      throw createTransferError('CORRUPT_CSS_STYLE', 'CSS 样式记录无效');
+    }
+    var name = String(rawStyle.name || '').trim();
+    if (!name) {
+      throw createTransferError('CORRUPT_CSS_STYLE', 'CSS 样式缺少有效名称');
+    }
+    var desc = rawStyle.description != null
+      ? String(rawStyle.description)
+      : (rawStyle.note != null ? String(rawStyle.note) : '');
+    var cssText = typeof rawStyle.css === 'string' ? rawStyle.css : '';
+    var ord = Number(rawStyle.order);
+    return {
+      name: name,
+      description: desc,
+      css: cssText,
+      enabled: rawStyle.enabled === true,
+      order: Number.isFinite(ord) ? ord : (Number.isFinite(Number(fallbackOrder)) ? Number(fallbackOrder) : 0)
+    };
+  }
+
+  function sortCssStylesForExport(styles) {
+    return styles.slice().sort(function(a, b) {
+      var oa = Number.isFinite(Number(a && a.order)) ? Number(a.order) : 0;
+      var ob = Number.isFinite(Number(b && b.order)) ? Number(b.order) : 0;
+      if (oa !== ob) return oa - ob;
+      return String((a && a.createdAt) || '').localeCompare(String((b && b.createdAt) || ''));
+    });
+  }
+
+  function buildCssLibraryExportPayload(scope, options) {
+    var cleanScope = validateScopeStrict(scope);
+    var opts = options && typeof options === 'object' ? options : {};
+    var exportType = String(opts.exportType || 'library').trim();
+    if (CSS_EXPORT_TYPES.indexOf(exportType) === -1) {
+      throw createTransferError('INVALID_CSS_EXPORT_TYPE', '不支持的 CSS 导出类型：' + exportType);
+    }
+    var exportedAt = (typeof opts.exportedAt === 'string' && opts.exportedAt)
+      ? opts.exportedAt
+      : new Date().toISOString();
+
+    var stylesOut = [];
+    var baseCssOut = null;
+
+    if (exportType === 'single') {
+      if (!opts.style || typeof opts.style !== 'object') {
+        throw createTransferError('EMPTY_CSS_STYLE', '没有可导出的当前样式');
+      }
+      var singleEntry = buildCssStyleEntryForExport(opts.style, 0);
+      singleEntry.order = 0;
+      stylesOut.push(singleEntry);
+    } else if (exportType === 'enabled_collection') {
+      var allForEnabled = Array.isArray(opts.styles) ? opts.styles : [];
+      var filteredEnabled = sortCssStylesForExport(allForEnabled.filter(function(s) {
+        return s && s.enabled === true && (!s.scope || s.scope === cleanScope);
+      }));
+      for (var ei = 0; ei < filteredEnabled.length; ei++) {
+        var entryE = buildCssStyleEntryForExport(filteredEnabled[ei], ei);
+        entryE.order = ei;
+        stylesOut.push(entryE);
+      }
+      if (opts.baseCss && opts.baseCss.enabled === true && typeof opts.baseCss.css === 'string' && opts.baseCss.css.trim()) {
+        baseCssOut = {
+          code: opts.baseCss.css,
+          enabled: true
+        };
+      }
+      if (stylesOut.length === 0 && !baseCssOut) {
+        throw createTransferError('EMPTY_ENABLED_CSS', '当前业务暂无已启用的全局 CSS 或样式库条目');
+      }
+    } else {
+      var rawBase = opts.baseCss && typeof opts.baseCss === 'object' ? opts.baseCss : { css: '', enabled: false };
+      baseCssOut = {
+        code: typeof rawBase.css === 'string' ? rawBase.css : (typeof rawBase.code === 'string' ? rawBase.code : ''),
+        enabled: rawBase.enabled === true
+      };
+      var allStyles = Array.isArray(opts.styles) ? opts.styles : [];
+      var scopedAll = sortCssStylesForExport(allStyles.filter(function(s) {
+        return s && (!s.scope || s.scope === cleanScope);
+      }));
+      for (var li = 0; li < scopedAll.length; li++) {
+        var entryL = buildCssStyleEntryForExport(scopedAll[li], li);
+        entryL.order = li;
+        stylesOut.push(entryL);
+      }
+    }
+
+    var payload = {
+      format: CSS_EXPORT_FORMAT,
+      schemaVersion: CSS_EXPORT_SCHEMA_VERSION,
+      sourceScope: cleanScope,
+      exportType: exportType,
+      exportedAt: exportedAt,
+      styles: stylesOut
+    };
+    if (baseCssOut) {
+      payload.baseCss = baseCssOut;
+    }
+
+    var jsonText;
+    try {
+      jsonText = JSON.stringify(payload, null, 2);
+    } catch (_) {
+      throw createTransferError('JSON_SERIALIZE_FAILED', 'CSS 导出文件 JSON 序列化失败');
+    }
+    var byteLength = getUtf8ByteLength(jsonText);
+    if (byteLength > LIMITS.MAX_CSS_EXPORT_FILE_BYTES) {
+      throw createTransferError('EXPORT_LIMIT_EXCEEDED', 'CSS 导出文件总体积超出上限 (5 MiB)');
+    }
+
+    return {
+      payload: payload,
+      jsonText: jsonText,
+      byteLength: byteLength,
+      styleCount: stylesOut.length,
+      hasBaseCss: !!baseCssOut
+    };
+  }
+
+  function exportCurrentCssFile(scope, cssText, label, options) {
+    var cleanScope = validateScopeStrict(scope);
+    var raw = typeof cssText === 'string' ? cssText : '';
+    if (!raw.trim()) {
+      throw createTransferError('EMPTY_CSS', '当前编辑器 CSS 为空，无法导出');
+    }
+    var byteLength = getUtf8ByteLength(raw);
+    if (byteLength > LIMITS.MAX_CSS_EXPORT_FILE_BYTES) {
+      throw createTransferError('EXPORT_LIMIT_EXCEEDED', 'CSS 文件体积超出上限 (5 MiB)');
+    }
+    var filename = buildCssExportFilename(cleanScope, 'raw', label || '', '.css', (options && options.date) || new Date());
+    var dlRes = downloadTextExport(raw, filename, 'text/css;charset=utf-8', '.css');
+    return {
+      ok: true,
+      scope: cleanScope,
+      exportType: 'raw_css',
+      filename: dlRes.filename,
+      byteLength: dlRes.byteLength,
+      charCount: raw.length
+    };
+  }
+
+  function exportSingleCssStyle(scope, styleEntry, options) {
+    var cleanScope = validateScopeStrict(scope);
+    var built = buildCssLibraryExportPayload(cleanScope, {
+      exportType: 'single',
+      style: styleEntry,
+      exportedAt: options && options.exportedAt
+    });
+    var filename = buildCssExportFilename(cleanScope, 'single', (styleEntry && styleEntry.name) || '未命名样式', '.json', new Date());
+    var dlRes = downloadTextExport(built.jsonText, filename, 'application/json;charset=utf-8', '.json');
+    return {
+      ok: true,
+      scope: cleanScope,
+      exportType: 'single',
+      filename: dlRes.filename,
+      byteLength: dlRes.byteLength,
+      styleCount: built.styleCount
+    };
+  }
+
+  function exportEnabledCssStyles(scope, baseRec, allStyles, options) {
+    var cleanScope = validateScopeStrict(scope);
+    var built = buildCssLibraryExportPayload(cleanScope, {
+      exportType: 'enabled_collection',
+      baseCss: baseRec,
+      styles: allStyles,
+      exportedAt: options && options.exportedAt
+    });
+    var filename = buildCssExportFilename(cleanScope, 'enabled_collection', built.styleCount, '.json', new Date());
+    var dlRes = downloadTextExport(built.jsonText, filename, 'application/json;charset=utf-8', '.json');
+    return {
+      ok: true,
+      scope: cleanScope,
+      exportType: 'enabled_collection',
+      filename: dlRes.filename,
+      byteLength: dlRes.byteLength,
+      styleCount: built.styleCount,
+      hasBaseCss: built.hasBaseCss
+    };
+  }
+
+  function exportFullCssLibrary(scope, baseRec, allStyles, options) {
+    var cleanScope = validateScopeStrict(scope);
+    var built = buildCssLibraryExportPayload(cleanScope, {
+      exportType: 'library',
+      baseCss: baseRec,
+      styles: allStyles,
+      exportedAt: options && options.exportedAt
+    });
+    var filename = buildCssExportFilename(cleanScope, 'library', '', '.json', new Date());
+    var dlRes = downloadTextExport(built.jsonText, filename, 'application/json;charset=utf-8', '.json');
+    return {
+      ok: true,
+      scope: cleanScope,
+      exportType: 'library',
+      filename: dlRes.filename,
+      byteLength: dlRes.byteLength,
+      styleCount: built.styleCount,
+      hasBaseCss: built.hasBaseCss
+    };
+  }
+
+  function deriveStyleNameFromCssFilename(fileName) {
+    var raw = String(fileName || '').trim();
+    raw = raw.replace(/^.*[/\\]/, '');
+    raw = raw.replace(/\.css$/i, '');
+    raw = raw.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!raw) raw = '导入样式';
+    if (raw.length > LIMITS.MAX_CSS_STYLE_NAME_LEN) {
+      raw = raw.slice(0, LIMITS.MAX_CSS_STYLE_NAME_LEN).trim();
+    }
+    return raw || '导入样式';
+  }
+
+  function inspectCssSnippetDiagnostics(cssText) {
+    var raw = typeof cssText === 'string' ? cssText : '';
+    var previewApi = global.AiWorkspaceRegexPreview;
+    if (previewApi && typeof previewApi.inspectGlobalCss === 'function') {
+      return previewApi.inspectGlobalCss(raw);
+    }
+    var len = raw.length;
+    var hasDanger = /@import\b|expression\s*\(|javascript\s*:|vbscript\s*:/i.test(raw);
+    return {
+      valid: len <= LIMITS.MAX_CSS_LEN,
+      overLimit: len > LIMITS.MAX_CSS_LEN,
+      empty: !raw.trim(),
+      rawLength: len,
+      sanitizedLength: raw.trim().length,
+      ruleCount: (raw.match(/\{[^{}]*\}/g) || []).length,
+      sanitizedCss: raw.trim(),
+      blockingErrors: len > LIMITS.MAX_CSS_LEN ? ['CSS 长度超过上限 ' + LIMITS.MAX_CSS_LEN + ' 字符'] : [],
+      securityWarnings: hasDanger ? ['检测到潜在危险 CSS 语法，渲染时将被安全净化拦截'] : [],
+      unsupportedFeatures: [],
+      warnings: []
+    };
+  }
+
+  function parseCssImportText(rawText, fileName) {
+    if (typeof rawText !== 'string') {
+      throw createTransferError('INVALID_FILE_CONTENT', '文件内容无效');
+    }
+    var totalBytes = getUtf8ByteLength(rawText);
+    if (totalBytes > LIMITS.MAX_CSS_IMPORT_FILE_BYTES) {
+      throw createTransferError(
+        'IMPORT_FILE_TOO_LARGE',
+        '文件大小 (' + (totalBytes / (1024 * 1024)).toFixed(2) + ' MiB) 超出上限 (10 MiB)'
+      );
+    }
+    var cleanFileName = String(fileName || 'import.css').trim() || 'import.css';
+    var lowerName = cleanFileName.toLowerCase();
+    var text = stripUtf8Bom(rawText);
+    if (!text.trim()) {
+      throw createTransferError('EMPTY_FILE', '导入文件为空');
+    }
+
+    var isJson = lowerName.slice(-5) === '.json';
+    var isCss = lowerName.slice(-4) === '.css';
+    if (!isJson && !isCss) {
+      throw createTransferError('INVALID_FILE_TYPE', '请选择 .css 或符合协议的 .json CSS 样式文件');
+    }
+
+    if (isCss) {
+      if (text.length > LIMITS.MAX_CSS_LEN) {
+        throw createTransferError('CSS_OVER_LIMIT', 'CSS 文件长度 (' + text.length + ' 字符) 超出单样式上限 (' + LIMITS.MAX_CSS_LEN + ' 字符)，未静默截断');
+      }
+      return {
+        fileKind: 'css',
+        fileName: cleanFileName,
+        byteLength: totalBytes,
+        exportType: 'single',
+        schemaVersion: 0,
+        sourceScope: null,
+        sourceScopeRaw: null,
+        exportedAt: null,
+        baseCss: null,
+        styles: [{
+          name: deriveStyleNameFromCssFilename(cleanFileName),
+          description: '',
+          css: text,
+          enabled: false,
+          order: 0
+        }]
+      };
+    }
+
+    var parsed;
+    try {
+      parsed = JSON.parse(text.trim());
+    } catch (_) {
+      throw createTransferError('INVALID_JSON', 'JSON 格式损坏，无法解析');
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw createTransferError('INVALID_FORMAT', 'CSS 样式库 JSON 根节点必须为对象');
+    }
+    var rootBad = hasForbiddenProtoKeyOnSelf(parsed);
+    if (rootBad) {
+      throw createTransferError('UNSAFE_OBJECT_STRUCTURE', '检测到禁止的原型属性：' + rootBad);
+    }
+    if (parsed.format !== CSS_EXPORT_FORMAT) {
+      throw createTransferError('UNSUPPORTED_FORMAT', '不支持的文件格式（仅支持 ai-workspace-regex-css 协议）');
+    }
+    if (typeof parsed.schemaVersion !== 'number' || CSS_SUPPORTED_IMPORT_VERSIONS.indexOf(parsed.schemaVersion) === -1) {
+      throw createTransferError('UNSUPPORTED_VERSION', '不支持的 CSS 协议版本 (' + String(parsed.schemaVersion) + ')');
+    }
+    var exportType = String(parsed.exportType || 'library').trim();
+    if (CSS_EXPORT_TYPES.indexOf(exportType) === -1) {
+      throw createTransferError('INVALID_FORMAT', '未知的 CSS exportType：' + exportType);
+    }
+    if (!Array.isArray(parsed.styles)) {
+      throw createTransferError('INVALID_FORMAT', 'CSS 导出文件缺少合法的 styles 数组');
+    }
+    if (parsed.styles.length > LIMITS.MAX_CSS_LIBRARY_STYLES) {
+      throw createTransferError('IMPORT_LIMIT_EXCEEDED', '样式数量 (' + parsed.styles.length + ') 超出单库上限 (' + LIMITS.MAX_CSS_LIBRARY_STYLES + ')');
+    }
+
+    var baseCssObj = null;
+    if (exportType !== 'single' && parsed.baseCss != null) {
+      if (typeof parsed.baseCss !== 'object' || Array.isArray(parsed.baseCss)) {
+        throw createTransferError('INVALID_FORMAT', 'baseCss 字段必须为对象');
+      }
+      var bcBad = hasForbiddenProtoKeyOnSelf(parsed.baseCss);
+      if (bcBad) {
+        throw createTransferError('UNSAFE_OBJECT_STRUCTURE', 'baseCss 包含禁止的原型属性：' + bcBad);
+      }
+      var rawBaseCode = parsed.baseCss.code !== undefined ? parsed.baseCss.code : parsed.baseCss.css;
+      if (rawBaseCode !== undefined && rawBaseCode !== null && typeof rawBaseCode !== 'string') {
+        throw createTransferError('INVALID_FIELD_TYPE', 'baseCss.code 必须为字符串');
+      }
+      var baseCode = rawBaseCode != null ? rawBaseCode : '';
+      if (baseCode.length > LIMITS.MAX_CSS_LEN) {
+        throw createTransferError('CSS_OVER_LIMIT', '基础全局 CSS 长度 (' + baseCode.length + ') 超出上限 (' + LIMITS.MAX_CSS_LEN + ' 字符)，未静默截断');
+      }
+      if (parsed.baseCss.enabled !== undefined && typeof parsed.baseCss.enabled !== 'boolean') {
+        throw createTransferError('INVALID_FIELD_TYPE', 'baseCss.enabled 必须为布尔值');
+      }
+      baseCssObj = {
+        code: baseCode,
+        enabled: parsed.baseCss.enabled === true
+      };
+    } else if (exportType === 'single' && parsed.baseCss != null) {
+      // 单样式文件禁止覆盖基础全局 CSS
+      baseCssObj = null;
+    }
+
+    var rawStylesOut = [];
+    for (var i = 0; i < parsed.styles.length; i++) {
+      var st = parsed.styles[i];
+      if (!st || typeof st !== 'object' || Array.isArray(st)) {
+        throw createTransferError('INVALID_CSS_STYLE', 'styles[' + i + '] 必须为 JSON 对象');
+      }
+      var stBad = hasForbiddenProtoKeyOnSelf(st);
+      if (stBad) {
+        throw createTransferError('UNSAFE_OBJECT_STRUCTURE', '样式条目包含禁止的原型属性：' + stBad);
+      }
+      if (typeof st.name !== 'string' || !st.name.trim()) {
+        throw createTransferError('INVALID_CSS_STYLE', 'styles[' + i + '] 缺少有效名称');
+      }
+      if (st.name.trim().length > LIMITS.MAX_CSS_STYLE_NAME_LEN) {
+        throw createTransferError('IMPORT_FIELD_TOO_LONG', '样式名称「' + st.name.trim().slice(0, 20) + '」超过 ' + LIMITS.MAX_CSS_STYLE_NAME_LEN + ' 字符');
+      }
+      var descVal = st.description !== undefined ? st.description : st.note;
+      if (descVal !== undefined && descVal !== null && typeof descVal !== 'string') {
+        throw createTransferError('INVALID_FIELD_TYPE', '样式「' + st.name.trim() + '」备注必须为字符串');
+      }
+      var cleanDesc = descVal != null ? descVal : '';
+      if (cleanDesc.length > LIMITS.MAX_CSS_STYLE_DESC_LEN) {
+        throw createTransferError('IMPORT_FIELD_TOO_LONG', '样式「' + st.name.trim() + '」备注超过 ' + LIMITS.MAX_CSS_STYLE_DESC_LEN + ' 字符');
+      }
+      if (typeof st.css !== 'string') {
+        throw createTransferError('INVALID_FIELD_TYPE', '样式「' + st.name.trim() + '」的 css 字段必须为字符串');
+      }
+      if (st.css.length > LIMITS.MAX_CSS_LEN) {
+        throw createTransferError('CSS_OVER_LIMIT', '样式「' + st.name.trim() + '」CSS 长度 (' + st.css.length + ') 超出上限 (' + LIMITS.MAX_CSS_LEN + ' 字符)，未静默截断');
+      }
+      if (st.enabled !== undefined && typeof st.enabled !== 'boolean') {
+        throw createTransferError('INVALID_FIELD_TYPE', '样式「' + st.name.trim() + '」的 enabled 必须为布尔值');
+      }
+      if (st.order !== undefined && (typeof st.order !== 'number' || !Number.isFinite(st.order))) {
+        throw createTransferError('INVALID_FIELD_TYPE', '样式「' + st.name.trim() + '」的 order 必须为有限数字');
+      }
+      rawStylesOut.push({
+        name: st.name.trim(),
+        description: cleanDesc,
+        css: st.css,
+        enabled: st.enabled === true,
+        order: typeof st.order === 'number' ? st.order : i
+      });
+    }
+
+    if (rawStylesOut.length === 0 && !baseCssObj) {
+      throw createTransferError('EMPTY_CSS_IMPORT', '导入文件中不包含任何样式或基础全局 CSS');
+    }
+
+    var srcRaw = parsed.sourceScope != null ? String(parsed.sourceScope).trim() : null;
+    var srcScope = (srcRaw === 'zhiyu' || srcRaw === 'dream') ? srcRaw : null;
+
+    return {
+      fileKind: 'json',
+      fileName: cleanFileName,
+      byteLength: totalBytes,
+      format: CSS_EXPORT_FORMAT,
+      schemaVersion: parsed.schemaVersion,
+      exportType: exportType,
+      sourceScope: srcScope,
+      sourceScopeRaw: srcRaw,
+      exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : null,
+      baseCss: baseCssObj,
+      styles: rawStylesOut
+    };
+  }
+
+  async function parseCssImportFile(file) {
+    if (!file || typeof file !== 'object') {
+      throw createTransferError('NO_FILE_SELECTED', '未选择导入文件');
+    }
+    var fileName = String(file.name || '').trim() || 'import.css';
+    var lower = fileName.toLowerCase();
+    var isAllowedExt = lower.slice(-4) === '.css' || lower.slice(-5) === '.json';
+    if (!isAllowedExt) {
+      throw createTransferError('INVALID_FILE_TYPE', '请选择 .css 或 .json 格式的 CSS 样式文件');
+    }
+    var fSize = Number(file.size);
+    if (Number.isFinite(fSize) && fSize > LIMITS.MAX_CSS_IMPORT_FILE_BYTES) {
+      throw createTransferError('IMPORT_FILE_TOO_LARGE', '文件大小超出上限 (10 MiB)，已停止读取');
+    }
+    var rawText;
+    try {
+      rawText = await readFileAsTextUtf8(file);
+    } catch (readErr) {
+      if (readErr && readErr.code) throw readErr;
+      throw createTransferError('FILE_READ_FAILED', '读取文件失败：' + ((readErr && readErr.message) || 'IO 异常'));
+    }
+    return parseCssImportText(rawText, fileName);
+  }
+
+  function analyzeCssImport(scope, parsed, existingBaseRec, existingStyles) {
+    var cleanScope = validateScopeStrict(scope);
+    var localList = Array.isArray(existingStyles) ? existingStyles : [];
+    var localBase = existingBaseRec && typeof existingBaseRec === 'object' ? existingBaseRec : { css: '', enabled: false };
+
+    var totalChars = 0;
+    var totalRules = 0;
+    var totalBlockingErrors = 0;
+    var totalSecurityWarnings = 0;
+    var conflictCount = 0;
+    var items = [];
+    var seenNamesInFile = {};
+
+    var baseAnalysis = null;
+    if (parsed.baseCss) {
+      var bInsp = inspectCssSnippetDiagnostics(parsed.baseCss.code || '');
+      totalChars += bInsp.rawLength || 0;
+      totalRules += bInsp.ruleCount || 0;
+      totalBlockingErrors += (bInsp.blockingErrors || []).length;
+      totalSecurityWarnings += (bInsp.securityWarnings || []).length;
+      baseAnalysis = {
+        code: parsed.baseCss.code || '',
+        fileEnabled: parsed.baseCss.enabled === true,
+        rawLength: bInsp.rawLength || 0,
+        ruleCount: bInsp.ruleCount || 0,
+        valid: !!bInsp.valid && !bInsp.overLimit,
+        blockingErrors: bInsp.blockingErrors || [],
+        securityWarnings: bInsp.securityWarnings || [],
+        unsupportedFeatures: bInsp.unsupportedFeatures || []
+      };
+    }
+
+    var incomingStyles = Array.isArray(parsed.styles) ? parsed.styles : [];
+    for (var i = 0; i < incomingStyles.length; i++) {
+      var s = incomingStyles[i];
+      var insp = inspectCssSnippetDiagnostics(s.css || '');
+      totalChars += insp.rawLength || 0;
+      totalRules += insp.ruleCount || 0;
+      totalBlockingErrors += (insp.blockingErrors || []).length;
+      totalSecurityWarnings += (insp.securityWarnings || []).length;
+
+      var sameNameCands = [];
+      for (var li = 0; li < localList.length; li++) {
+        var loc = localList[li];
+        if (!loc || (loc.scope && loc.scope !== cleanScope)) continue;
+        if (String(loc.name || '').trim() === s.name) {
+          var isExact = String(loc.css || '') === String(s.css || '') && String(loc.note || '') === String(s.description || '');
+          sameNameCands.push({
+            id: loc.id,
+            name: loc.name,
+            enabled: loc.enabled === true,
+            cssLength: typeof loc.css === 'string' ? loc.css.length : 0,
+            matchKind: isExact ? 'exact_duplicate' : 'same_name_diff_css'
+          });
+        }
+      }
+      var hasFileDup = !!seenNamesInFile[s.name];
+      seenNamesInFile[s.name] = true;
+      var hasConflict = sameNameCands.length > 0 || hasFileDup;
+      if (hasConflict) conflictCount++;
+
+      items.push({
+        index: i,
+        name: s.name,
+        description: s.description || '',
+        css: s.css || '',
+        fileEnabled: s.enabled === true,
+        order: Number.isFinite(Number(s.order)) ? Number(s.order) : i,
+        valid: !!insp.valid && !insp.overLimit,
+        rawLength: insp.rawLength || 0,
+        sanitizedLength: insp.sanitizedLength || 0,
+        ruleCount: insp.ruleCount || 0,
+        blockingErrors: insp.blockingErrors || [],
+        securityWarnings: insp.securityWarnings || [],
+        unsupportedFeatures: insp.unsupportedFeatures || [],
+        hasConflict: hasConflict,
+        hasFileDuplicateName: hasFileDup,
+        conflictCandidates: sameNameCands
+      });
+    }
+
+    var existingEnabledChars = 0;
+    for (var ek = 0; ek < localList.length; ek++) {
+      if (localList[ek] && localList[ek].enabled === true && typeof localList[ek].css === 'string') {
+        existingEnabledChars += localList[ek].css.length;
+      }
+    }
+    if (localBase.enabled === true && typeof localBase.css === 'string') {
+      existingEnabledChars += localBase.css.length;
+    }
+
+    return {
+      ok: true,
+      targetScope: cleanScope,
+      fileKind: parsed.fileKind,
+      fileName: parsed.fileName,
+      byteLength: parsed.byteLength,
+      exportType: parsed.exportType,
+      schemaVersion: parsed.schemaVersion,
+      sourceScope: parsed.sourceScope,
+      sourceScopeRaw: parsed.sourceScopeRaw,
+      exportedAt: parsed.exportedAt,
+      hasBaseCss: !!baseAnalysis,
+      baseCss: baseAnalysis,
+      items: items,
+      styleCount: items.length,
+      totalChars: totalChars,
+      totalRules: totalRules,
+      totalBlockingErrors: totalBlockingErrors,
+      totalSecurityWarnings: totalSecurityWarnings,
+      conflictCount: conflictCount,
+      existingStylesCount: localList.length,
+      existingEnabledChars: existingEnabledChars,
+      localStylesSnapshot: localList.map(function(x) {
+        return { id: x.id, name: x.name, enabled: x.enabled === true, cssLength: (x.css || '').length };
+      })
+    };
+  }
+
+  function allocateCssCopyName(baseName, occupiedMap) {
+    var clean = String(baseName || '').trim() || '导入样式';
+    if (!occupiedMap[clean]) return clean;
+    var first = clean + ' (副本)';
+    if (first.length > LIMITS.MAX_CSS_STYLE_NAME_LEN) {
+      first = clean.slice(0, Math.max(1, LIMITS.MAX_CSS_STYLE_NAME_LEN - 5)) + ' (副本)';
+    }
+    if (!occupiedMap[first]) return first;
+    for (var n = 2; n < 999; n++) {
+      var sfx = ' (副本 ' + n + ')';
+      var cand = clean + sfx;
+      if (cand.length > LIMITS.MAX_CSS_STYLE_NAME_LEN) {
+        cand = clean.slice(0, Math.max(1, LIMITS.MAX_CSS_STYLE_NAME_LEN - sfx.length)) + sfx;
+      }
+      if (!occupiedMap[cand]) return cand;
+    }
+    return clean.slice(0, 48) + '_' + Date.now();
+  }
+
+  function buildCssImportPlan(scope, analysis, options) {
+    var cleanScope = validateScopeStrict(scope);
+    if (!analysis || analysis.targetScope !== cleanScope) {
+      throw createTransferError('SCOPE_MISMATCH', 'CSS 导入预检与目标业务不一致');
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var decisions = opts.decisions && typeof opts.decisions === 'object' ? opts.decisions : {};
+    var preserveEnabled = opts.preserveEnabled === true;
+    var importBaseCss = opts.importBaseCss === true && !!analysis.hasBaseCss;
+    var nameOverrides = opts.nameOverrides && typeof opts.nameOverrides === 'object' ? opts.nameOverrides : {};
+    var descOverrides = opts.descOverrides && typeof opts.descOverrides === 'object' ? opts.descOverrides : {};
+
+    var occupiedNames = {};
+    var snap = Array.isArray(analysis.localStylesSnapshot) ? analysis.localStylesSnapshot : [];
+    for (var si = 0; si < snap.length; si++) {
+      if (snap[si] && snap[si].name) occupiedNames[snap[si].name] = true;
+    }
+
+    var toCreate = [];
+    var toOverwrite = [];
+    var toSkip = [];
+    var chosenOverwriteIds = {};
+    var incomingEnabledChars = 0;
+    var incomingEnabledRules = 0;
+
+    for (var i = 0; i < analysis.items.length; i++) {
+      var it = analysis.items[i];
+      if (!it.valid) {
+        toSkip.push({ index: it.index, name: it.name, reason: 'invalid' });
+        continue;
+      }
+      var dec = decisions[it.index] && typeof decisions[it.index] === 'object' ? decisions[it.index] : {};
+      var resMode = dec.resolution || 'copy';
+      if (resMode !== 'copy' && resMode !== 'skip' && resMode !== 'overwrite') resMode = 'copy';
+      if (resMode === 'skip') {
+        toSkip.push({ index: it.index, name: it.name, reason: 'user_skip' });
+        continue;
+      }
+
+      var customName = nameOverrides[it.index] !== undefined ? String(nameOverrides[it.index]).trim() : it.name;
+      if (!customName) {
+        throw createTransferError('EMPTY_NAME', '样式 #' + (it.index + 1) + ' 名称不能为空');
+      }
+      if (customName.length > LIMITS.MAX_CSS_STYLE_NAME_LEN) {
+        throw createTransferError('IMPORT_FIELD_TOO_LONG', '样式名称超出 ' + LIMITS.MAX_CSS_STYLE_NAME_LEN + ' 字符');
+      }
+      var customDesc = descOverrides[it.index] !== undefined ? String(descOverrides[it.index]) : (it.description || '');
+      if (customDesc.length > LIMITS.MAX_CSS_STYLE_DESC_LEN) {
+        throw createTransferError('IMPORT_FIELD_TOO_LONG', '样式备注超出 ' + LIMITS.MAX_CSS_STYLE_DESC_LEN + ' 字符');
+      }
+      var finalEnabled = preserveEnabled ? (it.fileEnabled === true) : false;
+
+      if (resMode === 'overwrite') {
+        var targetId = dec.overwriteTargetId ? String(dec.overwriteTargetId).trim() : '';
+        var cands = Array.isArray(it.conflictCandidates) ? it.conflictCandidates : [];
+        if (!targetId || !cands.some(function(c) { return c && c.id === targetId; })) {
+          throw createTransferError('OVERWRITE_TARGET_REQUIRED', '样式「' + it.name + '」选择了覆盖，但未指定有效目标样式');
+        }
+        if (hasOwn(chosenOverwriteIds, targetId)) {
+          throw createTransferError('DUPLICATE_OVERWRITE_TARGET', '不能在同一批次中多次覆盖同一目标样式');
+        }
+        chosenOverwriteIds[targetId] = true;
+        toOverwrite.push({
+          index: it.index,
+          targetId: targetId,
+          finalName: customName,
+          note: customDesc,
+          css: it.css,
+          enabled: finalEnabled
+        });
+        occupiedNames[customName] = true;
+      } else {
+        var finalName = occupiedNames[customName] ? allocateCssCopyName(customName, occupiedNames) : customName;
+        occupiedNames[finalName] = true;
+        toCreate.push({
+          index: it.index,
+          finalName: finalName,
+          note: customDesc,
+          css: it.css,
+          enabled: finalEnabled,
+          order: snap.length + toCreate.length
+        });
+      }
+
+      if (finalEnabled) {
+        incomingEnabledChars += it.rawLength || 0;
+        incomingEnabledRules += it.ruleCount || 0;
+      }
+    }
+
+    if (snap.length + toCreate.length > LIMITS.MAX_CSS_LIBRARY_STYLES) {
+      throw createTransferError('PRESET_LIMIT', '导入后样式库数量超出上限（' + LIMITS.MAX_CSS_LIBRARY_STYLES + '）');
+    }
+
+    var baseCssAction = 'none';
+    if (importBaseCss && analysis.baseCss) {
+      if (!analysis.baseCss.valid) {
+        throw createTransferError('GLOBAL_CSS_INVALID_SYNTAX', '文件中的基础全局 CSS 存在语法错误或超限，无法覆盖');
+      }
+      baseCssAction = 'overwrite';
+      if (preserveEnabled && analysis.baseCss.fileEnabled) {
+        incomingEnabledChars += analysis.baseCss.rawLength || 0;
+        incomingEnabledRules += analysis.baseCss.ruleCount || 0;
+      }
+    }
+
+    var projectedEnabledChars = (analysis.existingEnabledChars || 0) + incomingEnabledChars;
+    return {
+      targetScope: cleanScope,
+      preserveEnabled: preserveEnabled,
+      baseCssAction: baseCssAction,
+      baseCssPayload: baseCssAction === 'overwrite'
+        ? {
+            css: analysis.baseCss.code,
+            enabled: preserveEnabled ? (analysis.baseCss.fileEnabled === true) : false
+          }
+        : null,
+      toCreate: toCreate,
+      toOverwrite: toOverwrite,
+      toSkip: toSkip,
+      projectedEnabledChars: projectedEnabledChars,
+      projectedEnabledRules: incomingEnabledRules,
+      wouldExceedBudget: projectedEnabledChars > LIMITS.MAX_CSS_LEN,
+      plannedWriteCount: toCreate.length + toOverwrite.length + (baseCssAction === 'overwrite' ? 1 : 0)
+    };
+  }
+
+  async function commitCssImportPlan(scope, plan, options) {
+    var cleanScope = validateScopeStrict(scope);
+    if (!plan || plan.targetScope !== cleanScope) {
+      throw createTransferError('SCOPE_MISMATCH', 'CSS 导入计划与目标业务不一致');
+    }
+    var opts = options && typeof options === 'object' ? options : {};
+    var shouldAbort = typeof opts.shouldAbort === 'function' ? opts.shouldAbort : function() { return false; };
+    var presetApi = global.AiWorkspaceRegexCssPresets;
+    var storageApi = global.AiWorkspaceStorage;
+    if (!presetApi || typeof presetApi.createPreset !== 'function' || typeof presetApi.savePreset !== 'function') {
+      throw createTransferError('CSS_PRESET_SERVICE_UNAVAILABLE', 'CSS 样式库服务尚未就绪');
+    }
+
+    var addedCount = 0;
+    var overwrittenCount = 0;
+    var baseCssUpdated = false;
+    var lastCreatedId = '';
+    var failedItems = [];
+
+    for (var ci = 0; ci < plan.toCreate.length; ci++) {
+      if (shouldAbort()) break;
+      var cItem = plan.toCreate[ci];
+      try {
+        var created = await presetApi.createPreset(cleanScope, {
+          name: cItem.finalName,
+          note: cItem.note,
+          css: cItem.css,
+          enabled: cItem.enabled === true,
+          select: false
+        });
+        addedCount++;
+        if (created && created.id) lastCreatedId = created.id;
+      } catch (err) {
+        failedItems.push({ index: cItem.index, name: cItem.finalName, message: (err && err.message) || '创建样式失败' });
+      }
+    }
+
+    for (var oi = 0; oi < plan.toOverwrite.length; oi++) {
+      if (shouldAbort()) break;
+      var oItem = plan.toOverwrite[oi];
+      try {
+        await presetApi.savePreset(cleanScope, oItem.targetId, {
+          name: oItem.finalName,
+          note: oItem.note,
+          css: oItem.css,
+          enabled: oItem.enabled === true
+        });
+        overwrittenCount++;
+        lastCreatedId = oItem.targetId;
+      } catch (err) {
+        failedItems.push({ index: oItem.index, name: oItem.finalName, message: (err && err.message) || '覆盖样式失败' });
+      }
+    }
+
+    if (!shouldAbort() && plan.baseCssAction === 'overwrite' && plan.baseCssPayload) {
+      if (!storageApi || typeof storageApi.saveRegexGlobalCss !== 'function') {
+        failedItems.push({ index: -1, name: '基础全局 CSS', message: '全局 CSS 存储服务不可用' });
+      } else {
+        try {
+          await storageApi.saveRegexGlobalCss(cleanScope, {
+            css: plan.baseCssPayload.css,
+            enabled: plan.baseCssPayload.enabled === true
+          });
+          baseCssUpdated = true;
+        } catch (err) {
+          failedItems.push({ index: -1, name: '基础全局 CSS', message: (err && err.message) || '保存基础全局 CSS 失败' });
+        }
+      }
+    }
+
+    return {
+      ok: failedItems.length === 0,
+      scope: cleanScope,
+      addedCount: addedCount,
+      overwrittenCount: overwrittenCount,
+      skippedCount: plan.toSkip.length,
+      baseCssUpdated: baseCssUpdated,
+      lastAffectedId: lastCreatedId,
+      failedCount: failedItems.length,
+      failedItems: failedItems
+    };
+  }
+
   var api = {
     EXPORT_FORMAT: EXPORT_FORMAT,
     EXPORT_SCHEMA_VERSION: EXPORT_SCHEMA_VERSION,
     SUPPORTED_IMPORT_SCHEMA_VERSIONS: SUPPORTED_IMPORT_SCHEMA_VERSIONS.slice(),
     EXPORT_RULE_WHITELIST: EXPORT_RULE_WHITELIST.slice(),
+    GLOBAL_CSS_DEPENDENCY_NOTICE: GLOBAL_CSS_DEPENDENCY_NOTICE,
+    CSS_EXPORT_FORMAT: CSS_EXPORT_FORMAT,
+    CSS_EXPORT_SCHEMA_VERSION: CSS_EXPORT_SCHEMA_VERSION,
+    CSS_SUPPORTED_IMPORT_VERSIONS: CSS_SUPPORTED_IMPORT_VERSIONS.slice(),
+    CSS_EXPORT_TYPES: CSS_EXPORT_TYPES.slice(),
     LIMITS: LIMITS,
     validateScopeStrict: validateScopeStrict,
     // 9.1 & 9.3 Export / Batch Delete APIs
@@ -2245,6 +3401,8 @@
     buildAllRulesFilename: buildAllRulesFilename,
     buildSelectedRulesFilename: buildSelectedRulesFilename,
     inspectExportCompatibilityWarnings: inspectExportCompatibilityWarnings,
+    inspectGlobalCssDependencyWarnings: inspectGlobalCssDependencyWarnings,
+    downloadTextExport: downloadTextExport,
     downloadRegexExport: downloadRegexExport,
     exportRegexRule: exportRegexRule,
     exportAllRegexRules: exportAllRegexRules,
@@ -2256,9 +3414,24 @@
     validateRegexImportPayload: validateRegexImportPayload,
     normalizeImportedRegexRule: normalizeImportedRegexRule,
     reconcileImportedCaptures: reconcileImportedCaptures,
+    getRuleConfigDiffFields: getRuleConfigDiffFields,
     detectRegexImportConflicts: detectRegexImportConflicts,
     buildRegexImportPlan: buildRegexImportPlan,
-    commitRegexImportPlan: commitRegexImportPlan
+    commitRegexImportPlan: commitRegexImportPlan,
+    // 12-F8 Global CSS & Style Library Import/Export APIs
+    buildCssExportFilename: buildCssExportFilename,
+    buildCssLibraryExportPayload: buildCssLibraryExportPayload,
+    exportCurrentCssFile: exportCurrentCssFile,
+    exportSingleCssStyle: exportSingleCssStyle,
+    exportEnabledCssStyles: exportEnabledCssStyles,
+    exportFullCssLibrary: exportFullCssLibrary,
+    deriveStyleNameFromCssFilename: deriveStyleNameFromCssFilename,
+    inspectCssSnippetDiagnostics: inspectCssSnippetDiagnostics,
+    parseCssImportText: parseCssImportText,
+    parseCssImportFile: parseCssImportFile,
+    analyzeCssImport: analyzeCssImport,
+    buildCssImportPlan: buildCssImportPlan,
+    commitCssImportPlan: commitCssImportPlan
   };
 
   global.AiWorkspaceRegexTransfer = api;

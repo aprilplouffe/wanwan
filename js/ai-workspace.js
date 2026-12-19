@@ -6066,7 +6066,7 @@
       },
       {
         key: 'regex',
-        icon: 'fa-solid fa-regex',
+        icon: 'fa-solid fa-code',
         title: '正则',
         desc: '通过正则规则实现文本匹配、内容过滤与组件美化',
         badge: '规则管理'

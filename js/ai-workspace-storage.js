@@ -6063,6 +6063,11 @@
     await dbPutConfig(ruleKey, updatedRecord);
     var bindingChanged = JSON.stringify(existing.binding || null) !== JSON.stringify(updatedRecord.binding || null);
     var aiOutputChanged = JSON.stringify(existing.aiOutput || null) !== JSON.stringify(updatedRecord.aiOutput || null);
+    var localCssChanged = (
+      (existing.localCss || '') !== (updatedRecord.localCss || '') ||
+      (existing.localCssEnabled === true) !== (updatedRecord.localCssEnabled === true) ||
+      (existing.useGlobalCss !== false) !== (updatedRecord.useGlobalCss !== false)
+    );
     var affectsExecution = (
       existing.pattern !== updatedRecord.pattern ||
       existing.flags !== updatedRecord.flags ||
@@ -6078,6 +6083,8 @@
       reason = 'visibility';
     } else if (!affectsExecution && aiOutputChanged) {
       reason = 'aiOutput';
+    } else if (!affectsExecution && localCssChanged) {
+      reason = 'localCss';
     }
     emitRegexRulesChanged(cleanScope, reason, affectsExecution, { ruleId: updatedRecord.id });
     return deepClone(updatedRecord);

@@ -16067,3 +16067,92 @@
   gap: 4px;
   flex-shrink: 0;
 }
+
+/* Phase 12-F8: Global CSS Import/Export Toolbar & Menu */
+.aiw-gcss-transfer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(100, 116, 139, 0.04);
+}
+.aiw-gcss-transfer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.aiw-gcss-export-wrap {
+  position: relative;
+}
+.aiw-gcss-export-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 248px;
+  max-width: min(320px, 85vw);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: var(--aiw-bg, #ffffff);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+}
+.aiw-gcss-export-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--aiw-text, #1f2937);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.aiw-gcss-export-item:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.09);
+}
+.aiw-gcss-export-item strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.aiw-gcss-export-item span {
+  font-size: 11px;
+  color: var(--aiw-hint, #64748b);
+  line-height: 1.35;
+}
+.aiw-gcss-import-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.aiw-gcss-import-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--aiw-hint, #64748b);
+}
+.aiw-gcss-import-field input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: var(--aiw-bg, #ffffff);
+  color: var(--aiw-text, #1f2937);
+  font-size: 12px;
+}
+

@@ -1916,7 +1916,7 @@
             '<span class="aiw-st-row-arrow"><i class="fa-solid fa-angle-right"></i></span>' +
           '</button>' +
           '<button type="button" class="aiw-st-row" data-st-nav="regex">' +
-            '<span class="aiw-st-row-icon"><i class="fa-solid fa-regex"></i></span>' +
+            '<span class="aiw-st-row-icon"><i class="fa-solid fa-code"></i></span>' +
             '<span class="aiw-st-row-label">正则</span>' +
             '<span class="aiw-st-row-arrow"><i class="fa-solid fa-angle-right"></i></span>' +
           '</button>' +
@@ -12033,7 +12033,7 @@
                     '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-re="ao-copy" style="padding:3px 8px;font-size:11.5px;"><i class="fa-regular fa-copy"></i> 复制指令</button>' +
                   '</div>' +
                 '</div>' +
-                '<textarea id="' + idOf('ao-instruction') + '" data-re="ao-instruction" class="aiw-field-textarea aiw-mono-ta" rows="5" placeholder="点击「本地生成指令」或直接编辑最终注入指令..."></textarea>' +
+                '<textarea id="' + idOf('ao-instruction') + '" data-re="ao-instruction" class="aiw-field-textarea aiw-mono-ta" rows="5" placeholder="点击「本地生成指令」或直接编辑最终注入指令...">' + escapeHtml(aiOutputRuntime.manualEdited ? (aiOutputDraft.customInstruction || '') : '') + '</textarea>' +
                 '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;gap:8px;flex-wrap:wrap;">' +
                   '<span data-re="ao-mode-hint" class="aiw-regex-hint">' + (aiOutputRuntime.manualEdited ? '当前为手动编辑指令' : '当前为结构化自动生成预览') + '</span>' +
                   '<span data-re="ao-token-est" class="aiw-regex-hint">约 0 Token（估算）</span>' +
@@ -14431,6 +14431,23 @@
           '<span class="aiw-regex-hint" data-gcss="updated-at">' + (draftState.updatedAt ? ('上次保存：' + escapeHtml(draftState.updatedAt.slice(0, 19).replace('T', ' '))) : '尚未保存过样式') + '</span>' +
         '</div>' +
 
+        '<div class="aiw-gcss-transfer-bar">' +
+          '<div class="aiw-gcss-transfer-actions">' +
+            '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-gcss="import-css"><i class="fa-solid fa-file-import"></i> 导入 CSS</button>' +
+            '<input type="file" accept=".css,.json,text/css,application/json" data-gcss="import-input" style="display:none;">' +
+            '<div class="aiw-gcss-export-wrap">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-gcss="export-toggle" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-file-export"></i> 导出 CSS <i class="fa-solid fa-chevron-down" style="font-size:10px;margin-left:2px;"></i></button>' +
+              '<div class="aiw-gcss-export-menu" data-gcss="export-menu" role="menu" style="display:none;">' +
+                '<button type="button" class="aiw-gcss-export-item" data-gcss-exp="raw-css" role="menuitem"><strong>导出当前 CSS (.css)</strong><span>仅导出当前编辑框中的纯 CSS 代码</span></button>' +
+                '<button type="button" class="aiw-gcss-export-item" data-gcss-exp="single-json" role="menuitem"><strong>导出当前样式 (.json)</strong><span>含名称、备注与 CSS，不含基础全局 CSS</span></button>' +
+                '<button type="button" class="aiw-gcss-export-item" data-gcss-exp="enabled-json" role="menuitem"><strong>导出全部已启用样式 (.json)</strong><span>仅导出当前已启用的全局 CSS 与样式条目</span></button>' +
+                '<button type="button" class="aiw-gcss-export-item" data-gcss-exp="library-json" role="menuitem"><strong>导出完整 CSS 样式库 (.json)</strong><span>含基础全局 CSS 及全部启用/停用样式</span></button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<span class="aiw-regex-hint">独立 CSS 备份协议，不混入正则规则导出</span>' +
+        '</div>' +
+
         '<div class="aiw-gcss-ta-toolbar">' +
           '<label class="aiw-regex-label" style="margin-bottom:0;" for="' + textareaId + '">CSS 样式代码（支持普通类名、后代、状态伪类、CSS 变量、@media / @keyframes）</label>' +
           '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
@@ -15016,6 +15033,151 @@
       });
     }
 
+    // ===== 12-F8: 全局 CSS 与 CSS 样式库导入/导出 =====
+    var gcssImportBtn = q('import-css');
+    var gcssImportInput = q('import-input');
+    var gcssExportToggle = q('export-toggle');
+    var gcssExportMenu = q('export-menu');
+
+    function closeGcssExportMenu() {
+      if (gcssExportMenu) gcssExportMenu.style.display = 'none';
+      if (gcssExportToggle) gcssExportToggle.setAttribute('aria-expanded', 'false');
+    }
+
+    if (gcssExportToggle && gcssExportMenu) {
+      gcssExportToggle.onclick = function(ev) {
+        ev.stopPropagation();
+        var isOpen = gcssExportMenu.style.display !== 'none';
+        if (isOpen) {
+          closeGcssExportMenu();
+        } else {
+          var curPreset = getSelectedPreset();
+          var singleItem = gcssExportMenu.querySelector('[data-gcss-exp="single-json"]');
+          if (singleItem) {
+            singleItem.disabled = !curPreset;
+            singleItem.style.opacity = curPreset ? '1' : '0.5';
+          }
+          gcssExportMenu.style.display = 'flex';
+          gcssExportToggle.setAttribute('aria-expanded', 'true');
+        }
+      };
+      modal.addEventListener('click', function(ev) {
+        if (gcssExportMenu.style.display === 'none') return;
+        if (!gcssExportMenu.contains(ev.target) && ev.target !== gcssExportToggle && !gcssExportToggle.contains(ev.target)) {
+          closeGcssExportMenu();
+        }
+      });
+      gcssExportMenu.addEventListener('click', async function(ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-gcss-exp]') : null;
+        if (!btn || btn.disabled) return;
+        var mode = btn.getAttribute('data-gcss-exp');
+        closeGcssExportMenu();
+        var transferApi = global.AiWorkspaceRegexTransfer;
+        if (!transferApi) {
+          notifyToast('导出模块尚未加载');
+          return;
+        }
+        try {
+          var freshBase = (storage && typeof storage.getRegexGlobalCss === 'function')
+            ? await storage.getRegexGlobalCss(cleanScope)
+            : { enabled: draftState.enabled, css: draftState.css };
+          var freshStyles = (presetApi && typeof presetApi.listPresets === 'function')
+            ? await presetApi.listPresets(cleanScope)
+            : presetState.list;
+          if (mode === 'raw-css') {
+            var curPresetRaw = getSelectedPreset();
+            var rawCss = taEl ? String(taEl.value || '') : String(draftState.css || '');
+            var resRaw = transferApi.exportCurrentCssFile(cleanScope, rawCss, curPresetRaw ? curPresetRaw.name : '');
+            notifyToast('已触发下载 CSS 文件：' + resRaw.filename);
+          } else if (mode === 'single-json') {
+            var chosen = getSelectedPreset();
+            if (!chosen) {
+              notifyToast('请先在上方样式库或下拉菜单中选择一个样式再导出');
+              return;
+            }
+            var mergedSingle = Object.assign({}, chosen, {
+              css: (taEl && draftState.dirty) ? String(taEl.value || '') : String(chosen.css || '')
+            });
+            var resSingle = transferApi.exportSingleCssStyle(cleanScope, mergedSingle);
+            notifyToast('已触发下载当前样式：' + resSingle.filename);
+          } else if (mode === 'enabled-json') {
+            var resEn = transferApi.exportEnabledCssStyles(cleanScope, freshBase, freshStyles);
+            notifyToast('已触发下载已启用样式集合（' + resEn.styleCount + ' 个样式）：' + resEn.filename);
+          } else if (mode === 'library-json') {
+            var resLib = transferApi.exportFullCssLibrary(cleanScope, freshBase, freshStyles);
+            notifyToast('已触发下载完整 CSS 样式库（' + resLib.styleCount + ' 个样式）：' + resLib.filename);
+          }
+        } catch (err) {
+          notifyToast((err && err.message) || '导出 CSS 失败');
+        }
+      });
+    }
+
+    if (gcssImportBtn && gcssImportInput) {
+      gcssImportBtn.onclick = function() {
+        var transferApi = global.AiWorkspaceRegexTransfer;
+        if (!transferApi || typeof transferApi.parseCssImportFile !== 'function') {
+          notifyToast('CSS 导入模块尚未加载');
+          return;
+        }
+        gcssImportInput.value = '';
+        gcssImportInput.click();
+      };
+      gcssImportInput.onchange = async function() {
+        var file = gcssImportInput.files && gcssImportInput.files[0];
+        gcssImportInput.value = '';
+        if (!file) return;
+        var transferApi = global.AiWorkspaceRegexTransfer;
+        if (!transferApi || typeof transferApi.parseCssImportFile !== 'function') {
+          notifyToast('CSS 导入模块尚未加载');
+          return;
+        }
+        try {
+          var parsed = await transferApi.parseCssImportFile(file);
+          if (draftState.closed) return;
+          var freshBase = (storage && typeof storage.getRegexGlobalCss === 'function')
+            ? await storage.getRegexGlobalCss(cleanScope)
+            : { enabled: draftState.enabled, css: draftState.css };
+          var freshStyles = (presetApi && typeof presetApi.listPresets === 'function')
+            ? await presetApi.listPresets(cleanScope)
+            : presetState.list;
+          var analysis = transferApi.analyzeCssImport(cleanScope, parsed, freshBase, freshStyles);
+          openCssImportConfirmModal({
+            scope: cleanScope,
+            analysis: analysis,
+            isParentClosed: function() { return draftState.closed; },
+            onCommitted: async function(report) {
+              if (draftState.closed) return;
+              if (report && report.baseCssUpdated && storage && typeof storage.getRegexGlobalCss === 'function') {
+                var updatedBase = await storage.getRegexGlobalCss(cleanScope);
+                if (updatedBase && !draftState.closed) {
+                  draftState.enabled = !!updatedBase.enabled;
+                  draftState.css = typeof updatedBase.css === 'string' ? updatedBase.css : '';
+                  draftState.updatedAt = updatedBase.updatedAt || '';
+                  draftState.dirty = false;
+                  presetState.activeGlobalCss = draftState.css;
+                  if (enabledChk) enabledChk.checked = draftState.enabled;
+                  if (taEl) taEl.value = draftState.css;
+                  if (updatedAtEl) {
+                    updatedAtEl.textContent = draftState.updatedAt
+                      ? ('上次保存：' + draftState.updatedAt.slice(0, 19).replace('T', ' '))
+                      : '尚未保存过样式';
+                  }
+                  if (typeof options.onSaved === 'function') {
+                    try { await options.onSaved(updatedBase); } catch (_) {}
+                  }
+                }
+              }
+              await refreshPresetsFromStorage(report && report.lastAffectedId ? report.lastAffectedId : presetState.selectedId);
+              renderDiagnostics();
+            }
+          });
+        } catch (err) {
+          notifyToast((err && err.message) || '解析 CSS 导入文件失败');
+        }
+      };
+    }
+
     refreshPresetsFromStorage();
     renderReferenceList();
 
@@ -15103,6 +15265,350 @@
     return modal;
   }
   global.openGlobalCssEditorModal = openGlobalCssEditorModal;
+
+  function openCssImportConfirmModal(opts) {
+    var transferApi = global.AiWorkspaceRegexTransfer;
+    if (!transferApi || !opts || !opts.analysis) {
+      notifyToast('CSS 导入模块或预检数据无效');
+      return null;
+    }
+    var scope = String(opts.scope || '').trim();
+    if (scope !== 'zhiyu' && scope !== 'dream') {
+      notifyToast('非法的 CSS 导入目标业务作用域');
+      return null;
+    }
+    var scopeLabel = scope === 'dream' ? '织梦' : '知屿';
+    var a = opts.analysis;
+    var onCommitted = typeof opts.onCommitted === 'function' ? opts.onCommitted : null;
+    var isParentClosed = typeof opts.isParentClosed === 'function' ? opts.isParentClosed : function() { return false; };
+    var maxBudget = (transferApi.LIMITS && Number(transferApi.LIMITS.MAX_CSS_LEN)) || 32768;
+
+    var cState = {
+      preserveEnabled: false,
+      importBaseCss: false,
+      decisions: {},
+      nameOverrides: {},
+      descOverrides: {},
+      committing: false,
+      closed: false
+    };
+
+    for (var ii = 0; ii < a.items.length; ii++) {
+      var it0 = a.items[ii];
+      cState.decisions[it0.index] = { resolution: 'copy', overwriteTargetId: '' };
+      if (a.fileKind === 'css') {
+        cState.nameOverrides[it0.index] = it0.name;
+        cState.descOverrides[it0.index] = it0.description || '';
+      }
+    }
+
+    var modalEl = openRegexSharedModal({
+      title: '确认导入 CSS 样式 · 目标：' + scopeLabel,
+      extraModalClass: 'aiw-regex-import-modal',
+      bodyHtml: '<div data-cimp-body="true"></div>',
+      footerHtml:
+        '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-cimp-cancel="true">取消</button>' +
+        '<button type="button" class="aiw-st-btn-primary aiw-st-btn-sm" data-cimp-confirm="true">确认导入</button>',
+      onClose: function() { cState.closed = true; }
+    });
+    if (!modalEl) return null;
+
+    var bodyHost = modalEl.querySelector('[data-cimp-body="true"]');
+    var cancelBtn = modalEl.querySelector('[data-cimp-cancel="true"]');
+    var confirmBtn = modalEl.querySelector('[data-cimp-confirm="true"]');
+
+    function formatExportTypeLabel() {
+      if (a.fileKind === 'css') return '纯 CSS 样式文件 (.css)';
+      if (a.exportType === 'single') return '单条 CSS 样式 (.json)';
+      if (a.exportType === 'enabled_collection') return '已启用样式集合 (.json)';
+      return '完整 CSS 样式库 (.json)';
+    }
+
+    function computePlanSafe() {
+      try {
+        var plan = transferApi.buildCssImportPlan(scope, a, {
+          decisions: cState.decisions,
+          preserveEnabled: cState.preserveEnabled,
+          importBaseCss: cState.importBaseCss,
+          nameOverrides: cState.nameOverrides,
+          descOverrides: cState.descOverrides
+        });
+        return { ok: true, plan: plan, error: '' };
+      } catch (err) {
+        return { ok: false, plan: null, error: (err && err.message) || '导入配置无效' };
+      }
+    }
+
+    function renderBody() {
+      if (!bodyHost || cState.closed) return;
+      var planCheck = computePlanSafe();
+      var plan = planCheck.plan;
+      var srcText = a.sourceScope === 'zhiyu'
+        ? '知屿 (zhiyu)'
+        : (a.sourceScope === 'dream' ? '织梦 (dream)' : (a.sourceScopeRaw ? escapeHtml(a.sourceScopeRaw) : '未标注'));
+      var isCross = !!(a.sourceScope && a.sourceScope !== scope);
+      var sizeText = a.byteLength >= 1024 ? ((a.byteLength / 1024).toFixed(1) + ' KB') : (a.byteLength + ' B');
+
+      var banners =
+        '<div class="aiw-regex-import-banner">' +
+          '<strong>安全提示：</strong>新导入的样式默认处于<strong>停用</strong>状态，且不会自动覆盖基础全局 CSS。导入时仅保存样式数据，不会绕过隔离沙箱或污染主界面。' +
+        '</div>';
+      if (isCross) {
+        var srcLbl = a.sourceScope === 'dream' ? '织梦' : '知屿';
+        banners +=
+          '<div class="aiw-regex-import-banner is-warn">' +
+            '该样式文件来自「' + srcLbl + '」，将在「' + escapeHtml(scopeLabel) + '」中创建独立副本并分配新 ID，不会修改或同步至来源业务。' +
+          '</div>';
+      }
+      if (a.totalSecurityWarnings > 0) {
+        banners +=
+          '<div class="aiw-regex-import-banner is-warn">' +
+            '检测到 <strong>' + a.totalSecurityWarnings + '</strong> 项安全限制提示（如 @import、外链资源或受限属性），渲染时将被自动净化拦截。' +
+          '</div>';
+      }
+      if (a.totalBlockingErrors > 0) {
+        banners +=
+          '<div class="aiw-regex-import-banner is-danger">' +
+            '检测到 <strong>' + a.totalBlockingErrors + '</strong> 项阻断性语法/超限错误，相关条目将被阻止写入且未静默截断。' +
+          '</div>';
+      }
+      if (plan && plan.wouldExceedBudget) {
+        banners +=
+          '<div class="aiw-regex-import-banner is-warn">' +
+            '<strong>联合预算提醒：</strong>按当前启用配置，合计启用 CSS 预计达到 ' + plan.projectedEnabledChars + ' / ' + maxBudget + ' 字符，超出单容器安全预算。建议保持默认停用，导入后再按需启用。' +
+          '</div>';
+      }
+
+      var baseSection = '';
+      if (a.hasBaseCss && a.baseCss) {
+        var b = a.baseCss;
+        var bDiag = [];
+        if (b.blockingErrors && b.blockingErrors.length) bDiag.push('阻断错误：' + b.blockingErrors.join('；'));
+        if (b.securityWarnings && b.securityWarnings.length) bDiag.push('安全提示：' + b.securityWarnings.join('；'));
+        baseSection =
+          '<div class="aiw-regex-import-card' + (b.valid ? '' : ' is-invalid') + '">' +
+            '<div class="aiw-regex-import-card-head">' +
+              '<div class="aiw-regex-import-name">基础全局 CSS（' + b.rawLength + ' 字符 / ' + b.ruleCount + ' 条规则）</div>' +
+              '<div class="aiw-regex-import-tags"><span class="aiw-regex-import-tag ' + (b.valid ? 'is-ok' : 'is-err') + '">' + (b.valid ? '校验通过' : '存在错误') + '</span></div>' +
+            '</div>' +
+            '<label class="aiw-regex-import-chk" style="margin-top:4px;">' +
+              '<input type="checkbox" data-cimp-base="true"' + (cState.importBaseCss ? ' checked' : '') + ((!b.valid || cState.committing) ? ' disabled' : '') + '>' +
+              '<span>显式覆盖当前「' + escapeHtml(scopeLabel) + '」基础全局 CSS（默认不覆盖）</span>' +
+            '</label>' +
+            (bDiag.length ? '<div class="aiw-regex-import-note" style="color:#b45309;">' + escapeHtml(bDiag.join(' | ')) + '</div>' : '') +
+          '</div>';
+      }
+
+      var conflictBar = '';
+      if (a.conflictCount > 0) {
+        conflictBar =
+          '<div class="aiw-regex-import-toolbar">' +
+            '<span style="font-size:12px;color:#b45309;font-weight:600;">检测到 ' + a.conflictCount + ' 个样式存在同名冲突</span>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-cimp-batch="copy">全部保留双方</button>' +
+              '<button type="button" class="aiw-st-btn-secondary aiw-st-btn-sm" data-cimp-batch="skip">冲突全部跳过</button>' +
+            '</div>' +
+          '</div>';
+      }
+
+      var cardsHtml = a.items.map(function(it) {
+        var idx = it.index;
+        var dec = cState.decisions[idx] || { resolution: 'copy', overwriteTargetId: '' };
+        var cands = it.conflictCandidates || [];
+        var tags = '<span class="aiw-regex-import-tag">' + it.rawLength + ' 字符 / ' + it.ruleCount + ' 条</span>';
+        if (!it.valid) tags += '<span class="aiw-regex-import-tag is-err">阻断错误</span>';
+        else if (it.hasConflict) tags += '<span class="aiw-regex-import-tag is-warn">同名冲突</span>';
+        else tags += '<span class="aiw-regex-import-tag is-ok">校验通过</span>';
+        if (it.fileEnabled) tags += '<span class="aiw-regex-import-tag">原文件已启用</span>';
+
+        var editFieldsHtml = '';
+        if (a.fileKind === 'css') {
+          editFieldsHtml =
+            '<div class="aiw-gcss-import-fields">' +
+              '<label class="aiw-gcss-import-field"><span>样式名称</span><input type="text" maxlength="64" data-cimp-name="' + idx + '" value="' + escapeHtml(cState.nameOverrides[idx] !== undefined ? cState.nameOverrides[idx] : it.name) + '"></label>' +
+              '<label class="aiw-gcss-import-field"><span>备注（可选）</span><input type="text" maxlength="300" data-cimp-desc="' + idx + '" value="' + escapeHtml(cState.descOverrides[idx] !== undefined ? cState.descOverrides[idx] : (it.description || '')) + '" placeholder="例如：适用于某主题组件"></label>' +
+            '</div>';
+        }
+
+        var diagLines = [];
+        if (it.blockingErrors && it.blockingErrors.length) diagLines.push('错误：' + it.blockingErrors.join('；'));
+        if (it.securityWarnings && it.securityWarnings.length) diagLines.push('安全提示：' + it.securityWarnings.join('；'));
+        if (it.unsupportedFeatures && it.unsupportedFeatures.length) diagLines.push('降级语法：' + it.unsupportedFeatures.join('；'));
+
+        var targetSelect = '';
+        if (dec.resolution === 'overwrite' && cands.length > 0) {
+          targetSelect =
+            '<select class="aiw-regex-import-select" data-cimp-target="' + idx + '">' +
+              '<option value="">-- 选择要覆盖的本地样式 --</option>' +
+              cands.map(function(c) {
+                var lbl = c.matchKind === 'exact_duplicate' ? '内容一致' : '同名不同内容';
+                return '<option value="' + escapeHtml(c.id) + '"' + (dec.overwriteTargetId === c.id ? ' selected' : '') + '>' + escapeHtml(c.name) + ' [' + lbl + ' / ' + c.cssLength + '字]</option>';
+              }).join('') +
+            '</select>';
+        }
+
+        var controls = it.valid ? (
+          '<div class="aiw-regex-import-controls">' +
+            '<select class="aiw-regex-import-select" data-cimp-res="' + idx + '">' +
+              '<option value="copy"' + (dec.resolution === 'copy' ? ' selected' : '') + '>保留双方（默认，重命名新增）</option>' +
+              '<option value="skip"' + (dec.resolution === 'skip' ? ' selected' : '') + '>跳过此样式</option>' +
+              '<option value="overwrite"' + (dec.resolution === 'overwrite' ? ' selected' : '') + (cands.length === 0 ? ' disabled' : '') + '>' + (cands.length ? '覆盖指定同名样式' : '覆盖（无同名候选）') + '</option>' +
+            '</select>' +
+            targetSelect +
+          '</div>'
+        ) : '';
+
+        return (
+          '<div class="aiw-regex-import-card' + (!it.valid ? ' is-invalid' : (it.hasConflict ? ' is-conflict' : '')) + '">' +
+            '<div class="aiw-regex-import-card-head">' +
+              '<div class="aiw-regex-import-name">#' + (idx + 1) + ' ' + escapeHtml(cState.nameOverrides[idx] || it.name) + '</div>' +
+              '<div class="aiw-regex-import-tags">' + tags + '</div>' +
+            '</div>' +
+            (it.description && a.fileKind !== 'css' ? '<div class="aiw-regex-import-note">备注：' + escapeHtml(it.description) + '</div>' : '') +
+            editFieldsHtml +
+            (diagLines.length ? '<div class="aiw-regex-import-note" style="color:' + (it.valid ? '#b45309' : '#b91c1c') + ';">' + escapeHtml(diagLines.join(' | ')) + '</div>' : '') +
+            controls +
+          '</div>'
+        );
+      }).join('');
+
+      var summaryLine = plan
+        ? ('<div class="aiw-regex-import-note" style="font-weight:600;color:var(--aiw-text);">预计执行：新增 ' + plan.toCreate.length + ' 个、覆盖 ' + plan.toOverwrite.length + ' 个、跳过 ' + plan.toSkip.length + ' 个' + (plan.baseCssAction === 'overwrite' ? '、覆盖基础全局 CSS' : '') + ' · 预计总启用预算 ' + plan.projectedEnabledChars + ' / ' + maxBudget + ' 字符</div>')
+        : ('<div class="aiw-regex-import-note" style="color:#dc2626;font-weight:600;">' + escapeHtml(planCheck.error) + '</div>');
+
+      bodyHost.innerHTML =
+        '<div class="aiw-regex-import-wrap">' +
+          '<div class="aiw-regex-import-meta">' +
+            '<div class="aiw-regex-import-meta-item"><span class="aiw-regex-import-meta-label">文件名</span><span class="aiw-regex-import-meta-val">' + escapeHtml(a.fileName) + ' (' + sizeText + ')</span></div>' +
+            '<div class="aiw-regex-import-meta-item"><span class="aiw-regex-import-meta-label">文件类型</span><span class="aiw-regex-import-meta-val">' + escapeHtml(formatExportTypeLabel()) + '</span></div>' +
+            '<div class="aiw-regex-import-meta-item"><span class="aiw-regex-import-meta-label">来源 / 目标作用域</span><span class="aiw-regex-import-meta-val">' + srcText + ' → ' + escapeHtml(scopeLabel) + '</span></div>' +
+            '<div class="aiw-regex-import-meta-item"><span class="aiw-regex-import-meta-label">样式统计</span><span class="aiw-regex-import-meta-val">' + a.styleCount + ' 个样式 · ' + a.totalChars + ' 字符 · ' + a.totalRules + ' 条规则</span></div>' +
+          '</div>' +
+          banners +
+          (a.fileKind !== 'css' ? (
+            '<div class="aiw-regex-import-opts">' +
+              '<label class="aiw-regex-import-chk">' +
+                '<input type="checkbox" data-cimp-preserve-enabled="true"' + (cState.preserveEnabled ? ' checked' : '') + (cState.committing ? ' disabled' : '') + '>' +
+                '<span>保留文件中的启用状态（默认不启用，导入后均为停用状态）</span>' +
+              '</label>' +
+            '</div>'
+          ) : '') +
+          baseSection +
+          conflictBar +
+          '<div class="aiw-regex-import-list">' + cardsHtml + '</div>' +
+          summaryLine +
+        '</div>';
+
+      if (confirmBtn) {
+        var canDo = !!planCheck.ok && !!plan && plan.plannedWriteCount > 0 && !cState.committing;
+        confirmBtn.disabled = !canDo;
+        confirmBtn.style.opacity = canDo ? '1' : '0.55';
+        confirmBtn.textContent = cState.committing ? '正在导入...' : '确认导入';
+      }
+      if (cancelBtn) cancelBtn.disabled = cState.committing;
+    }
+
+    modalEl.addEventListener('input', function(e) {
+      var t = e && e.target;
+      if (!t) return;
+      if (t.hasAttribute('data-cimp-name')) {
+        cState.nameOverrides[Number(t.getAttribute('data-cimp-name'))] = t.value;
+      } else if (t.hasAttribute('data-cimp-desc')) {
+        cState.descOverrides[Number(t.getAttribute('data-cimp-desc'))] = t.value;
+      }
+    });
+
+    modalEl.addEventListener('change', function(e) {
+      if (cState.committing || cState.closed) return;
+      var t = e && e.target;
+      if (!t) return;
+      if (t.hasAttribute('data-cimp-preserve-enabled')) {
+        cState.preserveEnabled = !!t.checked;
+        renderBody();
+      } else if (t.hasAttribute('data-cimp-base')) {
+        cState.importBaseCss = !!t.checked;
+        renderBody();
+      } else if (t.hasAttribute('data-cimp-res')) {
+        var idx = Number(t.getAttribute('data-cimp-res'));
+        var mode = t.value;
+        var item = a.items.find(function(x) { return x.index === idx; });
+        var cands = (item && item.conflictCandidates) || [];
+        cState.decisions[idx] = {
+          resolution: mode,
+          overwriteTargetId: (mode === 'overwrite' && cands.length === 1) ? cands[0].id : ''
+        };
+        renderBody();
+      } else if (t.hasAttribute('data-cimp-target')) {
+        var tidx = Number(t.getAttribute('data-cimp-target'));
+        if (!cState.decisions[tidx]) cState.decisions[tidx] = { resolution: 'overwrite', overwriteTargetId: '' };
+        cState.decisions[tidx].overwriteTargetId = t.value;
+        renderBody();
+      }
+    });
+
+    modalEl.addEventListener('click', function(e) {
+      var btn = e && e.target && e.target.closest ? e.target.closest('[data-cimp-batch]') : null;
+      if (!btn || cState.committing) return;
+      var mode = btn.getAttribute('data-cimp-batch');
+      for (var i = 0; i < a.items.length; i++) {
+        var it = a.items[i];
+        if (it.valid && it.hasConflict) {
+          cState.decisions[it.index] = { resolution: mode, overwriteTargetId: '' };
+        }
+      }
+      renderBody();
+    });
+
+    if (cancelBtn) {
+      cancelBtn.onclick = function() {
+        if (cState.committing) return;
+        closeRegexSharedModal(modalEl);
+      };
+    }
+
+    if (confirmBtn) {
+      confirmBtn.onclick = async function() {
+        if (cState.committing || cState.closed) return;
+        var planCheck = computePlanSafe();
+        if (!planCheck.ok || !planCheck.plan) {
+          notifyToast(planCheck.error || '导入配置无效');
+          return;
+        }
+        cState.committing = true;
+        renderBody();
+        try {
+          var report = await transferApi.commitCssImportPlan(scope, planCheck.plan, {
+            shouldAbort: function() { return cState.closed || isParentClosed(); }
+          });
+          if (cState.closed) return;
+          if (report.ok) {
+            closeRegexSharedModal(modalEl);
+            var msg = 'CSS 导入完成：新增 ' + report.addedCount + ' 个';
+            if (report.overwrittenCount) msg += '，覆盖 ' + report.overwrittenCount + ' 个';
+            if (report.skippedCount) msg += '，跳过 ' + report.skippedCount + ' 个';
+            if (report.baseCssUpdated) msg += '，已更新基础全局 CSS';
+            if (!cState.preserveEnabled) msg += '（默认未启用）';
+            notifyToast(msg);
+          } else {
+            notifyToast('部分 CSS 写入失败（失败 ' + report.failedCount + ' 项）：' + ((report.failedItems[0] && report.failedItems[0].message) || '未知错误'));
+            cState.committing = false;
+            renderBody();
+          }
+          if (onCommitted) {
+            try { await onCommitted(report); } catch (_) {}
+          }
+        } catch (err) {
+          cState.committing = false;
+          renderBody();
+          notifyToast((err && err.message) || 'CSS 导入失败');
+        }
+      };
+    }
+
+    renderBody();
+    return modalEl;
+  }
+  global.openCssImportConfirmModal = openCssImportConfirmModal;
 
   function openCombinedRegexTestModal(opts) {
     var options = opts && typeof opts === 'object' ? opts : {};
@@ -15669,9 +16175,27 @@
     if (c.localType === 'exact_duplicate') {
       parts.push('与当前业务中 ' + (c.sameNameCandidates ? c.sameNameCandidates.length : 1) + ' 条本地规则完全一致');
     } else if (c.localType === 'same_name_diff_content') {
-      parts.push('与当前业务中同名本地规则内容不同');
+      if (c.detailKind === 'same_behavior_diff_style_and_ai_output') {
+        parts.push('同名且行为相同，但专属 CSS 与 AI 输出配置不同');
+      } else if (c.detailKind === 'same_behavior_diff_style') {
+        parts.push('同名且行为相同，但专属 CSS / 全局 CSS 配置不同');
+      } else if (c.detailKind === 'same_behavior_diff_ai_output') {
+        parts.push('同名且行为相同，但 AI 输出联动配置不同');
+      } else if (c.detailKind === 'same_behavior_diff_meta') {
+        parts.push('同名且行为相同，但说明/参数等元数据不同');
+      } else {
+        parts.push('与当前业务中同名本地规则内容不同');
+      }
     } else if (c.localType === 'diff_name_same_behavior') {
-      parts.push('与当前业务中不同名规则具有相同表达式及替换模板');
+      if (c.detailKind === 'same_behavior_diff_style_and_ai_output') {
+        parts.push('与本地不同名规则同行为，但专属 CSS 与 AI 输出配置不同');
+      } else if (c.detailKind === 'same_behavior_diff_style') {
+        parts.push('与本地不同名规则同行为，但专属 CSS / 全局 CSS 配置不同');
+      } else if (c.detailKind === 'same_behavior_diff_ai_output') {
+        parts.push('与本地不同名规则同行为，但 AI 输出联动配置不同');
+      } else {
+        parts.push('与当前业务中不同名规则具有相同表达式及替换模板');
+      }
     }
     if (c.fileType === 'file_exact_duplicate') {
       parts.push('与文件内前序规则完全重复');
@@ -15679,6 +16203,9 @@
       parts.push('与文件内前序规则同名');
     } else if (c.fileType === 'file_same_behavior') {
       parts.push('与文件内前序规则同行为');
+    }
+    if (Array.isArray(c.diffFields) && c.diffFields.length > 0) {
+      parts.push('差异字段：' + c.diffFields.slice(0, 6).join('、') + (c.diffFields.length > 6 ? ' 等' : ''));
     }
     return parts.join('；');
   }
@@ -15797,8 +16324,14 @@
 
       var bannersHtml =
         '<div class="aiw-regex-import-banner">' +
-          '<strong>安全提示：</strong>新导入的正则默认处于停用且用户不可见状态，请核对内容后再手动启用；建议仅导入可信来源文件，且导入阶段不会执行正则或渲染 HTML。' +
+          '<strong>安全提示：</strong>新导入的正则默认处于停用且用户不可见状态，且 <strong>AI 输出联动与专属 CSS 均默认不启用</strong>。请核对内容后再手动启用；导入阶段不会执行正则、渲染 HTML 或发送 AI 指令。' +
         '</div>';
+      if (Number(a.schemaVersion) === 1) {
+        bannersHtml +=
+          '<div class="aiw-regex-import-banner">' +
+            '该文件为旧版格式（v1），已按兼容模式导入，未伪造缺失的 AI 输出联动或专属 CSS 配置。' +
+          '</div>';
+      }
 
       if (isCrossScope) {
         var srcLabel = a.sourceScope === 'dream' ? '织梦' : '知屿';
@@ -15879,6 +16412,17 @@
         var alreadyCommitted = !!state.committedIndexes[idx];
 
         var tagsHtml = '<span class="aiw-regex-import-tag">' + escapeHtml(formatRegexCategoryBadge(r.mode, r.category)) + '</span>';
+        var hasAiCfg = !!(r.aiOutput && typeof r.aiOutput === 'object');
+        var hasLocalCssText = typeof r.localCss === 'string' && r.localCss.trim().length > 0;
+        if (hasAiCfg) {
+          tagsHtml += '<span class="aiw-regex-import-tag">含 AI 输出（默认停用）</span>';
+        }
+        if (hasLocalCssText) {
+          tagsHtml += '<span class="aiw-regex-import-tag">含专属 CSS · ' + r.localCss.length + '字（默认停用）</span>';
+        }
+        if (r.useGlobalCss === false) {
+          tagsHtml += '<span class="aiw-regex-import-tag">独立样式（不叠加全局 CSS）</span>';
+        }
         if (alreadyCommitted) {
           tagsHtml += '<span class="aiw-regex-import-tag is-ok">本次已写入</span>';
         } else if (hasConflict) {
@@ -16576,7 +17120,10 @@
         notes.push('含 ' + res.syntaxWarningCount + ' 条语法异常旧规则已原样保留');
       }
       if (res && res.compatWarningCount > 0) {
-        notes.push(res.compatWarningCount + ' 条旧规则字段超出导入安全上限，重导时将被拦截');
+        notes.push(res.compatWarningCount + ' 条规则字段超出导入安全上限，重导时将被拦截');
+      }
+      if (res && res.usesGlobalCssCount > 0 && res.globalCssNotice) {
+        notes.push(res.globalCssNotice);
       }
       if (notes.length > 0) {
         return prefix + '（' + notes.join('；') + '）：' + res.filename;
@@ -16940,10 +17487,16 @@
           btn.style.opacity = '0.6';
           try {
             var res = await transferApi.exportRegexRule(explicitScope, id);
-            if (res && res.syntaxWarningCount > 0) {
-              notifyToast('已触发下载（该规则表达式语法存在异常，已按原样保留）：' + res.filename);
-            } else if (res && res.filename) {
-              notifyToast('已触发文件下载（请检查浏览器下载栏）：' + res.filename);
+            if (res && res.filename) {
+              var sNotes = [];
+              if (res.syntaxWarningCount > 0) sNotes.push('该规则表达式语法存在异常，已按原样保留');
+              if (res.compatWarningCount > 0) sNotes.push('存在超出导入安全上限的字段，重导时将被拦截');
+              if (res.usesGlobalCssCount > 0 && res.globalCssNotice) sNotes.push(res.globalCssNotice);
+              notifyToast(
+                sNotes.length > 0
+                  ? ('已触发下载（' + sNotes.join('；') + '）：' + res.filename)
+                  : ('已触发文件下载（请检查浏览器下载栏）：' + res.filename)
+              );
             }
           } catch (err) {
             notifyToast((err && err.message) || '导出此规则失败');

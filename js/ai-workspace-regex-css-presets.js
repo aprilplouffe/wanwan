@@ -231,6 +231,9 @@
     };
     list.push(record);
     await persistPresets(cleanScope, list);
+    if (record.enabled) {
+      notifyStyleLibraryChanged(cleanScope, 'library_enable');
+    }
     if (src.select !== false) {
       await setActivePresetId(cleanScope, id);
     }
@@ -802,6 +805,9 @@
     MODULE_VERSION: MODULE_VERSION,
     MAX_CSS_LEN: MAX_CSS_LEN,
     MAX_CSS_RULES: MAX_CSS_RULES,
+    MAX_PRESETS_PER_SCOPE: MAX_PRESETS_PER_SCOPE,
+    MAX_PRESET_NAME_LEN: MAX_PRESET_NAME_LEN,
+    MAX_PRESET_NOTE_LEN: MAX_PRESET_NOTE_LEN,
     listPresets: listPresets,
     getActivePresetId: getActivePresetId,
     setActivePresetId: setActivePresetId,
